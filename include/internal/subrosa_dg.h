@@ -1,0 +1,15 @@
+/**
+ * @file subrosa_dg.h
+ * @brief The main head file for SubroseDG project.
+ *
+ * @author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com
+ * @date 2022-11-01
+ *
+ * @version 0.0.1
+ * @copyright Copyright (c) 2022 - 2022 by SubrosaDG developers
+ */
+
+#ifndef SUBROSA_DG_H_
+#define SUBROSA_DG_H_
+
+#endif  // SUBROSA_DG_H_

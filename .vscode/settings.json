@@ -3,7 +3,7 @@
     "doxdocgen.file.copyrightTag": [
         "@copyright Copyright (c) 2022 - {year} by SubrosaDG developers"
     ],
-    "doxdocgen.generic.authorTag": "@author Yufei.Liu, Calm.Liu@outlook.com | your name, you@domain.com",
+    "doxdocgen.generic.authorTag": "@author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com",
     "doxdocgen.file.versionTag": "@version 0.0.1",
     "doxdocgen.file.fileOrder": [
         "file",
