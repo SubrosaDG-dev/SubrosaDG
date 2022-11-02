@@ -19,11 +19,16 @@ set(SUBROSA_DG_VERSION_STRING "0.0.1")
 project(subrosa_dg LANGUAGES C CXX VERSION ${SUBROSA_DG_VERSION_STRING} DESCRIPTION "SubrosaDG")
 message(STATUS "Build subrosa_dg: ${SUBROSA_DG_VERSION_STRING}")
 
-# set option for different compilation
+# set option to build different target
 option(SUBROSA_DG_BUILD_ALL "Build all artifacts" OFF)
 option(SUBROSA_DG_BUILD_EXAMPLES "Build SubrosaDG example cases" OFF)
 option(SUBROSA_DG_BUILD_TESTS "Build SubrosaDG tests" OFF)
 option(SUBROSA_DG_BUILD_DOCS "Build SubrosaDG document" OFF)
+
+# set option for floating point precision
+option(SUBROSA_DG_SINGLE_PRECISION "Build SubrosaDG with float" OFF)
+
+# set option for different compilation
 option(SUBROSA_DG_WITH_OPENMP "Build SubrosaDG with OpenMP support" ON)
 option(SUBROSA_DG_WITH_MPI "Build SubrosaDG with MPI support" OFF)
 
@@ -35,11 +40,11 @@ option(SUBROSA_DG_WITH_MPI "Build SubrosaDG with MPI support" OFF)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# compilation option for develop
+# set compilation option for develop
 if (DEVELOP_COMPILER)
     set(CMAKE_BUILD_TYPE "Debug" CACHE STRING "Choose Release or Debug" FORCE)
 else()
@@ -173,6 +178,16 @@ endif()
 if (SUBROSA_DG_WITH_MPI)
     # TODO: link openmpi
 endif()
+
+# set compilation definitions
+foreach (SUBROSA_DG_OPTION
+        SUBROSA_DG_SINGLE_PRECISION
+        SUBROSA_DG_WITH_OPENMP
+        SUBROSA_DG_WITH_MPI)
+    if (${SUBROSA_DG_OPTION})
+        target_compile_definitions(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_OPTION})
+    endif ()
+endforeach ()
 
 # TODO: use install and XXXXConfig.cmake to link
 

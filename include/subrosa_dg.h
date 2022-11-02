@@ -1,6 +1,6 @@
 /**
  * @file subrosa_dg.h
- * @brief The main head file for SubroseDG project.
+ * @brief The main head file of SubroseDG project.
  *
  * @author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com
  * @date 2022-11-01
@@ -11,5 +11,11 @@
 
 #ifndef SUBROSA_DG_H_
 #define SUBROSA_DG_H_
+
+#include <iostream>
+
+#include "mesh/read_mesh.h"
+
+namespace SubrosaDG {}  // namespace SubrosaDG
 
 #endif  // SUBROSA_DG_H_

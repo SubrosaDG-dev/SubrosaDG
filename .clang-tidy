@@ -11,6 +11,7 @@ Checks: ' -*
   -modernize-avoid-c-arrays,
   -performance-move-const-arg,
   -readability-magic-numbers,
+  -readability-identifier-length,
   -readability-braces-around-statements,
   -readability-named-parameter,
   -readability-redundant-declaration,
