@@ -23,5 +23,8 @@ function(add_example EXAMPLE_NAME)
     add_dependencies(AllExamples ${EXAMPLE_NAME})
 endfunction()
 
+# add example subdirectory
+add_subdirectory(naca0012)
+
 # make ALLCI depend on ALLExamples
 add_dependencies(AllCI AllExamples)

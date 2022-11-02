@@ -212,6 +212,9 @@ endif()
 
 # build tests
 if (SUBROSA_DG_BUILD_TESTS OR SUBROSA_DG_BUILD_ALL)
+    enable_testing()
+    add_subdirectory(tests)
+    message(STATUS "Generating tests")
 endif()
 
 # build document

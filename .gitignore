@@ -112,8 +112,5 @@ build/
 *.synctex.gz(busy)
 *.pdfsync
 
-# data file
-/dat
-
 /.idea
 *.DS_Store
