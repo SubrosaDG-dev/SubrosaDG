@@ -12,7 +12,7 @@
 #ifndef SUBROSA_DG_READ_TRI_MESH_H_
 #define SUBROSA_DG_READ_TRI_MESH_H_
 
-#include <cgnslib.h>
+// #include <cgnslib.h>
 
 #include <Eigen/Dense>
 

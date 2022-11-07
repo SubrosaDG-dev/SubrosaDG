@@ -1,0 +1,19 @@
+/**
+ * @file cmake.h.in
+ * @brief The template file to get variables from cmake.
+ *
+ * @author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com
+ * @date 2022-11-07
+ *
+ * @version 0.0.1
+ * @copyright Copyright (c) 2022 - 2022 by SubrosaDG developers
+ */
+
+#include <std::string_view>
+
+namespace SubrosaDG {
+
+constexpr std::string_view SUBROSA_DG_VERSION = std::string_view{"@SUBROSA_DG_VERSION@"};
+constexpr std::string_view PROJECT_SOURCE_DIR = std::string_view{"@PROJECT_SOURCE_DIR@"};
+
+}  // namespace SubrosaDG

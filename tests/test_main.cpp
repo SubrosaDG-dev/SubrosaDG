@@ -9,8 +9,8 @@
  * @copyright Copyright (c) 2022 - 2022 by SubrosaDG developers
  */
 
+#include <gtest/gtest.h>
 #include "subrosa_dg.h"
-#include "gtest/gtest.h"
 
 int main(int argc, char* argv[]) {
   ::testing::InitGoogleTest(&argc, argv);

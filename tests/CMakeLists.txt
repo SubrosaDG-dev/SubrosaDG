@@ -9,7 +9,7 @@
 # @copyright Copyright (c) 2022 - 2022 by SubrosaDG developers
 #]]
 
-cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.24)
 
 project(subrosa_dg_tests)
 
@@ -17,11 +17,11 @@ project(subrosa_dg_tests)
 add_custom_target(AllTests)
 
 # set main file for mpi
-if (SUBROSA_DG_WITH_MPI)
+if(SUBROSA_DG_WITH_MPI)
     set(TEST_MAIN_CPP ${CMAKE_CURRENT_LIST_DIR}/test_main_mpi.cpp)
-else ()
+else()
     set(TEST_MAIN_CPP ${CMAKE_CURRENT_LIST_DIR}/test_main.cpp)
-endif ()
+endif()
 
 # add function to compiler test
 function(add_gtest testname testfile)
