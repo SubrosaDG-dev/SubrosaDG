@@ -5,15 +5,29 @@
  * @author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com
  * @date 2022-11-07
  *
- * @version 0.0.1
+ * @version 0.1.0
  * @copyright Copyright (c) 2022 - 2022 by SubrosaDG developers
  */
 
-#include <std::string_view>
+#ifndef SUBROSA_DG_CMAKE_H_
+#define SUBROSA_DG_CMAKE_H_
+
+#include <filesystem>
+#include <string_view>
+
+#include "core/basic.h"
 
 namespace SubrosaDG {
 
-constexpr std::string_view SUBROSA_DG_VERSION = std::string_view{"@SUBROSA_DG_VERSION@"};
-constexpr std::string_view PROJECT_SOURCE_DIR = std::string_view{"@PROJECT_SOURCE_DIR@"};
+constexpr static std::string_view SubrosaDgVersion{"@SUBROSA_DG_VERSION@"};
+const static std::filesystem::path ProjectSourceDir = "@PROJECT_SOURCE_DIR@";
+
+// clang-format off
+#ifndef SUBROSA_DG_WITH_OPENMP
+constexpr static index NumberOfPhysicalCores = @NUMBER_OF_PHYSICAL_CORES@;
+#endif
+// clang-format on
 
 }  // namespace SubrosaDG
+
+#endif  // SUBROSA_DG_CMAKE_H_

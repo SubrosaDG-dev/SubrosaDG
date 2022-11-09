@@ -5,11 +5,23 @@
 # @author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com
 # @date 2022-11-01
 #
-# @version 0.0.1
+# @version 0.1.0
 # @copyright Copyright (c) 2022 - 2022 by SubrosaDG developers
 #]]
 
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.24 FATAL_ERROR)
+
+# add cmake module path
+include(${CMAKE_CURRENT_LIST_DIR}/cmake/files.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/cmake/utils.cmake)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
+
+# define color
+# TODO: vscode output do not support ansi color until now
+define_colors()
+
+# extract version from version.h
+subrosa_dg_extract_version()
 
 # set option to build different target
 option(SUBROSA_DG_BUILD_ALL "Build all artifacts" OFF)
@@ -34,23 +46,23 @@ if(SUBROSA_DG_WITH_MPI)
     list(APPEND VCPKG_MANIFEST_FEATURES "mpi")
 endif()
 
+# query the system cores number without openmp
+if(NOT SUBROSA_DG_WITH_OPENMP)
+    cmake_host_system_information(RESULT NUMBER_OF_PHYSICAL_CORES QUERY NUMBER_OF_PHYSICAL_CORES)
+endif()
+
 # set project
 project(subrosa_dg LANGUAGES C CXX VERSION ${SUBROSA_DG_VERSION} DESCRIPTION "SubrosaDG")
 
-# include feature output cmakefile
-include(FeatureSummary)
-
-# add cmake module path
-include(${PROJECT_SOURCE_DIR}/cmake/files.cmake)
-include(${PROJECT_SOURCE_DIR}/cmake/utils.cmake)
-list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
+# message error if build in source dir
+if(${PROJECT_SOURCE_DIR} STREQUAL ${PROJECT_BINARY_DIR})
+    message(FATAL_ERROR "In-source builds not allowed. Please make a new directory (called a build directory) and run CMake from there.")
+endif()
 
 # add vcpkg cmake
-set(VCPKG_TARGET_TRIPLET "x64-linux")
 include($ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake)
 
-# extract version from version.h
-subrosa_dg_extract_version()
+# message build version
 message(STATUS "Build subrosa_dg: ${SUBROSA_DG_VERSION}")
 
 # set compilation option for develop
@@ -76,7 +88,7 @@ if(DEVELOP_COMPILER)
     find_program(CLANG_FORMAT "clang-format")
     if(CLANG_FORMAT)
         include(${PROJECT_SOURCE_DIR}/cmake/clang-format.cmake)
-        message(STATUS "Enable clang-format in ${CLANG_FORMAT}")
+        message_tool_version(clang-format ${CLANG_FORMAT})
     endif()
 endif()
 
@@ -84,7 +96,7 @@ endif()
 find_program(CLANGD "clangd")
 if(CLANGD)
     set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-    message(STATUS "Enable clangd in ${CLANGD}")
+    message_tool_version(clangd ${CLANGD})
 endif()
 
 # use ccache to speed up compilation
@@ -92,7 +104,7 @@ find_program(CCACHE "ccache")
 if(CCACHE)
     set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE})
     set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE})
-    message(STATUS "Enable ccache in ${CCACHE}")
+    message_tool_version(ccache ${CCACHE})
 endif()
 
 # set output path
@@ -119,8 +131,16 @@ set(CMAKE_COLOR_DIAGNOSTICS ON)
 
 # set c and cxx standard
 list(APPEND SUBROSA_DG_COMPILE_FEATURES c_std_17 cxx_std_20)
-set_target_properties(${PROJECT_NAME} PROPERTIES C_EXTENSIONS OFF)
-set_target_properties(${PROJECT_NAME} PROPERTIES CXX_EXTENSIONS OFF)
+set_target_properties(
+    ${PROJECT_NAME} PROPERTIES
+    C_EXTENSIONS OFF
+    C_STANDARD_REQUIRED ON
+)
+set_target_properties(
+    ${PROJECT_NAME} PROPERTIES
+    CXX_EXTENSIONS OFF
+    CXX_STANDARD_REQUIRED ON
+)
 
 # check for interprocedural optimization
 if(NOT DEVELOP_COMPILER)
@@ -134,12 +154,8 @@ endif()
 
 # set cxx compilation option
 string(APPEND SUBROSA_DG_CXX_FLAGS "-mfma -Wno-narrowing")
-# string(APPEND SUBROSA_DG_CXX_WARNING_FLAGS "-Wall -Wshadow -Wextra -pedantic-errors")
-# string(APPEND SUBROSA_DG_CXX_FLAGS_DEBUG "${SUBROSA_DG_CXX_FLAGS} ${SUBROSA_DG_CXX_WARNING_FLAGS} \
-#     -O0 -g")
-# string(APPEND SUBROSA_DG_CXX_FLAGS_DEBUG "${SUBROSA_DG_CXX_FLAGS} \
-#     -Wshadow -Wall -Wextra -pedantic-errors -Wsign-conversion -Wconversion -O0")
-string(APPEND SUBROSA_DG_CXX_FLAGS_DEBUG "${SUBROSA_DG_CXX_FLAGS} -O0")
+string(APPEND SUBROSA_DG_CXX_WARNING_FLAGS "-Wall -Wshadow -Wextra -pedantic-errors -Wsign-conversion -Wconversion")
+string(APPEND SUBROSA_DG_CXX_FLAGS_DEBUG "${SUBROSA_DG_CXX_FLAGS} ${SUBROSA_DG_CXX_WARNING_FLAGS} -O0")
 string(APPEND SUBROSA_DG_CXX_FLAGS_RELEASE "${SUBROSA_DG_CXX_FLAGS} -O3 -DNDEBUG -march=native")
 set(SUBROSA_DG_FLAGS "$<$<CONFIG:Debug>:${SUBROSA_DG_CXX_FLAGS_DEBUG}> \
     $<$<CONFIG:Release>:${SUBROSA_DG_CXX_FLAGS_RELEASE}>")
@@ -176,7 +192,7 @@ list(APPEND SUBROSA_DG_LINK_LIBRARIES fmt::fmt)
 
 # find spdlog
 find_package(spdlog CONFIG REQUIRED)
-list(APPEND SUBROSA_DG_LINK_LIBRARIES spdlog::spdlog spdlog::spdlog_header_only)
+list(APPEND SUBROSA_DG_LINK_LIBRARIES spdlog::spdlog)
 
 # find eigen3
 find_package(Eigen3 CONFIG REQUIRED)
@@ -195,10 +211,10 @@ list(APPEND SUBROSA_DG_LINK_LIBRARIES Eigen3::Eigen)
 # endif()
 
 # find cgns and enable hdf5
-# find_path(CGNS_DIR cgnslib.h)
-# find_library(CGNS_LIBRARY NAMES cgns)
-# list(APPEND SUBROSA_DG_INCLUDE_DIRS ${CGNS_DIR})
-# list(APPEND SUBROSA_DG_LINK_LIBRARIES ${CGNS_LIBRARY})
+find_path(CGNS_DIR cgnslib.h)
+find_library(CGNS_LIBRARY NAMES cgns)
+list(APPEND SUBROSA_DG_INCLUDE_DIRS ${CGNS_DIR})
+list(APPEND SUBROSA_DG_LINK_LIBRARIES ${CGNS_LIBRARY})
 
 # set for openmp
 if(SUBROSA_DG_WITH_OPENMP)
@@ -220,6 +236,7 @@ foreach(SUBROSA_DG_OPTION IN ITEMS
     if(${SUBROSA_DG_OPTION})
         list(APPEND SUBROSA_DG_COMPILE_DEFINITIONS ${SUBROSA_DG_OPTION})
     endif()
+    message(STATUS "${SUBROSA_DG_OPTION}: ${${SUBROSA_DG_OPTION}}")
 endforeach()
 
 # set library compiler option
@@ -228,12 +245,6 @@ target_link_libraries(${PROJECT_NAME} ${SUBROSA_DG_LINK_LIBRARIES})
 target_compile_options(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_COMPILE_OPTIONS})
 target_compile_features(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_COMPILE_FEATURES})
 target_compile_definitions(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_COMPILE_DEFINITIONS})
-
-# show features and save to file
-if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
-    feature_summary(WHAT ENABLED_FEATURES DISABLED_FEATURES PACKAGES_FOUND)
-    feature_summary(FILENAME ${CMAKE_CURRENT_BINARY_DIR}/features.log WHAT ALL)
-endif()
 
 # TODO: use install and XXXXConfig.cmake to link
 
