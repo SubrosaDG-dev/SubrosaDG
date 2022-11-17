@@ -59,11 +59,15 @@ if(${PROJECT_SOURCE_DIR} STREQUAL ${PROJECT_BINARY_DIR})
     message(FATAL_ERROR "In-source builds not allowed. Please make a new directory (called a build directory) and run CMake from there.")
 endif()
 
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    message(FATAL_ERROR "This project is build with clang.")
+endif()
+
 # add vcpkg cmake
 include($ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake)
 
 # message build version
-message(STATUS "Build subrosa_dg: ${SUBROSA_DG_VERSION}")
+message(STATUS "Build SubrosaDG: ${SUBROSA_DG_VERSION}")
 
 # set compilation option for develop
 if(DEVELOP_COMPILER)
@@ -73,34 +77,78 @@ else()
 endif()
 message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")
 
-# use clang-tidy to check file
+# check cxx20 support
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag(-std=c++20 cxx_std_20_support)
+if (NOT cxx_std_20_support)
+    message(FATAL_ERROR "SubrosaDG requires C++20 to compile.")
+endif ()
+
+# set c and cxx standard for all target
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# check for interprocedural optimization
+# if(CMAKE_BUILD_TYPE STREQUAL "Release")
+#     include(CheckIPOSupported)
+#     check_ipo_supported(RESULT IPO_SUPPORT)
+#     if(IPO_SUPPORT)
+#         message(STATUS "Enable interprocedural optimization")
+#         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+#     endif()
+# endif()
+
+# open color compiler information
+set(CMAKE_COLOR_DIAGNOSTICS ON)
+
+# export compile commands
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# use clangd for intellisense else use clang-tidy
 if(DEVELOP_COMPILER)
-    find_program(CLANG_TIDY "clang-tidy")
-    if(CLANG_TIDY)
-        set(CMAKE_C_CLANG_TIDY ${CLANG_TIDY})
-        set(CMAKE_CXX_CLANG_TIDY ${CLANG_TIDY})
-        message(STATUS "Enable clang-tidy in ${CLANG_TIDY}")
+    find_program(CLANGD NAMES clangd)
+    find_program(CLANG_TIDY NAMES clang-tidy)
+    if(CLANGD)
+        message_tool_version(clangd ${CLANGD})
+        if(CLANG_TIDY)
+            message(STATUS "Found clang-tidy in ${CLANG_TIDY}")
+        else()
+            message(FATAL_ERROR "You have clangd but no clang-tidy. Please install clang-tidy.")
+        endif()
+    else()
+        if(CLANG_TIDY)
+            set(CMAKE_C_CLANG_TIDY ${CLANG_TIDY})
+            set(CMAKE_CXX_CLANG_TIDY ${CLANG_TIDY})
+            message(STATUS "Enable clang-tidy in ${CLANG_TIDY}")
+        endif()
     endif()
 endif()
 
 # use clang-format to check file
 if(DEVELOP_COMPILER)
-    find_program(CLANG_FORMAT "clang-format")
+    find_program(CLANG_FORMAT NAMES clang-format)
     if(CLANG_FORMAT)
         include(${PROJECT_SOURCE_DIR}/cmake/clang-format.cmake)
         message_tool_version(clang-format ${CLANG_FORMAT})
     endif()
 endif()
 
-# use clangd for intellisense
-find_program(CLANGD "clangd")
-if(CLANGD)
-    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-    message_tool_version(clangd ${CLANGD})
+# use iwyu to check header file
+if(DEVELOP_COMPILER)
+    find_program(IWYU NAMES include-what-you-use)
+    if(IWYU)
+        set(CMAKE_C_INCLUDE_WHAT_YOU_USE ${IWYU})
+        set(CMAKE_CXX_INCLUDE_WHAT_YOU_USE ${IWYU})
+        message_tool_version(include-what-you-use ${IWYU})
+    endif()
 endif()
 
 # use ccache to speed up compilation
-find_program(CCACHE "ccache")
+find_program(CCACHE NAMES ccache)
 if(CCACHE)
     set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE})
     set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE})
@@ -115,9 +163,10 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # set library compiler variable
 set(SUBROSA_DG_INCLUDE_DIRS)
+set(SUBROSA_DG_INCLUDE_SYSTEM_DIRS)
 set(SUBROSA_DG_LINK_LIBRARIES)
 set(SUBROSA_DG_COMPILE_OPTIONS)
-set(SUBROSA_DG_COMPILE_FEATURES)
+# set(SUBROSA_DG_COMPILE_FEATURES)
 set(SUBROSA_DG_COMPILE_DEFINITIONS)
 
 # set library and add compile option
@@ -126,39 +175,41 @@ add_library(lib::subrosa_dg ALIAS ${PROJECT_NAME})
 set_target_properties(${PROJECT_NAME} PROPERTIES VERSION ${SUBROSA_DG_LIB_VERSION}
     SOVERSION ${SUBROSA_DG_VERSION_MAJOR})
 
-# open color compiler information
-set(CMAKE_COLOR_DIAGNOSTICS ON)
-
 # set c and cxx standard
-list(APPEND SUBROSA_DG_COMPILE_FEATURES c_std_17 cxx_std_20)
-set_target_properties(
-    ${PROJECT_NAME} PROPERTIES
-    C_EXTENSIONS OFF
-    C_STANDARD_REQUIRED ON
-)
-set_target_properties(
-    ${PROJECT_NAME} PROPERTIES
-    CXX_EXTENSIONS OFF
-    CXX_STANDARD_REQUIRED ON
-)
+# list(APPEND SUBROSA_DG_COMPILE_FEATURES c_std_17 cxx_std_20)
+# set_target_properties(
+#     ${PROJECT_NAME} PROPERTIES
+#     C_EXTENSIONS OFF
+#     C_STANDARD_REQUIRED ON
+# )
+# set_target_properties(
+#     ${PROJECT_NAME} PROPERTIES
+#     CXX_EXTENSIONS OFF
+#     CXX_STANDARD_REQUIRED ON
+# )
 
-# check for interprocedural optimization
-if(NOT DEVELOP_COMPILER)
-    include(CheckIPOSupported)
-    check_ipo_supported(RESULT result)
-    if(result)
-        set_target_properties(${PROJECT_NAME} PROPERTIES INTERPROCEDURAL_OPTIMIZATION TRUE)
-        message(STATUS "Enable interprocedural optimization")
-    endif()
-endif()
+# set for interprocedural optimization
+# if(ipo_support)
+#     set_target_properties(${PROJECT_NAME} PROPERTIES INTERPROCEDURAL_OPTIMIZATION TRUE)
+# endif()
 
 # set cxx compilation option
+set(SUBROSA_DG_CXX_FLAGS)
+set(SUBROSA_DG_CXX_WARNING_FLAGS)
+set(SUBROSA_DG_CXX_FLAGS_DEBUG)
+set(SUBROSA_DG_CXX_FLAGS_RELEASE)
+set(SUBROSA_DG_CXX_FLAGS_RELWITHDEBINFO)
+
+# add cxx compilation option
 string(APPEND SUBROSA_DG_CXX_FLAGS "-mfma -Wno-narrowing")
-string(APPEND SUBROSA_DG_CXX_WARNING_FLAGS "-Wall -Wshadow -Wextra -pedantic-errors -Wsign-conversion -Wconversion")
-string(APPEND SUBROSA_DG_CXX_FLAGS_DEBUG "${SUBROSA_DG_CXX_FLAGS} ${SUBROSA_DG_CXX_WARNING_FLAGS} -O0")
+string(APPEND SUBROSA_DG_CXX_WARNING_FLAGS "-Wall -Wshadow -Wextra -Wconversion -Wdocumentation")
+string(APPEND SUBROSA_DG_CXX_FLAGS_DEBUG "${SUBROSA_DG_CXX_FLAGS} ${SUBROSA_DG_CXX_WARNING_FLAGS} -O0 -g3")
 string(APPEND SUBROSA_DG_CXX_FLAGS_RELEASE "${SUBROSA_DG_CXX_FLAGS} -O3 -DNDEBUG -march=native")
+
+# set different compile option
 set(SUBROSA_DG_FLAGS "$<$<CONFIG:Debug>:${SUBROSA_DG_CXX_FLAGS_DEBUG}> \
-    $<$<CONFIG:Release>:${SUBROSA_DG_CXX_FLAGS_RELEASE}>")
+    $<$<CONFIG:Release>:${SUBROSA_DG_CXX_FLAGS_RELEASE}> \
+    $<$<CONFIG:RelWithDebInfo>:${SUBROSA_DG_CXX_FLAGS_RELWITHDEBINFO}>")
 string(REPLACE " " ";" SUBROSA_DG_FLAGS ${SUBROSA_DG_FLAGS})
 
 # create and include the cmake header
@@ -176,14 +227,14 @@ set(CMAKE_USE_WIN32_THREADS_INIT 0)
 set(CMAKE_USE_PTHREADS_INIT 1)
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 
-# find progressbar
-find_path(PROGRESSBAR_DIR progressbar.hpp PATHS ${PROJECT_SOURCE_DIR}/libs/ProgressBar)
-list(APPEND SUBROSA_DG_INCLUDE_DIRS ${PROGRESSBAR_DIR})
+# find tqdm-cpp
+find_path(TQDM_DIR NAMES tqdm.hpp PATHS ${PROJECT_SOURCE_DIR}/libs/tqdm-cpp)
+list(APPEND SUBROSA_DG_INCLUDE_SYSTEM_DIRS ${TQDM_DIR})
 
 # find libconfig
-find_path(LIBCONFIG_DIR libconfig.h++)
+find_path(LIBCONFIG_DIR NAMES libconfig.h++)
 find_library(LIBCONFIG_LIBRARY NAMES libconfig)
-list(APPEND SUBROSA_DG_INCLUDE_DIRS ${LIBCONFIG_DIR})
+list(APPEND SUBROSA_DG_INCLUDE_SYSTEM_DIRS ${LIBCONFIG_DIR})
 list(APPEND SUBROSA_DG_LINK_LIBRARIES ${LIBCONFIG_LIBRARY})
 
 # find fmt
@@ -211,9 +262,9 @@ list(APPEND SUBROSA_DG_LINK_LIBRARIES Eigen3::Eigen)
 # endif()
 
 # find cgns and enable hdf5
-find_path(CGNS_DIR cgnslib.h)
+find_path(CGNS_DIR NAMES cgnslib.h)
 find_library(CGNS_LIBRARY NAMES cgns)
-list(APPEND SUBROSA_DG_INCLUDE_DIRS ${CGNS_DIR})
+list(APPEND SUBROSA_DG_INCLUDE_SYSTEM_DIRS ${CGNS_DIR})
 list(APPEND SUBROSA_DG_LINK_LIBRARIES ${CGNS_LIBRARY})
 
 # set for openmp
@@ -236,14 +287,15 @@ foreach(SUBROSA_DG_OPTION IN ITEMS
     if(${SUBROSA_DG_OPTION})
         list(APPEND SUBROSA_DG_COMPILE_DEFINITIONS ${SUBROSA_DG_OPTION})
     endif()
-    message(STATUS "${SUBROSA_DG_OPTION}: ${${SUBROSA_DG_OPTION}}")
+    message(STATUS "Option: ${SUBROSA_DG_OPTION}: ${${SUBROSA_DG_OPTION}}")
 endforeach()
 
 # set library compiler option
 target_include_directories(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_INCLUDE_DIRS})
+target_include_directories(${PROJECT_NAME} SYSTEM PUBLIC ${SUBROSA_DG_INCLUDE_SYSTEM_DIRS})
 target_link_libraries(${PROJECT_NAME} ${SUBROSA_DG_LINK_LIBRARIES})
 target_compile_options(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_COMPILE_OPTIONS})
-target_compile_features(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_COMPILE_FEATURES})
+# target_compile_features(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_COMPILE_FEATURES})
 target_compile_definitions(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_COMPILE_DEFINITIONS})
 
 # TODO: use install and XXXXConfig.cmake to link

@@ -19,12 +19,12 @@
 
 namespace SubrosaDG {
 
-constexpr static std::string_view SubrosaDgVersion{"@SUBROSA_DG_VERSION@"};
-const static std::filesystem::path ProjectSourceDir = "@PROJECT_SOURCE_DIR@";
+inline constexpr std::string_view SubrosaDgVersion{"@SUBROSA_DG_VERSION@"};
+inline const std::filesystem::path ProjectSourceDir{"@PROJECT_SOURCE_DIR@"};
 
 // clang-format off
 #ifndef SUBROSA_DG_WITH_OPENMP
-constexpr static index NumberOfPhysicalCores = @NUMBER_OF_PHYSICAL_CORES@;
+inline constexpr index NumberOfPhysicalCores{@NUMBER_OF_PHYSICAL_CORES@};
 #endif
 // clang-format on
 
