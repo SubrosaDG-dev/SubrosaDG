@@ -5,5 +5,5 @@ BasedOnStyle: Google
 IndentCaseLabels: false
 PointerAlignment: Left
 DerivePointerAlignment: false
-AlwaysBreakTemplateDeclarations: false
+AlwaysBreakTemplateDeclarations: true
 ColumnLimit: 120
