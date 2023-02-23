@@ -43,15 +43,9 @@
             ]
         },
         "tests": {
-            "description": "Build tests",
+            "description": "Build Tests",
             "dependencies": [
                 "gtest"
-            ]
-        },
-        "develop": {
-            "description": "Build in develop",
-            "dependencies": [
-                "dbg-macro"
             ]
         }
     }

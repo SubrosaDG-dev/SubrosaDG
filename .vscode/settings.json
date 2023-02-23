@@ -25,7 +25,7 @@
     "git.autoRepositoryDetection": false,
 
     // C++
-    "C_Cpp.intelliSenseEngine": "disabled",
+    "C_Cpp.intelliSenseEngine": "Disabled",
 
     // clangd
     "clangd.arguments": [
