@@ -9,7 +9,7 @@
 # @copyright Copyright (c) 2022 - 2022 by SubrosaDG developers
 #]]
 
-cmake_minimum_required(VERSION 3.24 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.26 FATAL_ERROR)
 
 project(subrosa_dg_tests)
 
