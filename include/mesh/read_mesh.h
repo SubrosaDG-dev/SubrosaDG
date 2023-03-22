@@ -26,21 +26,21 @@ namespace SubrosaDG {
 
 inline constexpr cgsize_t kIndex1 = 1;
 
-void openCgnsFile(const std::shared_ptr<MeshStructure>& mesh, const std::filesystem::path& meshfile);
+void openCgnsFile(MeshStructure* mesh, const std::filesystem::path& meshfile);
 
-void readBasicData(const std::shared_ptr<MeshStructure>& mesh);
+void readBasicData(MeshStructure* mesh);
 
-void readBaseNode(const std::shared_ptr<MeshStructure>& mesh);
+void readBaseNode(MeshStructure* mesh);
 
-void readZone(const std::shared_ptr<MeshStructure>& mesh);
+void readZone(MeshStructure* mesh);
 
-void readCoord(const std::shared_ptr<MeshStructure>& mesh);
+void readCoord(MeshStructure* mesh);
 
-void readZoneBC(const std::shared_ptr<MeshStructure>& mesh);
+void readZoneBC(MeshStructure* mesh);
 
-void readElement(const std::shared_ptr<MeshStructure>& mesh);
+void readElement(MeshStructure* mesh);
 
-void readFamily(const std::shared_ptr<MeshStructure>& mesh);
+void readFamily(MeshStructure* mesh);
 
 }  // namespace SubrosaDG
 

@@ -15,13 +15,13 @@
 
 namespace SubrosaDG {
 
-void openCgnsFile(const std::shared_ptr<MeshStructure>& mesh, const std::filesystem::path& meshfile) {
+void openCgnsFile(MeshStructure* mesh, const std::filesystem::path& meshfile) {
   // TODO: throw error in open file
   cg_is_cgns(meshfile.c_str(), &mesh->filetype_);
   cg_open(meshfile.c_str(), CG_MODE_READ, &mesh->fn_);
 }
 
-void readBasicData(const std::shared_ptr<MeshStructure>& mesh) {
+void readBasicData(MeshStructure* mesh) {
   cg_version(mesh->fn_, &mesh->cgns_version_);
   std::array<char, 33> descriptor_name;
   auto descriptor_text = std::make_unique<char*>();
@@ -31,17 +31,17 @@ void readBasicData(const std::shared_ptr<MeshStructure>& mesh) {
   cg_free(static_cast<void*>(*descriptor_text));
 }
 
-void readBaseNode(const std::shared_ptr<MeshStructure>& mesh) {
+void readBaseNode(MeshStructure* mesh) {
   std::array<char, 33> base_name;
   cg_base_read(mesh->fn_, 1, base_name.data(), &mesh->cell_dim_, &mesh->physical_dim_);
 }
 
-void readZone(const std::shared_ptr<MeshStructure>& mesh) {
+void readZone(MeshStructure* mesh) {
   std::array<char, 33> zone_name;
   cg_zone_read(mesh->fn_, 1, 1, zone_name.data(), mesh->zone_size_.data());
 }
 
-void readCoord(const std::shared_ptr<MeshStructure>& mesh) {
+void readCoord(MeshStructure* mesh) {
   cg_ncoords(mesh->fn_, 1, 1, &mesh->ncoords_);
   mesh->coord_name_.reserve(static_cast<index>(mesh->ncoords_));
   mesh->coord_type_.reserve(static_cast<index>(mesh->ncoords_));
@@ -64,7 +64,7 @@ void readCoord(const std::shared_ptr<MeshStructure>& mesh) {
   }
 }
 
-void readZoneBC(const std::shared_ptr<MeshStructure>& mesh) {
+void readZoneBC(MeshStructure* mesh) {
   cg_nbocos(mesh->fn_, 1, 1, &mesh->nbocos_);
   mesh->points_index_.reserve(static_cast<index>(mesh->nbocos_));
   mesh->zonebc_family_name_.reserve(static_cast<index>(mesh->nbocos_));
@@ -80,7 +80,7 @@ void readZoneBC(const std::shared_ptr<MeshStructure>& mesh) {
   }
 }
 
-void readElement(const std::shared_ptr<MeshStructure>& mesh) {
+void readElement(MeshStructure* mesh) {
   cg_nsections(mesh->fn_, 1, 1, &mesh->nsections_);
   mesh->element_type_num_.reserve(static_cast<index>(mesh->nsections_));
   mesh->element_start_.reserve(static_cast<index>(mesh->nsections_));
@@ -108,7 +108,7 @@ void readElement(const std::shared_ptr<MeshStructure>& mesh) {
   }
 }
 
-void readFamily(const std::shared_ptr<MeshStructure>& mesh) {
+void readFamily(MeshStructure* mesh) {
   cg_nfamilies(mesh->fn_, 1, &mesh->nfamilies_);
   mesh->family_name_.reserve(static_cast<index>(mesh->nfamilies_));
   mesh->family_.reserve(static_cast<index>(mesh->nfamilies_));
