@@ -12,8 +12,6 @@
 #ifndef SUBROSA_DG_READ_MESH_H_
 #define SUBROSA_DG_READ_MESH_H_
 
-#include <cgnslib.h>
-
 #include <Eigen/Dense>
 #include <array>
 #include <filesystem>
@@ -22,26 +20,6 @@
 
 #include "mesh/mesh_structure.h"
 
-namespace SubrosaDG {
+namespace SubrosaDG {}  // namespace SubrosaDG
 
-inline constexpr cgsize_t kIndex1 = 1;
-
-void openCgnsFile(MeshStructure* mesh, const std::filesystem::path& meshfile);
-
-void readBasicData(MeshStructure* mesh);
-
-void readBaseNode(MeshStructure* mesh);
-
-void readZone(MeshStructure* mesh);
-
-void readCoord(MeshStructure* mesh);
-
-void readZoneBC(MeshStructure* mesh);
-
-void readElement(MeshStructure* mesh);
-
-void readFamily(MeshStructure* mesh);
-
-}  // namespace SubrosaDG
-
-#endif  // SUBROSA_DG_READ_TRI_MESH_H_
+#endif  // SUBROSA_DG_READ_MESH_H_
