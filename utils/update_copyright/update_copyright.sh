@@ -20,11 +20,12 @@ fi
 YEAR=$(date +%Y)
 
 FILES="
+  LICENSE
   CMakeLists.txt
   $(find -L ./include | grep -E '\.(h|hpp)$')
   $(find -L ./src | grep -E '\.(c|cpp)$')
-  $(find -L ./examples | grep -E '\.(c|cpp|cfg)$')
-  $(find -L ./tests | grep -E '\.(c|cpp)$')
+  $(find -L ./examples | grep -E '\.(c|cpp|txt|cfg)$')
+  $(find -L ./tests | grep -E '\.(c|cpp|txt)$')
   $(find -L ./cmake | grep -E '\.(cmake|in)$')
   $(find -L ./docs | grep -E '\.(tex)$')
   $(find -L ./utils | grep -E '\.(sh)$')
