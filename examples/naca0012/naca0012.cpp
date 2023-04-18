@@ -6,16 +6,14 @@
  * @date 2022-11-02
  *
  * @version 0.1.0
- * @copyright Copyright (c) 2022 - 2023 by SubrosaDG developers
+ * @copyright Copyright (c) 2022 - 2023 by SubrosaDG developers. All rights reserved.
+ * SubrosaDG is free software and is distributed under the MIT license.
  */
 
-#include <fmt/color.h>
-#include <fmt/format.h>
 #include <gmsh.h>
 
 #include <Eigen/Dense>
 #include <fstream>
-#include <iostream>
 
 #include "subrosa_dg.h"
 
