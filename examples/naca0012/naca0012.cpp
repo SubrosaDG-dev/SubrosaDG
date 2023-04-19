@@ -13,11 +13,17 @@
 #include <gmsh.h>
 
 #include <Eigen/Dense>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <memory>
+#include <vector>
 
-#include "subrosa_dg.h"
+#include "basic/data_type.h"
+#include "basic/environments.h"
+#include "cmake.h"
 
-void generateMesh(const int order) {
+void generateMesh() {
   std::ifstream fin{(SubrosaDG::kProjectSourceDir / "examples/naca0012/naca0012.dat"), std::ios_base::in};
   SubrosaDG::Index number{(fin >> number, number)};
   auto naca0012_points = std::make_unique<Eigen::Matrix<double, 3, Eigen::Dynamic>>(3, number);
@@ -52,7 +58,6 @@ void generateMesh(const int order) {
   gmsh::model::addPhysicalGroup(1, farfield_lines_index, -1, "farfield");
   gmsh::model::addPhysicalGroup(1, {naca0012_line}, -1, "wall");
   gmsh::model::mesh::generate(2);
-  gmsh::model::mesh::setOrder(order);
   gmsh::model::mesh::optimize("Netgen");
   gmsh::write((SubrosaDG::kProjectSourceDir / "build/out/naca0012.msh").string());
 }
@@ -61,6 +66,6 @@ int main(int argc, char* argv[]) {
   static_cast<void>(argc);
   static_cast<void>(argv);
   SubrosaDG::EnvironmentGardian environment_gardian;
-  generateMesh(1);
+  generateMesh();
   return EXIT_SUCCESS;
 }
