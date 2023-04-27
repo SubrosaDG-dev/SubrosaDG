@@ -16,4 +16,4 @@
 
 // clang-format on
 
-namespace SubrosaDG {}  // namespace SubrosaDG
+namespace SubrosaDG::Internal {}  // namespace SubrosaDG::Internal
