@@ -28,9 +28,10 @@
 #include <unordered_map>                   // for unordered_map
 
 #include "basic/data_types.hpp"            // for Isize, Real, Usize
-#include "mesh/mesh_structure.hpp"         // for kLine, ElementType, kQuadrangle, kTriangle, ElementMesh (ptr only)
-#include "mesh/reconstruct_adjacency.hpp"  // for reconstructAdjacency1
-#include "mesh/get_integration.hpp"        // for getElementJacobian1, getElementGradIntegral, getElementIntegral
+#include "mesh/mesh_structure.hpp"         // for ElementMesh (ptr only), Mesh (ptr only), Mesh2d (ptr only), MeshSu...
+#include "mesh/reconstruct_adjacency.hpp"  // for reconstructAdjacency
+#include "mesh/get_integration.hpp"        // for getElementJacobian, getElementGradIntegral, getElementIntegral
+#include "mesh/element_types.hpp"          // for kLine, ElementType, kQuadrangle, kTriangle
 
 // clang-format on
 
@@ -41,13 +42,15 @@ enum class BoundaryType : SubrosaDG::Isize;
 /**
  * @brief Get element entity tags for specific physical group.
  *
- * @param [out] elem_entity_tags The element entity tags for specific physical group.
+ * @tparam Type The element type.
  * @param [in] physical_group_entity_tag The physical group entity tag.
- * @param [in] element_type_name The element type name.
+ * @param [out] elem_entity_tags The element entity tags for specific physical group.
+ *
+ * @details // TODO: Add details.
  */
 template <ElementType Type>
-inline void concatenateElementEntityTags1(std::vector<std::size_t>& elem_entity_tags,
-                                          const std::vector<int>& physical_group_entity_tag) {
+inline void concatenateElementEntityTags(const std::vector<int>& physical_group_entity_tag,
+                                         std::vector<std::size_t>& elem_entity_tags) {
   std::vector<std::size_t> elem_tags;
   std::vector<std::size_t> elem_node_tags;
   for (const auto& entity_tag : physical_group_entity_tag) {
@@ -61,14 +64,13 @@ inline void concatenateElementEntityTags1(std::vector<std::size_t>& elem_entity_
 /**
  * @brief Get the Physical Group all info.
  *
- * @param [in] dim The dimension of mesh.
+ * @tparam Dimension The dimension of physical group.
  * @param [in] physical_group_tag The physical group tag.
  * @return std::pair<std::string, std::vector<std::size_t>> The physical group info(name, entity tags).
- */
-/**
+ *
  * @details
- * This function's purpose is to get all the elements tags of the physical group and store it into a vector. It takes in
- * `dimension` and a `physical_group_tag`. It uses `getPhysicalName` function to get the `physical_group_name` and
+ * This function's purpose is to get all the elements tags of the physical group and store it into a vector. which
+ * taking in a `physical_group_tag` variable. It uses `getPhysicalName` function to get the `physical_group_name` and
  * `getEntitiesForPhysicalGroup` function to get the `physical_group_entity_tag`. Then, it uses the
  * `concatenateElementEntityTags` function to put all the entity tags in `physical_group_entity_tag` into
  * `elem_entity_tags`, which refers to all the element tags bound to this entity. For entities with a dimension of 1,
@@ -76,28 +78,33 @@ inline void concatenateElementEntityTags1(std::vector<std::size_t>& elem_entity_
  * Quadrangle tags. Finally, it returns a pair containing `physical_group_name`, and `elem_entity_tags`.
  */
 template <Isize Dimension>
-inline std::pair<std::string, std::vector<std::size_t>> getPhysicalGroups1(int physical_group_tag) {
+inline std::pair<std::string, std::vector<std::size_t>> getPhysicalGroups(int physical_group_tag) {
   std::string physical_group_name;
   std::vector<int> physical_group_entity_tag;
   gmsh::model::getPhysicalName(Dimension, physical_group_tag, physical_group_name);
   gmsh::model::getEntitiesForPhysicalGroup(Dimension, physical_group_tag, physical_group_entity_tag);
   std::vector<std::size_t> elem_entity_tags;
   if constexpr (Dimension == 1) {
-    concatenateElementEntityTags1<kLine>(elem_entity_tags, physical_group_entity_tag);
+    concatenateElementEntityTags<kLine>(physical_group_entity_tag, elem_entity_tags);
   } else if constexpr (Dimension == 2) {
-    concatenateElementEntityTags1<kTriangle>(elem_entity_tags, physical_group_entity_tag);
-    concatenateElementEntityTags1<kQuadrangle>(elem_entity_tags, physical_group_entity_tag);
+    concatenateElementEntityTags<kTriangle>(physical_group_entity_tag, elem_entity_tags);
+    concatenateElementEntityTags<kQuadrangle>(physical_group_entity_tag, elem_entity_tags);
   }
   return {physical_group_name, elem_entity_tags};
 }
 
 /**
- * @brief Read mesh supplemental information.
+ * @brief Get the Mesh Supplemental information.
  *
- * @param [in] config The Config structure.
- * @param [out] supplemental The MeshSupplemental structure.
+ * @tparam Type The element type.
+ * @tparam T The name map type, BoundaryType for boundary name map, Isize for region name map.
+ * @param [in] name_map The name map to get the relationship between name and tag.
+ * @param [out] mesh_supplemental The MeshSupplemental structure.
  *
  * @exception std::out_of_range The boundary name or region name is not found in config file.
+ *
+ * @details // TODO: Add details.
+ *
  */
 template <ElementType Type, typename T>
 inline void getMeshSupplemental(const std::unordered_map<std::string_view, T>& name_map,
@@ -107,7 +114,7 @@ inline void getMeshSupplemental(const std::unordered_map<std::string_view, T>& n
   std::vector<std::pair<std::string, std::vector<std::size_t>>> physical_groups;
   physical_groups.reserve(physical_group_tags.size());
   for (const auto& [dimension, physical_group_tag] : physical_group_tags) {
-    physical_groups.emplace_back(getPhysicalGroups1<Type.kDimension>(physical_group_tag));
+    physical_groups.emplace_back(getPhysicalGroups<Type.kDimension>(physical_group_tag));
   }
   std::vector<std::size_t> all_elem_entity_tags;
   for (const auto& [name, elem_entity_tags] : physical_groups) {
@@ -132,7 +139,7 @@ inline void getMeshSupplemental(const std::unordered_map<std::string_view, T>& n
 }
 
 template <Isize Dimension, Isize PolynomialOrder>
-inline void getNodes1(Mesh<Dimension, PolynomialOrder>& mesh) {
+inline void getNodes(Mesh<Dimension, PolynomialOrder>& mesh) {
   std::vector<std::size_t> node_tags;
   std::vector<double> node_coords;
   std::vector<double> node_params;
@@ -177,19 +184,19 @@ inline void getElement(const Eigen::Matrix<Real, 3, Eigen::Dynamic>& nodes, Elem
 template <Isize PolynomialOrder>
 inline void getMesh(const std::unordered_map<std::string_view, BoundaryType>& boundary_type_map,
                     Mesh2d<PolynomialOrder>& mesh) {
-  getNodes1(mesh);
+  getNodes(mesh);
   getElementIntegral<kLine, PolynomialOrder>();
   getElementGradIntegral<kTriangle, PolynomialOrder>();
   getElementGradIntegral<kQuadrangle, PolynomialOrder>();
   MeshSupplemental<kLine> boundary_supplemental;
   getMeshSupplemental<kLine, BoundaryType>(boundary_type_map, boundary_supplemental);
-  reconstructAdjacency1(mesh.nodes_, mesh.internal_line_, mesh.boundary_line_, boundary_supplemental);
+  reconstructAdjacency(mesh.nodes_, mesh.internal_line_, mesh.boundary_line_, boundary_supplemental);
   getElement(mesh.nodes_, mesh.triangle_);
   getElement(mesh.nodes_, mesh.quadrangle_);
-  getElementJacobian1(mesh.internal_line_);
-  getElementJacobian1(mesh.boundary_line_);
-  getElementJacobian1(mesh.triangle_);
-  getElementJacobian1(mesh.quadrangle_);
+  getElementJacobian(mesh.internal_line_);
+  getElementJacobian(mesh.boundary_line_);
+  getElementJacobian(mesh.triangle_);
+  getElementJacobian(mesh.quadrangle_);
 }
 
 }  // namespace SubrosaDG

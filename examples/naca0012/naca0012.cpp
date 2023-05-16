@@ -12,31 +12,18 @@
 
 // clang-format off
 
-#include <dbg.h>                       // for type_name, DBG_MAP_1, DebugOutput, dbg
-#include <gmsh.h>                      // for addPhysicalGroup, addCurveLoop, addPoint, add, addLine, addPlaneSurface
-#include <Eigen/Core>                  // for Matrix, Block, CommaInitializer, indexed_based_stl_iterator_base, Dens...
-#include <filesystem>                  // for operator/, path
-#include <fstream>                     // for ifstream, basic_istream, ios_base
-#include <vector>                      // for vector
-#include <cstdlib>                     // for EXIT_SUCCESS
-#include <algorithm>                   // for copy, max
-#include <map>                         // for map
-#include <memory>                      // for allocator, unique_ptr
-#include <string_view>                 // for string_view, hash, operator==
-#include <unordered_map>               // for unordered_map
+#include <gmsh.h>                  // for addPhysicalGroup, addCurveLoop, addPoint, add, addLine, addPlaneSurface
+#include <Eigen/Core>              // for Matrix, Block, CommaInitializer, indexed_based_stl_iterator_base, DenseCoe...
+#include <filesystem>              // for operator/, path
+#include <fstream>                 // for ifstream, basic_istream, ios_base
+#include <vector>                  // for vector, allocator
+#include <cstdlib>                 // for EXIT_SUCCESS
 
-#include "basic/data_types.hpp"        // for Isize, Usize
-#include "basic/enums.hpp"             // for BoundaryType
-#include "basic/environments.hpp"      // for EnvironmentGardian
-#include "cmake.hpp"                   // for kProjectSourceDir
-#include "mesh/calculate_measure.hpp"  // for calculateElementMeasure
-#include "mesh/get_mesh.hpp"           // for getMesh
-#include "mesh/mesh_structure.hpp"     // for TriangleElement, Mesh2d
+#include "basic/data_types.hpp"    // for Isize, Usize
+#include "basic/environments.hpp"  // for EnvironmentGardian
+#include "cmake.hpp"               // for kProjectSourceDir
 
 // clang-format on
-
-inline const std::unordered_map<std::string_view, SubrosaDG::BoundaryType> kBoundaryTypeMap{
-    {"bc-1", SubrosaDG::BoundaryType::Farfield}, {"bc-2", SubrosaDG::BoundaryType::Wall}};
 
 void generateMesh() {
   std::ifstream fin{(SubrosaDG::kProjectSourceDir / "examples/naca0012/naca0012.dat"), std::ios_base::in};
@@ -84,10 +71,5 @@ int main(int argc, char* argv[]) {
   static_cast<void>(argv);
   SubrosaDG::EnvironmentGardian environment_gardian;
   generateMesh();
-  SubrosaDG::Mesh2d<3> mesh{SubrosaDG::kProjectSourceDir / "build/out/naca0012/mesh/naca0012.msh"};
-  SubrosaDG::getMesh(kBoundaryTypeMap, mesh);
-  auto area = SubrosaDG::calculateElementMeasure(mesh.triangle_);
-  dbg(*area);
-  dbg(mesh.triangle_.elements_jacobian_);
   return EXIT_SUCCESS;
 }
