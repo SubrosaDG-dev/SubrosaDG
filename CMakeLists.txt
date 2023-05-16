@@ -222,10 +222,10 @@ set(SUBROSA_DG_COMPILE_OPTIONS)
 set(SUBROSA_DG_COMPILE_DEFINITIONS)
 
 # set library and add compile option
-add_library(${PROJECT_NAME} SHARED ${SUBROSA_DG_SOURCES})
+add_library(${PROJECT_NAME} INTERFACE)
 add_library(lib::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
-set_target_properties(${PROJECT_NAME} PROPERTIES VERSION ${SUBROSA_DG_LIB_VERSION}
-    SOVERSION ${SUBROSA_DG_VERSION_MAJOR})
+# set_target_properties(${PROJECT_NAME} PROPERTIES VERSION ${SUBROSA_DG_LIB_VERSION}
+#     SOVERSION ${SUBROSA_DG_VERSION_MAJOR})
 
 # set c and cxx standard
 # list(APPEND SUBROSA_DG_COMPILE_FEATURES c_std_17 cxx_std_20)
@@ -271,11 +271,11 @@ set(SUBROSA_DG_FLAGS "$<$<CONFIG:Debug>:${SUBROSA_DG_CXX_FLAGS_DEBUG}> \
 string(REPLACE " " ";" SUBROSA_DG_FLAGS ${SUBROSA_DG_FLAGS})
 
 # create and include the cmake header
-configure_file(${PROJECT_SOURCE_DIR}/cmake/cmake.h.in ${CMAKE_INCLUDE_OUTPUT_DIRECTORY}/cmake.h @ONLY)
+configure_file(${PROJECT_SOURCE_DIR}/cmake/cmake.hpp.in ${CMAKE_INCLUDE_OUTPUT_DIRECTORY}/cmake.hpp @ONLY)
 list(APPEND SUBROSA_DG_INCLUDE_DIRS ${CMAKE_INCLUDE_OUTPUT_DIRECTORY})
 
 # add include directory and compiler flags
-list(APPEND SUBROSA_DG_INCLUDE_DIRS ${PROJECT_SOURCE_DIR}/include)
+list(APPEND SUBROSA_DG_INCLUDE_DIRS ${PROJECT_SOURCE_DIR}/src)
 list(APPEND SUBROSA_DG_COMPILE_OPTIONS ${SUBROSA_DG_FLAGS})
 
 # enable mutilthread support
@@ -348,12 +348,12 @@ foreach(SUBROSA_DG_OPTION IN ITEMS
 endforeach()
 
 # set library compiler option
-target_include_directories(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_INCLUDE_DIRS})
-target_include_directories(${PROJECT_NAME} SYSTEM PUBLIC ${SUBROSA_DG_INCLUDE_SYSTEM_DIRS})
-target_link_libraries(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_LINK_LIBRARIES})
-target_compile_options(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_COMPILE_OPTIONS})
-# target_compile_features(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_COMPILE_FEATURES})
-target_compile_definitions(${PROJECT_NAME} PUBLIC ${SUBROSA_DG_COMPILE_DEFINITIONS})
+target_include_directories(${PROJECT_NAME} INTERFACE ${SUBROSA_DG_INCLUDE_DIRS})
+target_include_directories(${PROJECT_NAME} SYSTEM INTERFACE ${SUBROSA_DG_INCLUDE_SYSTEM_DIRS})
+target_link_libraries(${PROJECT_NAME} INTERFACE ${SUBROSA_DG_LINK_LIBRARIES})
+target_compile_options(${PROJECT_NAME} INTERFACE ${SUBROSA_DG_COMPILE_OPTIONS})
+# target_compile_features(${PROJECT_NAME} INTERFACE ${SUBROSA_DG_COMPILE_FEATURES})
+target_compile_definitions(${PROJECT_NAME} INTERFACE ${SUBROSA_DG_COMPILE_DEFINITIONS})
 
 # TODO: use cmake install and XXXXConfig.cmake to link
 
