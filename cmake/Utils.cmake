@@ -34,7 +34,6 @@ function(subrosa_dg_extract_version)
     set(SUBROSA_DG_VERSION_MAJOR ${ver_major} CACHE STRING "SUBROSA_DG_VERSION_MAJOR" FORCE)
     set(SUBROSA_DG_VERSION_MINOR ${ver_minor} CACHE STRING "SUBROSA_DG_VERSION_MINOR" FORCE)
     set(SUBROSA_DG_VERSION_PATCH ${ver_patch} CACHE STRING "SUBROSA_DG_VERSION_PATCH" FORCE)
-    set(SUBROSA_DG_LIB_VERSION "${ver_major}.${ver_minor}" CACHE STRING "SUBROSA_DG_VERSION" FORCE)
     set(SUBROSA_DG_VERSION "${ver_major}.${ver_minor}.${ver_patch}" CACHE STRING "SUBROSA_DG_VERSION" FORCE)
 endfunction()
 

@@ -15,21 +15,24 @@
 
 // clang-format off
 
-#include <Eigen/Core>               // for DenseBase::col, Vector, Dynamic, Matrix, DenseBase::reshaped
-#include <Eigen/Geometry>           // for MatrixBase::cross
-#include <memory>                   // for make_unique, unique_ptr
+#include <Eigen/Core>              // for DenseBase::col, Vector, DenseBase::reshaped, Dynamic, Matrix
+#include <Eigen/Geometry>          // for MatrixBase::cross
+#include <memory>                  // for make_unique, unique_ptr
 
-#include "basic/data_types.hpp"     // for Real, Isize
-#include "mesh/mesh_structure.hpp"  // for ElementType, ElementMeshNoIndex (ptr only)
-#include "basic/concepts.hpp"       // for Is2dElement
+#include "basic/data_types.hpp"    // for Real, Isize
+#include "basic/concepts.hpp"      // for Is2dElement
+#include "mesh/element_types.hpp"  // for ElementType
 
 // clang-format on
 
 namespace SubrosaDG {
 
 template <ElementType Type>
+struct ElementMeshNoIndex;
+
+template <ElementType Type>
   requires Is2dElement<Type>
-inline Real calculatePolygonArea1(const Eigen::Matrix<Real, 3, Type.kNodesNumPerElement>& nodes) {
+inline Real calculatePolygonArea(const Eigen::Matrix<Real, 3, Type.kNodesNumPerElement>& nodes) {
   Eigen::Vector<Real, 3> cross_product = nodes.col(Type.kNodesNumPerElement - 1).cross(nodes.col(0));
   for (Isize i = 0; i < Type.kNodesNumPerElement - 1; i++) {
     cross_product += nodes.col(i).cross(nodes.col(i + 1));
@@ -45,7 +48,7 @@ inline std::unique_ptr<Eigen::Vector<Real, Eigen::Dynamic>> calculateElementMeas
   Eigen::Matrix<Real, 3, Type.kNodesNumPerElement> nodes;
   for (Isize i = 0; i < element_mesh_no_index.elements_num_; i++) {
     nodes = element_mesh_no_index.elements_nodes_.col(i).reshaped(3, Type.kNodesNumPerElement);
-    area->operator()(i) = calculatePolygonArea1<Type>(nodes);
+    area->operator()(i) = calculatePolygonArea<Type>(nodes);
   }
   return area;
 }

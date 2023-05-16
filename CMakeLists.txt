@@ -117,17 +117,6 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# check for interprocedural optimization
-if(CMAKE_BUILD_TYPE STREQUAL "Release")
-    include(CheckIPOSupported)
-    check_ipo_supported(RESULT IPO_SUPPORT)
-    if(IPO_SUPPORT)
-        message(STATUS "Enable interprocedural optimization")
-        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
-#       set_target_properties(${PROJECT_NAME} PROPERTIES INTERPROCEDURAL_OPTIMIZATION TRUE)
-    endif()
-endif()
-
 # open color compiler information
 # NOTE: the output still not colorized due to ninja
 # https://github.com/ninja-build/ninja/wiki/FAQ#why-does-my-program-with-colored-output-not-have-color-under-ninja
@@ -224,8 +213,6 @@ set(SUBROSA_DG_COMPILE_DEFINITIONS)
 # set library and add compile option
 add_library(${PROJECT_NAME} INTERFACE)
 add_library(lib::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
-# set_target_properties(${PROJECT_NAME} PROPERTIES VERSION ${SUBROSA_DG_LIB_VERSION}
-#     SOVERSION ${SUBROSA_DG_VERSION_MAJOR})
 
 # set c and cxx standard
 # list(APPEND SUBROSA_DG_COMPILE_FEATURES c_std_17 cxx_std_20)
@@ -239,6 +226,17 @@ add_library(lib::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
 #     CXX_EXTENSIONS OFF
 #     CXX_STANDARD_REQUIRED ON
 # )
+
+# check for interprocedural optimization
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT IPO_SUPPORT)
+    if(IPO_SUPPORT)
+        message(STATUS "Enable interprocedural optimization")
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+#       set_target_properties(${PROJECT_NAME} PROPERTIES INTERPROCEDURAL_OPTIMIZATION TRUE)
+    endif()
+endif()
 
 # set cxx compilation option
 set(SUBROSA_DG_CXX_FLAGS)
@@ -294,14 +292,6 @@ if(SUBROSA_DG_DEVELOP)
     find_path(DBG_MACRO_DIR NAMES dbg.h)
     list(APPEND SUBROSA_DG_INCLUDE_SYSTEM_DIRS ${DBG_MACRO_DIR})
 endif()
-
-# find tomlplusplus
-find_package(tomlplusplus CONFIG REQUIRED)
-list(APPEND SUBROSA_DG_LINK_LIBRARIES tomlplusplus::tomlplusplus)
-
-# find magic-enum
-find_package(magic_enum CONFIG REQUIRED)
-list(APPEND SUBROSA_DG_LINK_LIBRARIES magic_enum::magic_enum)
 
 # find fmt
 find_package(fmt CONFIG REQUIRED)

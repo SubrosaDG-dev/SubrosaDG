@@ -15,24 +15,30 @@
 
 // clang-format off
 
-#include <gmsh.h>                   // for addDiscreteEntity, addElementsByType, createEdges, getEdges, getElementEd...
-#include <map>                      // for map, operator==, _Rb_tree_iterator
-#include <Eigen/Core>               // for Matrix, DenseCoeffsBase, Dynamic
-#include <vector>                   // for vector
-#include <utility>                  // for pair, make_pair
-#include <algorithm>                // for max, minmax_element_result, __minmax_element_fn, minmax_element
-#include <cstddef>                  // for size_t
-#include <functional>               // for identity, less
+#include <gmsh.h>                  // for addDiscreteEntity, addElementsByType, createEdges, getEdges, getElementEdg...
+#include <map>                     // for map, operator==, _Rb_tree_iterator
+#include <Eigen/Core>              // for Matrix, DenseCoeffsBase, Dynamic
+#include <vector>                  // for vector
+#include <utility>                 // for pair, make_pair
+#include <algorithm>               // for max, minmax_element_result, __minmax_element_fn, minmax_element
+#include <cstddef>                 // for size_t
+#include <functional>              // for identity, less
 
-#include "basic/data_types.hpp"     // for Usize, Isize, Real
-#include "mesh/mesh_structure.hpp"  // for AdjanentElementMesh (ptr only), ElementType, MeshSupplemental (ptr only)
+#include "basic/data_types.hpp"    // for Usize, Isize, Real
+#include "mesh/element_types.hpp"  // for ElementType, kQuadrangle, kTriangle
 
 // clang-format on
 
 namespace SubrosaDG {
 
 template <ElementType Type>
-inline void getEdgeElementMap1(std::map<Usize, std::pair<bool, std::vector<Isize>>>& edge_element_map) {
+struct AdjanentElementMesh;
+
+template <ElementType Type>
+struct MeshSupplemental;
+
+template <ElementType Type>
+inline void getEdgeElementMap(std::map<Usize, std::pair<bool, std::vector<Isize>>>& edge_element_map) {
   std::vector<std::size_t> edge_nodes_tags;
   gmsh::model::mesh::getElementEdgeNodes(Type.kElementTag, edge_nodes_tags);
   std::vector<int> edge_orientations;
@@ -57,14 +63,14 @@ inline void getEdgeElementMap1(std::map<Usize, std::pair<bool, std::vector<Isize
 }
 
 template <ElementType Type>
-inline void reconstructAdjacency1(const Eigen::Matrix<Real, 3, Eigen::Dynamic>& nodes,
-                                  AdjanentElementMesh<Type>& internal, AdjanentElementMesh<Type>& boundary,
-                                  const MeshSupplemental<Type>& boundary_supplemental) {
+inline void reconstructAdjacency(const Eigen::Matrix<Real, 3, Eigen::Dynamic>& nodes,
+                                 AdjanentElementMesh<Type>& internal, AdjanentElementMesh<Type>& boundary,
+                                 const MeshSupplemental<Type>& boundary_supplemental) {
   gmsh::model::mesh::createEdges();
   std::map<Usize, std::pair<bool, std::vector<Isize>>> edge_element_map;
   if constexpr (Type.kDimension == 1) {
-    getEdgeElementMap1<kTriangle>(edge_element_map);
-    getEdgeElementMap1<kQuadrangle>(edge_element_map);
+    getEdgeElementMap<kTriangle>(edge_element_map);
+    getEdgeElementMap<kQuadrangle>(edge_element_map);
   }
   std::vector<Usize> internal_tag;
   std::vector<Usize> boundary_tag;

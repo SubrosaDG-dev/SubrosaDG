@@ -1,5 +1,5 @@
 /**
- * @file SubrosaDG
+ * @file subrosa_dg.hpp
  * @brief The main head file of SubroseDG project.
  *
  * @author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com
@@ -10,8 +10,8 @@
  * SubrosaDG is free software and is distributed under the MIT license.
  */
 
-#ifndef SUBROSA_DG
-#define SUBROSA_DG
+#ifndef SUBROSA_DG_HPP_
+#define SUBROSA_DG_HPP_
 
 #include "basic/concepts.hpp"              // IWYU pragma: keep
 #include "basic/constants.hpp"             // IWYU pragma: keep
@@ -25,4 +25,4 @@
 #include "mesh/mesh_structure.hpp"         // IWYU pragma: keep
 #include "mesh/reconstruct_adjacency.hpp"  // IWYU pragma: keep
 
-#endif  // SUBROSA_DG
+#endif  // SUBROSA_DG_HPP_

@@ -15,16 +15,18 @@
 
 // clang-format off
 
-#include "mesh/mesh_structure.hpp"  // for ElementType
-
-// clang-format on
+#include "mesh/element_types.hpp"  // for ElementType
 
 namespace SubrosaDG {
 
 template <ElementType Type>
-concept Is2dElement = Type
-.kDimension == 2;
+concept Is1dElement = Type.kDimension == 1;
+
+template <ElementType Type>
+concept Is2dElement = Type.kDimension == 2;
 
 }  // namespace SubrosaDG
+
+// clang-format on
 
 #endif  // SUBROSA_DG_CONCEPTS_HPP_
