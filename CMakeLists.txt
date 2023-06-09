@@ -265,13 +265,12 @@ set(SUBROSA_DG_CXX_FLAGS_RELEASE)
 set(SUBROSA_DG_CXX_FLAGS_RELWITHDEBINFO)
 
 # link to libc++ if available
-# TODO: link to libc++ if gmsh is also link to libc++
 # find_library(LIBCXX NAMES libc++.so)
 # if(LIBCXX)
-#       string(APPEND SUBROSA_DG_CXX_FLAGS "-stdlib=libc++ ")
-##      the following two lines choose one of them
-#       set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -stdlib=libc++")
-#       set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "-stdlib=libc++")
+#     string(APPEND SUBROSA_DG_CXX_FLAGS "-stdlib=libc++ ")
+# #   the following two lines choose one of them
+#     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -stdlib=libc++")
+#     set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "-stdlib=libc++")
 # endif()
 
 # add coverage compilation option
