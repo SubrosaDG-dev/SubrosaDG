@@ -13,8 +13,9 @@
 #ifndef SUBROSA_DG_GET_ADJACENCY_INTEGRAL_HPP_
 #define SUBROSA_DG_GET_ADJACENCY_INTEGRAL_HPP_
 
-#include <gmsh.h>
 #include <fmt/core.h>
+#include <gmsh.h>
+#include <iostream>
 
 #include <Eigen/Core>
 #include <vector>
@@ -58,6 +59,8 @@ inline void getAdjacencyElemIntegralFromParent(const std::vector<double>& coords
           static_cast<Real>(basis_functions[static_cast<Usize>(i * ParentT::kBasisFunNum + j)]);
     }
   }
+  std::cout << parent_coords << std::endl << std::endl;
+  std::cout << elem_adjacency_integral.basis_fun_ << std::endl << std::endl;
 }
 
 template <PolyOrder P, ElemType ElemT, MeshType MeshT>
