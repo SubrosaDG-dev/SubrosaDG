@@ -37,11 +37,6 @@ inline void calElemResidual(const ElemIntegral<P, ElemT>& elem_integral,
     elem_solver.elem_(i).residual_.noalias() =
         elem_solver.elem_(i).elem_integral_ * elem_integral.grad_basis_fun_ -
         elem_solver.elem_(i).adjacency_integral_ * elem_adjacency_integral.basis_fun_;
-    // if (i == 279) {
-    //   std::cout << elem_solver.elem_(i).elem_integral_ << std::endl << std::endl;
-    //   std::cout << elem_solver.elem_(i).adjacency_integral_ << std::endl << std::endl;
-    //   std::cout << elem_solver.elem_(i).residual_ << std::endl << std::endl << std::endl;
-    // }
   }
 }
 

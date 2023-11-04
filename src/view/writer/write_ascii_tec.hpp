@@ -87,12 +87,10 @@ inline void writeAsciiTecIndex(const ElemMesh<2, P, ElemT>& elem_mesh, std::ofst
     // }
     for (Isize j = 0; j < getSubElemNum<ElemT>(P); j++) {
       if constexpr (ElemT == ElemType::Tri) {
-        elem_index.col(i * getSubElemNum<ElemT>(P) + j) <<
-        elem_mesh.elem_(i).index_(elem_mesh.subelem_index_.col(j)),
+        elem_index.col(i * getSubElemNum<ElemT>(P) + j) << elem_mesh.elem_(i).index_(elem_mesh.subelem_index_.col(j)),
             elem_mesh.elem_(i).index_(elem_mesh.subelem_index_(Eigen::last, j));
       } else if constexpr (ElemT == ElemType::Quad) {
-        elem_index.col(i * getSubElemNum<ElemT>(P) + j) <<
-        elem_mesh.elem_(i).index_(elem_mesh.subelem_index_.col(j));
+        elem_index.col(i * getSubElemNum<ElemT>(P) + j) << elem_mesh.elem_(i).index_(elem_mesh.subelem_index_.col(j));
       }
     }
   }

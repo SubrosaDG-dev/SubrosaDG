@@ -64,13 +64,13 @@ inline void calInternalAdjacencyElemIntegral(const AdjacencyElemIntegral<P, Elem
                      l_adjacency_order * adjacency_elem_integral.kIntegralNum + j, adjacency_elem_integral, solver,
                      l_conserved_var);
         getParentVar(adjacency_elem_mesh.internal_.elem_(i).typology_index_(1), r_elem_tag,
-                     (r_adjacency_order + 1) * adjacency_elem_integral.kIntegralNum - (j + 1), adjacency_elem_integral, solver,
-                     r_conserved_var);
+                     (r_adjacency_order + 1) * adjacency_elem_integral.kIntegralNum - (j + 1), adjacency_elem_integral,
+                     solver, r_conserved_var);
       } else {
         getParentVar(l_elem_tag, l_adjacency_order * adjacency_elem_integral.kIntegralNum + j, adjacency_elem_integral,
                      solver, l_conserved_var);
-        getParentVar(r_elem_tag, (r_adjacency_order + 1) * adjacency_elem_integral.kIntegralNum - (j + 1), adjacency_elem_integral,
-                     solver, r_conserved_var);
+        getParentVar(r_elem_tag, (r_adjacency_order + 1) * adjacency_elem_integral.kIntegralNum - (j + 1),
+                     adjacency_elem_integral, solver, r_conserved_var);
       }
       calPrimitiveVar(thermo_model, l_conserved_var, l_primitive_var);
       calPrimitiveVar(thermo_model, r_conserved_var, r_primitive_var);
@@ -85,12 +85,13 @@ inline void calInternalAdjacencyElemIntegral(const AdjacencyElemIntegral<P, Elem
                                      l_adjacency_order * adjacency_elem_integral.kIntegralNum + j, adjancy_integral,
                                      solver);
         storeAdjacencyIntegralToElem(adjacency_elem_mesh.internal_.elem_(i).typology_index_(1), r_elem_tag,
-                                     (r_adjacency_order + 1) * adjacency_elem_integral.kIntegralNum - (j + 1), -adjancy_integral,
-                                     solver);
+                                     (r_adjacency_order + 1) * adjacency_elem_integral.kIntegralNum - (j + 1),
+                                     -adjancy_integral, solver);
       } else {
         storeAdjacencyIntegralToElem(l_elem_tag, l_adjacency_order * adjacency_elem_integral.kIntegralNum + j,
                                      adjancy_integral, solver);
-        storeAdjacencyIntegralToElem(r_elem_tag, (r_adjacency_order + 1) * adjacency_elem_integral.kIntegralNum - (j + 1),
+        storeAdjacencyIntegralToElem(r_elem_tag,
+                                     (r_adjacency_order + 1) * adjacency_elem_integral.kIntegralNum - (j + 1),
                                      -adjancy_integral, solver);
       }
     }
