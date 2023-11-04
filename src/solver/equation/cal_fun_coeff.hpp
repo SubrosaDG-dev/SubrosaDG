@@ -37,12 +37,6 @@ inline void calElemFunCoeff(const ElemMesh<Dim, P, ElemT>& elem_mesh, const Real
         time_discrete_coeff[0] * elem_solver.elem_(i).basis_fun_coeff_(0) +
         time_discrete_coeff[1] * elem_solver.elem_(i).basis_fun_coeff_(1) +
         time_discrete_coeff[2] * delta_t * elem_solver.elem_(i).residual_ * elem_mesh.elem_(i).local_mass_mat_inv_;
-    // if (i == 279) {
-    //   std::cout << elem_solver.elem_(i).basis_fun_coeff_(0) << std::endl << std::endl;
-    //   std::cout << elem_solver.elem_(i).residual_ << std::endl << std::endl;
-    //   std::cout << elem_mesh.elem_(i).local_mass_mat_inv_ << std::endl << std::endl;
-    //   std::cout << elem_solver.elem_(i).basis_fun_coeff_(1) << std::endl << std::endl << std::endl;
-    // }
   }
 }
 

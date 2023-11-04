@@ -13,8 +13,6 @@
 #ifndef SUBROSA_DG_CAL_MASS_MAT_HPP_
 #define SUBROSA_DG_CAL_MASS_MAT_HPP_
 
-#include <iostream>
-
 #include "basic/data_type.hpp"
 #include "basic/enum.hpp"
 #include "integral/integral_structure.hpp"
@@ -32,15 +30,6 @@ inline void calElemLocalMassMatInv(const ElemIntegral<P, ElemT>& elem_integral, 
              .matrix())
             .inverse();
   }
-// std::cout << elem_integral.basis_fun_ << std::endl << std::endl;
-  // std::cout << elem_integral.weight_.transpose() << std::endl << std::endl;
-  // std::cout << elem_mesh.elem_(0).jacobian_det_.transpose() << std::endl << std::endl;
-  // std::cout << elem_integral.basis_fun_.transpose() *
-  //                  (elem_integral.basis_fun_.array().colwise() *
-  //                   (elem_integral.weight_.array()))
-  //                      .matrix()
-  //           << std::endl
-  //           << std::endl;
 }
 
 }  // namespace SubrosaDG
