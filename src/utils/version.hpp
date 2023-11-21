@@ -1,5 +1,5 @@
 /**
- * @file version.hpp
+ * @file Version.hpp
  * @brief The head file of SubroseDG version.
  *
  * @author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com

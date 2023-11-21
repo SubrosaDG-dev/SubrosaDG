@@ -12,10 +12,7 @@
 
 #include <gtest/gtest.h>
 
-#include "SubrosaDG"
-
 int main(int argc, char* argv[]) {
   testing::InitGoogleTest(&argc, argv);
-  SubrosaDG::EnvGardian env_gardian;
   return RUN_ALL_TESTS();
 }
