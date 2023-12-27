@@ -10,8 +10,8 @@
 # SubrosaDG is free software and is distributed under the MIT license.
 #]]
 
-cmake_minimum_required(VERSION 3.25)
+cmake_minimum_required(VERSION 3.27)
 
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/out/test_2d)
 
-add_gtest(test_solver_2d "test_solver_2d.cpp")
+add_gtest(test_2d "test_2d.cpp")
