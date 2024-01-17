@@ -1,6 +1,6 @@
 '''
 ' @file draw_figures.py
-' @brief Draw figures for the notes of NS equation variation.
+' @brief Draw figures for the notes of DG method.
 '
 ' @author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com
 ' @date 2023-07-31
