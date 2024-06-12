@@ -18,16 +18,17 @@ inline const std::filesystem::path kExampleDirectory{SubrosaDG::kProjectSourceDi
 
 using SimulationControl = SubrosaDG::SimulationControlEuler<
     SubrosaDG::DimensionEnum::D2, SubrosaDG::PolynomialOrderEnum::P1, SubrosaDG::MeshModelEnum::Quadrangle,
-    SubrosaDG::SourceTermEnum::None, SubrosaDG::InitialConditionEnum::Function, SubrosaDG::PolynomialOrderEnum::P1,
+    SubrosaDG::SourceTermEnum::None, SubrosaDG::InitialConditionEnum::Function,
     SubrosaDG::ThermodynamicModelEnum::ConstantE, SubrosaDG::EquationOfStateEnum::IdealGas,
     SubrosaDG::ConvectiveFluxEnum::HLLC, SubrosaDG::TimeIntegrationEnum::SSPRK3>;
 
 int main(int argc, char* argv[]) {
   static_cast<void>(argc);
   static_cast<void>(argv);
-  SubrosaDG::System<SimulationControl> system{};
+  SubrosaDG::System<SimulationControl> system;
   system.setMesh(kExampleDirectory / "periodic_2d_euler.msh", generateMesh);
-  system.addInitialCondition([](const Eigen::Vector<SubrosaDG::Real, 2>& coordinate) {
+  system.addInitialCondition([](const Eigen::Vector<SubrosaDG::Real, SimulationControl::kDimension>& coordinate)
+                                 -> Eigen::Vector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber> {
     return Eigen::Vector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber>{
         1.0 + 0.2 * std::sin(SubrosaDG::kPi * (coordinate.x() + coordinate.y())), 0.7, 0.3,
         1.4 / (1.0 + 0.2 * std::sin(SubrosaDG::kPi * (coordinate.x() + coordinate.y())))};
@@ -54,9 +55,9 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   gmsh::model::geo::addLine(1, 4);
   gmsh::model::geo::addCurveLoop({1, 2, -3, -4});
   gmsh::model::geo::addPlaneSurface({1});
+  gmsh::model::geo::mesh::setRecombine(2, 1);
   gmsh::model::geo::synchronize();
   gmsh::model::mesh::setTransfiniteAutomatic();
-  gmsh::model::mesh::setRecombine(2, 1);
   Eigen::Matrix<double, 4, 4, Eigen::RowMajor> transform_x =
       (Eigen::Transform<double, 3, Eigen::Affine>::Identity() * Eigen::Translation<double, 3>(2, 0, 0)).matrix();
   Eigen::Matrix<double, 4, 4, Eigen::RowMajor> transform_y =
