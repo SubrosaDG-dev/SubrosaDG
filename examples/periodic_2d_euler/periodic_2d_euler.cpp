@@ -45,19 +45,23 @@ int main(int argc, char* argv[]) {
 
 void generateMesh(const std::filesystem::path& mesh_file_path) {
   gmsh::model::add("periodic_2d");
-  gmsh::model::geo::addPoint(0.0, 0.0, 0.0, 0.1);
-  gmsh::model::geo::addPoint(2.0, 0.0, 0.0, 0.1);
-  gmsh::model::geo::addPoint(2.0, 2.0, 0.0, 0.1);
-  gmsh::model::geo::addPoint(0.0, 2.0, 0.0, 0.1);
+  gmsh::model::geo::addPoint(0.0, 0.0, 0.0);
+  gmsh::model::geo::addPoint(2.0, 0.0, 0.0);
+  gmsh::model::geo::addPoint(2.0, 2.0, 0.0);
+  gmsh::model::geo::addPoint(0.0, 2.0, 0.0);
   gmsh::model::geo::addLine(1, 2);
   gmsh::model::geo::addLine(2, 3);
   gmsh::model::geo::addLine(4, 3);
   gmsh::model::geo::addLine(1, 4);
   gmsh::model::geo::addCurveLoop({1, 2, -3, -4});
   gmsh::model::geo::addPlaneSurface({1});
+  gmsh::model::geo::mesh::setTransfiniteCurve(1, 21);
+  gmsh::model::geo::mesh::setTransfiniteCurve(2, 21);
+  gmsh::model::geo::mesh::setTransfiniteCurve(3, 21);
+  gmsh::model::geo::mesh::setTransfiniteCurve(4, 21);
+  gmsh::model::geo::mesh::setTransfiniteSurface(1);
   gmsh::model::geo::mesh::setRecombine(2, 1);
   gmsh::model::geo::synchronize();
-  gmsh::model::mesh::setTransfiniteAutomatic();
   Eigen::Matrix<double, 4, 4, Eigen::RowMajor> transform_x =
       (Eigen::Transform<double, 3, Eigen::Affine>::Identity() * Eigen::Translation<double, 3>(2, 0, 0)).matrix();
   Eigen::Matrix<double, 4, 4, Eigen::RowMajor> transform_y =
