@@ -17,7 +17,7 @@ inline const std::string kExampleName{"thermalcavity_2d_incns"};
 inline const std::filesystem::path kExampleDirectory{SubrosaDG::kProjectSourceDirectory / "build/out" / kExampleName};
 
 using SimulationControl = SubrosaDG::SimulationControl<
-    SubrosaDG::SolveControl<SubrosaDG::DimensionEnum::D2, SubrosaDG::PolynomialOrderEnum::P3,
+    SubrosaDG::SolveControl<SubrosaDG::DimensionEnum::D2, SubrosaDG::PolynomialOrderEnum::P1,
                             SubrosaDG::BoundaryTimeEnum::Steady, SubrosaDG::SourceTermEnum::Boussinesq>,
     SubrosaDG::NumericalControl<SubrosaDG::MeshModelEnum::Quadrangle, SubrosaDG::ShockCapturingEnum::None,
                                 SubrosaDG::LimiterEnum::None, SubrosaDG::InitialConditionEnum::Function,
@@ -32,7 +32,7 @@ int main(int argc, char* argv[]) {
   static_cast<void>(argv);
   SubrosaDG::System<SimulationControl> system;
   system.setMesh(kExampleDirectory / "thermalcavity_2d_incns.msh", generateMesh);
-  system.setSourceTerm<SimulationControl::kSourceTerm>(2.0_r, 0.5_r);
+  system.setSourceTerm<SimulationControl::kSourceTerm>(1.0_r, 0.5_r);
   system.addInitialCondition(
       []([[maybe_unused]] const Eigen::Vector<SubrosaDG::Real, SimulationControl::kDimension>& coordinate)
           -> Eigen::Vector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber> {
@@ -58,12 +58,14 @@ int main(int argc, char* argv[]) {
       });
   system.setThermodynamicModel<SimulationControl::kThermodynamicModel>(1.0_r, 1.0_r);
   system.setEquationOfState<SimulationControl::kEquationOfState>(3.0_r, 1.0_r);
-  system.setTransportModel<SimulationControl::kTransportModel>(1.0_r * std::sqrt(0.71_r / 1e5_r));
-  system.setTimeIntegration(1.0_r);
+  system.setTransportModel<SimulationControl::kTransportModel>(std::sqrt(0.71_r / 1e6_r));
+  system.setTimeIntegration(0.5_r);
+  system.setDeltaTime(2e-04_r);
   system.setViewConfig(kExampleDirectory, kExampleName);
   system.addViewVariable({SubrosaDG::ViewVariableEnum::Density, SubrosaDG::ViewVariableEnum::Velocity,
                           SubrosaDG::ViewVariableEnum::Pressure, SubrosaDG::ViewVariableEnum::Temperature,
-                          SubrosaDG::ViewVariableEnum::MachNumber, SubrosaDG::ViewVariableEnum::Vorticity});
+                          SubrosaDG::ViewVariableEnum::MachNumber, SubrosaDG::ViewVariableEnum::Vorticity,
+                          SubrosaDG::ViewVariableEnum::HeatFlux});
   system.synchronize();
   system.solve();
   system.view();
@@ -82,10 +84,10 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   gmsh::model::geo::addLine(4, 1);
   gmsh::model::geo::addCurveLoop({1, 2, 3, 4});
   gmsh::model::geo::addPlaneSurface({1});
-  gmsh::model::geo::mesh::setTransfiniteCurve(1, 21);
-  gmsh::model::geo::mesh::setTransfiniteCurve(2, 21);
-  gmsh::model::geo::mesh::setTransfiniteCurve(3, 21);
-  gmsh::model::geo::mesh::setTransfiniteCurve(4, 21);
+  gmsh::model::geo::mesh::setTransfiniteCurve(1, 81);
+  gmsh::model::geo::mesh::setTransfiniteCurve(2, 81);
+  gmsh::model::geo::mesh::setTransfiniteCurve(3, 81);
+  gmsh::model::geo::mesh::setTransfiniteCurve(4, 81);
   gmsh::model::geo::mesh::setTransfiniteSurface(1);
   gmsh::model::geo::mesh::setRecombine(2, 1);
   gmsh::model::geo::synchronize();
