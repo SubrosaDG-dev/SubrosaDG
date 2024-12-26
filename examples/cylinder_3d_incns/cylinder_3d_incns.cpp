@@ -3,7 +3,7 @@
  * @brief The 3D cylinder flow example with incompressible Navier-Stokes equations.
  *
  * @author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com
- * @date 2023-11-29
+ * @date 2024-11-29
  *
  * @version 0.1.0
  * @copyright Copyright (c) 2022 - 2024 by SubrosaDG developers. All rights reserved.
@@ -210,13 +210,13 @@ int main(int argc, char* argv[]) {
 
 void generateMesh(const std::filesystem::path& mesh_file_path) {
   const double x = 0.05 / std::sqrt(2.0);
-  Eigen::Vector<double, 2> coordinate_x;
+  Eigen::Vector<double, 2> point_coordinate_x;
   Eigen::Vector<double, 4> farfield_point_coordinate_y;
   Eigen::Vector<double, 4> farfield_point_coordinate_z;
   Eigen::Vector<double, 2> cylinder_point_coordinate_y;
   Eigen::Vector<double, 2> cylinder_point_coordinate_z;
   // clang-format off
-  coordinate_x << 0.0, 0.41;
+  point_coordinate_x << 0.0, 0.41;
   farfield_point_coordinate_y << 0.0, 0.5 - 2 * x, 0.5 + 2 * x, 2.5;
   farfield_point_coordinate_z << 0.0, 0.2 - 2 * x, 0.2 + 2 * x, 0.41;
   cylinder_point_coordinate_y << 0.5 - x, 0.5 + x;
@@ -246,21 +246,21 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   Eigen::Tensor<int, 2> cylinder_volume_tag(2, 3);
   std::array<std::vector<int>, 4> physical_group_tag;
   gmsh::model::add("cylinder_3d");
-  center_point_tag[0] = gmsh::model::geo::addPoint(coordinate_x[0], 0.5, 0.2);
-  center_point_tag[1] = gmsh::model::geo::addPoint(coordinate_x[1], 0.5, 0.2);
+  center_point_tag[0] = gmsh::model::geo::addPoint(point_coordinate_x[0], 0.5, 0.2);
+  center_point_tag[1] = gmsh::model::geo::addPoint(point_coordinate_x[1], 0.5, 0.2);
   for (std::ptrdiff_t i = 0; i < 4; i++) {
     for (std::ptrdiff_t j = 0; j < 4; j++) {
       for (std::ptrdiff_t k = 0; k < 2; k++) {
-        farfield_point_tag(k, j, i) =
-            gmsh::model::geo::addPoint(coordinate_x(k), farfield_point_coordinate_y(j), farfield_point_coordinate_z(i));
+        farfield_point_tag(k, j, i) = gmsh::model::geo::addPoint(point_coordinate_x(k), farfield_point_coordinate_y(j),
+                                                                 farfield_point_coordinate_z(i));
       }
     }
   }
   for (std::ptrdiff_t i = 0; i < 2; i++) {
     for (std::ptrdiff_t j = 0; j < 2; j++) {
       for (std::ptrdiff_t k = 0; k < 2; k++) {
-        cylinder_point_tag(k, j, i) =
-            gmsh::model::geo::addPoint(coordinate_x(k), cylinder_point_coordinate_y(j), cylinder_point_coordinate_z(i));
+        cylinder_point_tag(k, j, i) = gmsh::model::geo::addPoint(point_coordinate_x(k), cylinder_point_coordinate_y(j),
+                                                                 cylinder_point_coordinate_z(i));
       }
     }
   }

@@ -17,7 +17,7 @@ inline const std::string kExampleName{"kovasznay_2d_incns"};
 inline const std::filesystem::path kExampleDirectory{SubrosaDG::kProjectSourceDirectory / "build/out" / kExampleName};
 
 using SimulationControl = SubrosaDG::SimulationControl<
-    SubrosaDG::SolveControl<SubrosaDG::DimensionEnum::D2, SubrosaDG::PolynomialOrderEnum::P3,
+    SubrosaDG::SolveControl<SubrosaDG::DimensionEnum::D2, SubrosaDG::PolynomialOrderEnum::P5,
                             SubrosaDG::BoundaryTimeEnum::Steady, SubrosaDG::SourceTermEnum::None>,
     SubrosaDG::NumericalControl<SubrosaDG::MeshModelEnum::Quadrangle, SubrosaDG::ShockCapturingEnum::None,
                                 SubrosaDG::LimiterEnum::None, SubrosaDG::InitialConditionEnum::Function,
@@ -30,7 +30,7 @@ using SimulationControl = SubrosaDG::SimulationControl<
 int main(int argc, char* argv[]) {
   static_cast<void>(argc);
   static_cast<void>(argv);
-  SubrosaDG::System<SimulationControl> system{false};
+  SubrosaDG::System<SimulationControl> system;
   system.setMesh(kExampleDirectory / "kovasznay_2d_incns.msh", generateMesh);
 
   system.addInitialCondition([](const Eigen::Vector<SubrosaDG::Real, SimulationControl::kDimension>& coordinate)
@@ -59,8 +59,8 @@ int main(int argc, char* argv[]) {
   system.setThermodynamicModel<SimulationControl::kThermodynamicModel>(1.0_r, 1.0_r);
   system.setEquationOfState<SimulationControl::kEquationOfState>(10.0_r, 1.0_r);
   system.setTransportModel<SimulationControl::kTransportModel>(1.0_r * 0.5_r * 2.0_r / 40.0_r);
-  system.setTimeIntegration(1.0_r);
-  system.setViewConfig(kExampleDirectory, kExampleName);
+  system.setTimeIntegration(1.0_r, {0, 1});
+  system.setViewConfig(kExampleDirectory, kExampleName, -1);
   system.addViewVariable({SubrosaDG::ViewVariableEnum::Density, SubrosaDG::ViewVariableEnum::Velocity,
                           SubrosaDG::ViewVariableEnum::Pressure});
   system.synchronize();
@@ -81,10 +81,10 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   gmsh::model::geo::addLine(1, 4);
   gmsh::model::geo::addCurveLoop({1, 2, -3, -4});
   gmsh::model::geo::addPlaneSurface({1});
-  gmsh::model::geo::mesh::setTransfiniteCurve(1, 21);
-  gmsh::model::geo::mesh::setTransfiniteCurve(2, 21);
-  gmsh::model::geo::mesh::setTransfiniteCurve(3, 21);
-  gmsh::model::geo::mesh::setTransfiniteCurve(4, 21);
+  gmsh::model::geo::mesh::setTransfiniteCurve(1, 128 + 1);
+  gmsh::model::geo::mesh::setTransfiniteCurve(2, 128 + 1);
+  gmsh::model::geo::mesh::setTransfiniteCurve(3, 128 + 1);
+  gmsh::model::geo::mesh::setTransfiniteCurve(4, 128 + 1);
   gmsh::model::geo::mesh::setTransfiniteSurface(1);
   gmsh::model::geo::mesh::setRecombine(2, 1);
   gmsh::model::geo::synchronize();
