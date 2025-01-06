@@ -1,5 +1,5 @@
 /**
- * @file SubroseDG
+ * @file SubroseDG.cpp
  * @brief The main head file of SubroseDG project.
  *
  * @author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com
@@ -10,8 +10,8 @@
  * SubrosaDG is free software and is distributed under the MIT license.
  */
 
-#ifndef SUBROSA_DG_HPP_
-#define SUBROSA_DG_HPP_
+#ifndef SUBROSA_DG_CPP_
+#define SUBROSA_DG_CPP_
 
 // #define SUBROSA_DG_SINGLE_PRECISION
 
@@ -24,24 +24,17 @@
 #define EIGEN_STACK_ALLOCATION_LIMIT 0
 #define EIGEN_DONT_PARALLELIZE
 
-#include <Eigen/Geometry>                         // IWYU pragma: keep
-#include <eigen3/unsupported/Eigen/CXX11/Tensor>  // IWYU pragma: keep
+#include <Eigen/Geometry>
+#include <eigen3/unsupported/Eigen/CXX11/Tensor>
 #include <filesystem>
 
 // clang-format off
 
-// IWYU pragma: begin_exports
-
-@SUBROSA_DG_CXX_HEADERS_RELATIVE_INCLUDE@
-#ifdef SUBROSA_DG_CUDA
-@SUBROSA_DG_CUDA_HEADERS_RELATIVE_INCLUDE@#endif
-
-// IWYU pragma: end_exports
-
+@SUBROSA_DG_SOURCES_RELATIVE_INCLUDE@
 // clang-format on
 
 using namespace SubrosaDG::Literals;
 
 void generateMesh(const std::filesystem::path& mesh_file_path);
 
-#endif  // SUBROSA_DG_HPP_
+#endif  // SUBROSA_DG_CPP_
