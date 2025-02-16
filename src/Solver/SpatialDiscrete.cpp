@@ -96,7 +96,7 @@ inline void ElementSolver<ElementTrait, SimulationControl>::maxElementArtificial
       for (Isize j = 0; j < ElementTrait::kBasicNodeNumber; j++) {
         node_artificial_viscosity_combinable.local()(element_mesh.element_(i).node_tag_(j) - 1) =
             std::ranges::max(node_artificial_viscosity_combinable.local()(element_mesh.element_(i).node_tag_(j) - 1),
-                     this->element_(i).variable_artificial_viscosity_(j));
+                             this->element_(i).variable_artificial_viscosity_(j));
       }
     }
   });
