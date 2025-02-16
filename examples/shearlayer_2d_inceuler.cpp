@@ -26,17 +26,17 @@ using SimulationControl = SubrosaDG::SimulationControl<
                                           SubrosaDG::EquationOfStateEnum::WeakCompressibleFluid,
                                           SubrosaDG::ConvectiveFluxEnum::LaxFriedrichs>>;
 
-                                          template <typename SimulationControl>
+template <typename SimulationControl>
 inline Eigen::Vector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber>
 SubrosaDG::InitialCondition<SimulationControl>::calculatePrimitiveFromCoordinate(
     const Eigen::Vector<Real, SimulationControl::kDimension>& coordinate) const {
   // NOTE: https://arxiv.org/pdf/2102.06017
   const SubrosaDG::Real k = SubrosaDG::kPi / 15.0_r;
-    return Eigen::Vector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber>{
-        1.0_r,
-        coordinate.y() <= SubrosaDG::kPi ? std::tanh((2.0 * coordinate.y() - SubrosaDG::kPi) / (2.0_r * k))
-                                         : std::tanh((3.0 * SubrosaDG::kPi - 2.0_r * coordinate.y()) / (2.0_r * k)),
-        0.05_r * std::sin(coordinate.x()), 1.0_r};
+  return Eigen::Vector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber>{
+      1.0_r,
+      coordinate.y() <= SubrosaDG::kPi ? std::tanh((2.0 * coordinate.y() - SubrosaDG::kPi) / (2.0_r * k))
+                                       : std::tanh((3.0 * SubrosaDG::kPi - 2.0_r * coordinate.y()) / (2.0_r * k)),
+      0.05_r * std::sin(coordinate.x()), 1.0_r};
 }
 
 template <typename SimulationControl>

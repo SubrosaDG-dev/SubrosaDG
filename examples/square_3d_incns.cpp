@@ -25,8 +25,7 @@ using SimulationControl = SubrosaDG::SimulationControl<
     SubrosaDG::IncompresibleNSVariable<SubrosaDG::ThermodynamicModelEnum::Constant,
                                        SubrosaDG::EquationOfStateEnum::WeakCompressibleFluid,
                                        SubrosaDG::TransportModelEnum::Constant,
-                                       SubrosaDG::ConvectiveFluxEnum::LaxFriedrichs,
-                                       SubrosaDG::ViscousFluxEnum::BR2>>;
+                                       SubrosaDG::ConvectiveFluxEnum::LaxFriedrichs, SubrosaDG::ViscousFluxEnum::BR2>>;
 
 template <typename SimulationControl>
 inline Eigen::Vector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber>
@@ -101,7 +100,8 @@ int main(int argc, char* argv[]) {
 //     SubrosaDG::IncompresibleNSVariable<SubrosaDG::ThermodynamicModelEnum::Constant,
 //                                        SubrosaDG::EquationOfStateEnum::WeakCompressibleFluid,
 //                                        SubrosaDG::TransportModelEnum::Constant,
-//                                        SubrosaDG::ConvectiveFluxEnum::LaxFriedrichs, SubrosaDG::ViscousFluxEnum::BR2>>;
+//                                        SubrosaDG::ConvectiveFluxEnum::LaxFriedrichs,
+//                                        SubrosaDG::ViscousFluxEnum::BR2>>;
 
 // template <typename SimulationControl>
 // inline Eigen::Vector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber>
