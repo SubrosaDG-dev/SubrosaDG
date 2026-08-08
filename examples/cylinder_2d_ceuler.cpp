@@ -36,13 +36,13 @@ using SimulationControl = SubrosaDG::SimulationControl<
                                 SubrosaDG::TimeIntegrationEnum::SSPRK3>,
     SubrosaDG::CompressibleEulerVariable<SubrosaDG::ThermodynamicModelEnum::Constant,
                                          SubrosaDG::EquationOfStateEnum::IdealGas,
-                                         SubrosaDG::ConvectiveFluxEnum::HLLC>>;
+                                         SubrosaDG::ConvectiveFluxEnum::LaxFriedrichs>>;
 
 template <typename SimulationControl>
 inline void SubrosaDG::InitialCondition<SimulationControl>::computePrimitiveFromCoordinate(
     [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kDimension>& coordinate,
     Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber>& initial_primitive_variable) {
-  initial_primitive_variable = {1.4_r, 0.2_r, 0.0_r, 1.0_r};
+  initial_primitive_variable = {1.4_r, 0.1_r, 0.0_r, 1.0_r};
 }
 
 template <typename SimulationControl>
@@ -51,7 +51,9 @@ inline void SubrosaDG::BoundaryCondition<SimulationControl>::computePrimitiveFro
     Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber>& boundary_primitive_variable,
     const SubrosaDG::Isize gmsh_physical_index) {
   if (gmsh_physical_index == 1) {
-    boundary_primitive_variable = {1.4_r, 0.2_r, 0.0_r, 1.0_r};
+    boundary_primitive_variable = {1.4_r, 0.1_r, 0.0_r, 1.0_r};
+  } else if (gmsh_physical_index == 2) {
+    boundary_primitive_variable = {1.4_r, 0.0_r, 0.0_r, 1.0_r};
   }
 }
 
@@ -60,8 +62,11 @@ int main(int argc, char* argv[]) {
   static_cast<void>(argv);
   SubrosaDG::System<SimulationControl> system;
   system.setMesh(kExampleDirectory / std::format("{}.msh", kExampleName), generateMesh);
+  system.setRotation(Eigen::Vector<SubrosaDG::Real, SimulationControl::kDimension>{0.0_r, 0.0_r},
+                     Eigen::Vector<SubrosaDG::Real, 3>{0.0_r, 0.0_r, 1.0_r});
   system.template addBoundaryCondition<SubrosaDG::BoundaryConditionEnum::RiemannFarfield>(1);
   system.template addBoundaryCondition<SubrosaDG::BoundaryConditionEnum::AdiabaticSlipWall>(2);
+  system.template addVolumeCondition<SubrosaDG::InteriorConditionEnum::Rotate>(3);
   system.setTimeIntegration(0.5_r);
   system.setViewConfig(kExampleDirectory, kExampleName);
   system.addViewVariable({SubrosaDG::ViewVariableEnum::Density, SubrosaDG::ViewVariableEnum::Velocity,
@@ -144,7 +149,7 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   }
   gmsh::model::addPhysicalGroup(1, physical_group_tag[0], 1, "bc-1");
   gmsh::model::addPhysicalGroup(1, physical_group_tag[1], 2, "bc-2");
-  gmsh::model::addPhysicalGroup(2, physical_group_tag[2], 3, "vc-1");
+  gmsh::model::addPhysicalGroup(2, physical_group_tag[2], 3, "rc-1");
   gmsh::model::mesh::generate(SimulationControl::kDimension);
   gmsh::model::mesh::setOrder(SimulationControl::kPolynomialOrder);
   gmsh::model::mesh::optimize("HighOrder");
