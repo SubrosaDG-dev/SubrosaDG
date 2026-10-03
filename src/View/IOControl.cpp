@@ -15,8 +15,10 @@
 
 #include <Eigen/Core>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -261,7 +263,7 @@ struct View {
   inline void stepView(const Mesh<SimulationControl>& mesh, ViewSolver<SimulationControl>& view_solver,
                        /*const*/ int step);
 
-  void initializeSolverFinout(std::fstream& error_finout, const bool delete_dir) {
+  void initializeSolverFinout(std::fstream& error_finout, const bool delete_dir) try {
     const std::filesystem::path raw_output_directory = this->output_directory_ / "raw";
     std::ios::openmode open_mode = std::ios::in | std::ios::out;
     if (delete_dir && SimulationControl::kInitialCondition != InitialConditionEnum::LastStep) {
@@ -276,12 +278,21 @@ struct View {
       }
       open_mode |= std::ios::app;
     }
+    error_finout.exceptions(std::ios::failbit | std::ios::badbit);
     error_finout.open((this->output_directory_ / "error.txt").string(), open_mode);
     error_finout.setf(std::ios::left, std::ios::adjustfield);
     error_finout.setf(std::ios::scientific, std::ios::floatfield);
+  } catch (const std::ios_base::failure& error) {
+    throw std::runtime_error(std::format("Cannot open residual file {}: {}",
+                                         (this->output_directory_ / "error.txt").string(), error.what()));
   }
 
-  void finalizeSolverFinout(std::fstream& error_finout) { error_finout.close(); }
+  void finalizeSolverFinout(std::fstream& error_finout) try {
+    error_finout.close();
+  } catch (const std::ios_base::failure& error) {
+    throw std::runtime_error(std::format("Cannot finalize residual file {}: {}",
+                                         (this->output_directory_ / "error.txt").string(), error.what()));
+  }
 
   void initializeViewFout(const bool delete_dir) {
     const std::filesystem::path view_output_directory = this->output_directory_ / "vtu";

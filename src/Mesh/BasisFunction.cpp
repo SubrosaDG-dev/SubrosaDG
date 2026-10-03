@@ -345,8 +345,9 @@ struct VolumeElementBasisFunction : ElementBasisFunction<VolumeElementTrait> {
           getVolumeElementPerAdjacencyType<VolumeElementTrait::kElementType>()};
       constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber> kVolumeElementPerAdjacencyBasicNodeNumber{
           getVolumeElementPerAdjacencyBasicNodeNumber<VolumeElementTrait::kElementType>()};
-      constexpr std::array<int, VolumeElementTrait::kAllAdjacencyBasicNodeNumber> kVolumeElementPerAdjacencyBasicNodeIndex{
-          getVolumeElementPerAdjacencyBasicNodeIndex<VolumeElementTrait::kElementType>()};
+      constexpr std::array<int, VolumeElementTrait::kAllAdjacencyBasicNodeNumber>
+          kVolumeElementPerAdjacencyBasicNodeIndex{
+              getVolumeElementPerAdjacencyBasicNodeIndex<VolumeElementTrait::kElementType>()};
       constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber> kVolumeElementPerAdjacencyQuadratureNumber{
           getVolumeElementPerAdjacencyQuadratureNumber<VolumeElementTrait::kElementType,
                                                        VolumeElementTrait::kPolynomialOrder>()};
@@ -452,8 +453,9 @@ struct AdjacencyElementBasisFunction : ElementBasisFunction<AdjacencyElementTrai
       const Isize adjacency_sequence) const {
     constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber> kVolumeElementPerAdjacencyBasicNodeNumber{
         getVolumeElementPerAdjacencyBasicNodeNumber<VolumeElementTrait::kElementType>()};
-    constexpr std::array<int, VolumeElementTrait::kAllAdjacencyBasicNodeNumber> kVolumeElementPerAdjacencyBasicNodeIndex{
-        getVolumeElementPerAdjacencyBasicNodeIndex<VolumeElementTrait::kElementType>()};
+    constexpr std::array<int, VolumeElementTrait::kAllAdjacencyBasicNodeNumber>
+        kVolumeElementPerAdjacencyBasicNodeIndex{
+            getVolumeElementPerAdjacencyBasicNodeIndex<VolumeElementTrait::kElementType>()};
     Eigen::Vector<Real, AdjacencyElementTrait::kP1BasisFunctionNumber> adjacency_p1_basis_function_value;
     this->computeLagrangeP1Value(adjacency_local_coordinate, adjacency_p1_basis_function_value);
     Eigen::Matrix<Real, VolumeElementTrait::kDimension, AdjacencyElementTrait::kBasicNodeNumber>
@@ -513,8 +515,9 @@ struct AdjacencyElementBasisFunctionDevice : ElementBasisFunctionDevice<Adjacenc
       const Isize adjacency_sequence) const {
     constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber> kVolumeElementPerAdjacencyBasicNodeNumber{
         getVolumeElementPerAdjacencyBasicNodeNumber<VolumeElementTrait::kElementType>()};
-    constexpr std::array<int, VolumeElementTrait::kAllAdjacencyBasicNodeNumber> kVolumeElementPerAdjacencyBasicNodeIndex{
-        getVolumeElementPerAdjacencyBasicNodeIndex<VolumeElementTrait::kElementType>()};
+    constexpr std::array<int, VolumeElementTrait::kAllAdjacencyBasicNodeNumber>
+        kVolumeElementPerAdjacencyBasicNodeIndex{
+            getVolumeElementPerAdjacencyBasicNodeIndex<VolumeElementTrait::kElementType>()};
     Device::StaticVector<Real, AdjacencyElementTrait::kP1BasisFunctionNumber> adjacency_p1_basis_function_value;
     this->computeLagrangeP1Value(adjacency_local_coordinate, adjacency_p1_basis_function_value);
     Device::StaticMatrix<Real, VolumeElementTrait::kDimension, AdjacencyElementTrait::kBasicNodeNumber>

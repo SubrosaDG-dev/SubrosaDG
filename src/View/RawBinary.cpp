@@ -19,10 +19,12 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <future>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -38,24 +40,35 @@
 namespace SubrosaDG {
 
 struct RawBinaryCompress {
-  static void write(const std::filesystem::path& raw_binary_path, std::stringstream& raw_binary_ss) {
+  static void write(const std::filesystem::path& raw_binary_path, std::stringstream& raw_binary_ss) try {
     raw_binary_ss.seekg(0, std::ios::beg);
     raw_binary_ss.seekp(0, std::ios::beg);
-    std::fstream raw_binary_fout(raw_binary_path, std::ios::out | std::ios::binary | std::ios::trunc);
+    std::fstream raw_binary_fout;
+    raw_binary_fout.exceptions(std::ios::failbit | std::ios::badbit);
+    raw_binary_fout.open(raw_binary_path, std::ios::out | std::ios::binary | std::ios::trunc);
     std::size_t compressed_size = ZSTD_compressBound(static_cast<std::size_t>(raw_binary_ss.str().size()));
     raw_binary_fout.write(reinterpret_cast<const char*>(&compressed_size),
                           static_cast<std::streamsize>(sizeof(std::size_t)));
     std::vector<char> compressed(compressed_size);
     std::size_t actual_size =
         ZSTD_compress(compressed.data(), compressed_size, raw_binary_ss.str().data(), raw_binary_ss.str().size(), 1);
+    if (ZSTD_isError(actual_size) != 0U) {
+      throw std::runtime_error(
+          std::format("Cannot compress {}: {}", raw_binary_path.string(), ZSTD_getErrorName(actual_size)));
+    }
     raw_binary_fout.write(compressed.data(), static_cast<std::streamsize>(actual_size));
     raw_binary_fout.close();
+  } catch (const std::ios_base::failure& error) {
+    throw std::runtime_error(
+        std::format("Cannot write raw binary file {}: {}", raw_binary_path.string(), error.what()));
   }
 
-  static void read(const std::filesystem::path& raw_binary_path, std::stringstream& raw_binary_ss) {
+  static void read(const std::filesystem::path& raw_binary_path, std::stringstream& raw_binary_ss) try {
     raw_binary_ss.seekg(0, std::ios::beg);
     raw_binary_ss.seekp(0, std::ios::beg);
-    std::fstream raw_binary_fin(raw_binary_path, std::ios::in | std::ios::binary);
+    std::fstream raw_binary_fin;
+    raw_binary_fin.exceptions(std::ios::failbit | std::ios::badbit);
+    raw_binary_fin.open(raw_binary_path, std::ios::in | std::ios::binary);
     std::size_t original_size;
     raw_binary_fin.read(reinterpret_cast<char*>(&original_size), static_cast<std::streamsize>(sizeof(std::size_t)));
     raw_binary_fin.seekg(0, std::ios::end);
@@ -64,9 +77,16 @@ struct RawBinaryCompress {
     std::vector<char> compressed(static_cast<std::size_t>(actual_size));
     raw_binary_fin.read(compressed.data(), actual_size);
     std::vector<char> decompressed(original_size);
-    ZSTD_decompress(decompressed.data(), original_size, compressed.data(), static_cast<std::size_t>(actual_size));
+    const auto decompressed_size =
+        ZSTD_decompress(decompressed.data(), original_size, compressed.data(), static_cast<std::size_t>(actual_size));
+    if (ZSTD_isError(decompressed_size) != 0U) {
+      throw std::runtime_error(
+          std::format("Cannot decompress {}: {}", raw_binary_path.string(), ZSTD_getErrorName(decompressed_size)));
+    }
     raw_binary_ss << std::string(decompressed.data(), original_size);
     raw_binary_fin.close();
+  } catch (const std::ios_base::failure& error) {
+    throw std::runtime_error(std::format("Cannot read raw binary file {}: {}", raw_binary_path.string(), error.what()));
   }
 };
 
