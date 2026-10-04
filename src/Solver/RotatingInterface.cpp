@@ -518,15 +518,13 @@ inline void AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::up
       tbb::blocked_range<Isize>(0, 2 * this->interface_number_), [&](const tbb::blocked_range<Isize>& range) -> void {
         for (Isize i = range.begin(); i != range.end(); i++) {
           const Isize element_index = i + this->interior_number_ + this->boundary_number_;
-          const BoundaryConditionEnum boundary_condition_type =
-              adjacency_element_mesh.boundary_condition_type_(element_index);
           Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1> adjacency_quadrature_node_coordinate;
           Eigen::Vector<Real, AdjacencyElementTrait::kDimension> adjacency_local_coordinate;
           for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
             adjacency_quadrature_node_coordinate =
                 adjacency_element_mesh.quadrature_node_coordinate_(element_index).col(j);
             const Isize interface_element_index = adjacency_element_mesh.getAdjacencyElementIndexFromGlobalCoordinate(
-                adjacency_quadrature_node_coordinate, boundary_condition_type);
+                adjacency_quadrature_node_coordinate, i);
             const Isize interface_parent_index_each_type =
                 adjacency_element_mesh.left_parent_index_each_type_(interface_element_index);
             const Isize adjacency_sequence_in_interface_parent =
@@ -608,8 +606,6 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
         return;
       }
       const Isize element_index = i + this->interior_number_ + this->boundary_number_;
-      const BoundaryConditionEnum boundary_condition_type =
-          adjacency_element_mesh.boundary_condition_type_(element_index);
       Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1> adjacency_quadrature_node_coordinate;
       Device::StaticVector<Real, AdjacencyElementTrait::kDimension> adjacency_local_coordinate;
       const Device::View<
@@ -621,7 +617,7 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
           adjacency_quadrature_node_coordinate(m) = quadrature_node_coordinate(m, j);
         }
         const Isize interface_element_index = adjacency_element_mesh.getAdjacencyElementIndexFromGlobalCoordinate(
-            adjacency_quadrature_node_coordinate, boundary_condition_type);
+            adjacency_quadrature_node_coordinate, i);
         const Isize interface_parent_index_each_type =
             adjacency_element_mesh.left_parent_index_each_type_(interface_element_index);
         const Isize adjacency_sequence_in_interface_parent =

@@ -250,6 +250,9 @@ struct System {
 
   void synchronize() try {
     this->mesh_.readMeshElement();
+    if constexpr (SimulationControl::kDimension >= 2) {
+      this->mesh_.initializeInterfaceCandidateCache(this->solver_.rotation_center_, this->solver_.rotation_axis_);
+    }
 #ifdef SUBROSA_DG_GPU
     this->mesh_device_.transferMeshToDevice(this->mesh_);
 #endif  // SUBROSA_DG_GPU

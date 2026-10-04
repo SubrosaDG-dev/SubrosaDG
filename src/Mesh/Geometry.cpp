@@ -16,10 +16,20 @@
 #include <gmsh.h>
 
 #include <Eigen/Core>
+#include <Eigen/Geometry>
 #include <Eigen/LU>
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cmath>
 #include <cstddef>
+#include <map>
+#include <numeric>
+#include <string>
+#include <utility>
 #include <vector>
 
+#include "Mesh/Polynomial.cpp"
 #include "Mesh/ReadControl.cpp"
 #include "Utils/BasicDataType.cpp"
 #include "Utils/Concept.cpp"
@@ -425,25 +435,251 @@ inline void AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyE
   });
 }
 
+struct InterfaceRange {
+  bool is_endcap_;
+  Real surface_coordinate_;
+  Real lower_;
+  Real upper_;
+  Real query_lower_;
+  Real query_upper_;
+};
+
+// The projected Bernstein control-net hull gives a conservative lower radial bound.
+template <typename AdjacencyElementTrait>
+[[nodiscard]] inline Real getInterfaceMinimumRadius(
+    std::vector<std::array<Real, AdjacencyElementTrait::kDimension>> points) {
+  std::ranges::sort(points);
+  points.erase(std::ranges::unique(points).begin(), points.end());
+  std::vector<Eigen::Vector<Real, AdjacencyElementTrait::kDimension>> hull;
+  hull.reserve(2 * points.size());
+  // Build the lower and upper chains of the convex hull in opposite directions.
+  for (const auto& coordinates : points) {
+    const Eigen::Vector<Real, AdjacencyElementTrait::kDimension> point{coordinates[0], coordinates[1]};
+    while (hull.size() >= 2) {
+      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension> a = hull.back() - hull[hull.size() - 2];
+      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension> b = point - hull.back();
+      if (a.x() * b.y() - a.y() * b.x() > 0.0_r) {
+        break;
+      }
+      hull.pop_back();
+    }
+    hull.push_back(point);
+  }
+  const Usize lower_size = hull.size();
+  for (Isize i = static_cast<Isize>(points.size()) - 2; i >= 0; i--) {
+    const auto& coordinates = points[static_cast<Usize>(i)];
+    const Eigen::Vector<Real, AdjacencyElementTrait::kDimension> point{coordinates[0], coordinates[1]};
+    while (hull.size() > lower_size) {
+      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension> a = hull.back() - hull[hull.size() - 2];
+      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension> b = point - hull.back();
+      if (a.x() * b.y() - a.y() * b.x() > 0.0_r) {
+        break;
+      }
+      hull.pop_back();
+    }
+    hull.push_back(point);
+  }
+  hull.pop_back();
+  bool contains_origin = true;
+  Real distance_squared = kRealMax;
+  for (Usize i = 0; i < hull.size(); i++) {
+    const auto& a = hull[i];
+    const Eigen::Vector<Real, AdjacencyElementTrait::kDimension> edge = hull[(i + 1) % hull.size()] - a;
+    contains_origin = contains_origin && edge.x() * (-a.y()) - edge.y() * (-a.x()) >= 0.0_r;
+    const Real parameter = std::clamp(-a.dot(edge) / edge.squaredNorm(), 0.0_r, 1.0_r);
+    distance_squared = std::min(distance_squared, (a + parameter * edge).squaredNorm());
+  }
+  return contains_origin ? 0.0_r : std::sqrt(distance_squared);
+}
+
+template <typename AdjacencyElementTrait>
+inline void AdjacencyElementMesh<AdjacencyElementTrait>::initializeInterfaceCandidateCache(
+    [[maybe_unused]] const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
+    [[maybe_unused]] const Eigen::Vector<Real, 3>& rotation_axis) {
+  if (this->interface_number_ == 0) {
+    return;
+  }
+  this->interface_candidate_group_.resize(2 * this->interface_number_);
+  if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
+    this->interface_candidate_offset_.resize(3);
+    this->interface_candidate_offset_ << 0, this->interface_number_, 2 * this->interface_number_;
+    this->interface_candidate_index_.resize(2 * this->interface_number_);
+    for (Isize i = 0; i < this->interface_number_; i++) {
+      this->interface_candidate_group_(i) = 0;
+      this->interface_candidate_group_(i + this->interface_number_) = 1;
+      this->interface_candidate_index_(i) =
+          this->interior_number_ + this->boundary_number_ + this->interface_number_ + i;
+      this->interface_candidate_index_(i + this->interface_number_) =
+          this->interior_number_ + this->boundary_number_ + i;
+    }
+  } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+    const Real tolerance = 1.0e-12_r;
+    const Eigen::Vector<Real, 3> transverse_x = rotation_axis.unitOrthogonal();
+    const Eigen::Vector<Real, 3> transverse_y = rotation_axis.cross(transverse_x);
+    // A tensor Bernstein control net bounds the entire high-order face, not just its nodes.
+    Eigen::Matrix<Real, AdjacencyElementTrait::kAllNodeNumber, AdjacencyElementTrait::kAllNodeNumber> bernstein_matrix;
+    for (Isize i = 0; i < AdjacencyElementTrait::kAllNodeNumber; i++) {
+      const Real u = (this->lagrange_node_coordinate_(0, i) + 1.0_r) / 2.0_r;
+      const Real v = (this->lagrange_node_coordinate_(1, i) + 1.0_r) / 2.0_r;
+      for (Isize j = 0; j <= AdjacencyElementTrait::kPolynomialOrder; j++) {
+        for (Isize k = 0; k <= AdjacencyElementTrait::kPolynomialOrder; k++) {
+          bernstein_matrix(i, j * (AdjacencyElementTrait::kPolynomialOrder + 1) + k) =
+              Bernstein<AdjacencyElementTrait::kPolynomialOrder>::value(j, u) *
+              Bernstein<AdjacencyElementTrait::kPolynomialOrder>::value(k, v);
+        }
+      }
+    }
+    const Eigen::Matrix<Real, AdjacencyElementTrait::kAllNodeNumber, AdjacencyElementTrait::kAllNodeNumber>
+        bernstein_inverse = bernstein_matrix.inverse();
+    std::vector<InterfaceRange> ranges(static_cast<Usize>(2 * this->interface_number_));
+    for (Isize i = 0; i < 2 * this->interface_number_; i++) {
+      const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
+          coordinates = this->node_coordinate_initial_(this->interior_number_ + this->boundary_number_ + i).colwise() -
+                        rotation_center;
+      const Eigen::Matrix<Real, 1, AdjacencyElementTrait::kAllNodeNumber> heights =
+          rotation_axis.transpose() * coordinates;
+      const Eigen::Matrix<Real, 1, AdjacencyElementTrait::kAllNodeNumber> radii =
+          (coordinates - rotation_axis * heights).colwise().norm();
+      const bool is_endcap = heights.maxCoeff() - heights.minCoeff() <= tolerance;
+      const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber> control =
+          coordinates * bernstein_inverse.transpose();
+      // Only quadrature points query the opposite side. Their axial coordinate and radius are rotation invariant.
+      const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>
+          query_coordinates = coordinates * this->nodal_basis_function_.transpose();
+      const Eigen::Matrix<Real, 1, AdjacencyElementTrait::kQuadratureNumber> query_heights =
+          rotation_axis.transpose() * query_coordinates;
+      InterfaceRange& range = ranges[static_cast<Usize>(i)];
+      range.is_endcap_ = is_endcap;
+      range.surface_coordinate_ = is_endcap ? heights.mean() : radii.mean();
+      if (is_endcap) {
+        // The control-net convex hull bounds the whole face, including its interior radial minimum.
+        const Eigen::Matrix<Real, 1, AdjacencyElementTrait::kAllNodeNumber> x = transverse_x.transpose() * control;
+        const Eigen::Matrix<Real, 1, AdjacencyElementTrait::kAllNodeNumber> y = transverse_y.transpose() * control;
+        std::vector<std::array<Real, AdjacencyElementTrait::kDimension>> points;
+        points.reserve(AdjacencyElementTrait::kAllNodeNumber);
+        for (Isize j = 0; j < AdjacencyElementTrait::kAllNodeNumber; j++) {
+          points.push_back({x(j), y(j)});
+        }
+        range.lower_ = getInterfaceMinimumRadius<AdjacencyElementTrait>(std::move(points));
+        range.upper_ = (x.array().square() + y.array().square()).sqrt().maxCoeff();
+        const Eigen::Matrix<Real, 1, AdjacencyElementTrait::kQuadratureNumber> query_radii =
+            (query_coordinates - rotation_axis * query_heights).colwise().norm();
+        range.query_lower_ = query_radii.minCoeff();
+        range.query_upper_ = query_radii.maxCoeff();
+      } else {
+        const Eigen::Matrix<Real, 1, AdjacencyElementTrait::kAllNodeNumber> z = rotation_axis.transpose() * control;
+        range.lower_ = z.minCoeff();
+        range.upper_ = z.maxCoeff();
+        range.query_lower_ = query_heights.minCoeff();
+        range.query_upper_ = query_heights.maxCoeff();
+      }
+    }
+    // The mesh reader creates static i and rotate i from the same original interface face.
+    std::vector<Isize> parents(static_cast<Usize>(this->interface_number_));
+    std::ranges::iota(parents, 0);
+    const auto root = [&](Isize i) -> Isize {
+      while (parents[static_cast<Usize>(i)] != i) {
+        parents[static_cast<Usize>(i)] = parents[static_cast<Usize>(parents[static_cast<Usize>(i)])];
+        i = parents[static_cast<Usize>(i)];
+      }
+      return i;
+    };
+    std::map<std::pair<Isize, Isize>, std::vector<Isize>> edge_faces;
+    for (Isize i = 0; i < this->interface_number_; i++) {
+      for (Isize edge = 0; edge < 4; edge++) {
+        const Isize a = this->node_tag_(this->interior_number_ + this->boundary_number_ + i)(edge);
+        const Isize b = this->node_tag_(this->interior_number_ + this->boundary_number_ + i)((edge + 1) % 4);
+        auto& neighbors = edge_faces[{std::min(a, b), std::max(a, b)}];
+        for (const Isize neighbor : neighbors) {
+          const InterfaceRange& face_range = ranges[static_cast<Usize>(i)];
+          const InterfaceRange& neighbor_range = ranges[static_cast<Usize>(neighbor)];
+          if (face_range.is_endcap_ == neighbor_range.is_endcap_ &&
+              std::abs(face_range.surface_coordinate_ - neighbor_range.surface_coordinate_) <= tolerance) {
+            parents[static_cast<Usize>(root(i))] = root(neighbor);
+          }
+        }
+        neighbors.push_back(i);
+      }
+    }
+    std::map<Isize, std::vector<Isize>> surface_faces;
+    for (Isize i = 0; i < this->interface_number_; i++) {
+      surface_faces[root(i)].push_back(i);
+      surface_faces[root(i)].push_back(i + this->interface_number_);
+    }
+    const auto lower_coordinate = [&](const Isize index) -> Real { return ranges[static_cast<Usize>(index)].lower_; };
+    std::vector<Isize> offsets{0};
+    std::vector<Isize> candidates;
+    for (const auto& [surface, faces] : surface_faces) {
+      std::array<std::vector<Isize>, 2> side_faces;
+      std::array<std::vector<Real>, 2> upper_prefix;
+      for (const Isize i : faces) {
+        side_faces[i < this->interface_number_ ? 0 : 1].push_back(i);
+      }
+      for (Usize side = 0; side < side_faces.size(); side++) {
+        auto& entries = side_faces[side];
+        std::ranges::sort(entries, {}, lower_coordinate);
+        Real upper = -kRealMax;
+        for (const Isize i : entries) {
+          upper = std::max(upper, ranges[static_cast<Usize>(i)].upper_);
+          upper_prefix[side].push_back(upper);
+        }
+      }
+      std::map<std::vector<Isize>, Isize> cache_groups;
+      for (const Isize i : faces) {
+        const InterfaceRange& query = ranges[static_cast<Usize>(i)];
+        const Usize target_side = i < this->interface_number_ ? 1 : 0;
+        const auto& entries = side_faces[target_side];
+        const auto& prefix = upper_prefix[target_side];
+        const Real lower = query.query_lower_ - tolerance;
+        const Real upper = query.query_upper_ + tolerance;
+        // Search actual interval overlaps; sharing a coarse bin does not imply geometric overlap.
+        const auto begin = std::ranges::lower_bound(prefix, lower) - prefix.begin();
+        const auto end = std::ranges::upper_bound(entries, upper, {}, lower_coordinate) - entries.begin();
+        std::vector<Isize> matched;
+        for (auto j = begin; j < end; j++) {
+          const Isize index = entries[static_cast<Usize>(j)];
+          if (ranges[static_cast<Usize>(index)].upper_ >= lower) {
+            matched.push_back(this->interior_number_ + this->boundary_number_ + index);
+          }
+        }
+        // The paired original face always covers this face's quadrature points at initialization.
+        assert(!matched.empty());
+        std::ranges::sort(matched);
+        const auto cache_id = static_cast<Isize>(offsets.size() - 1);
+        const auto [group, inserted] = cache_groups.try_emplace(matched, cache_id);
+        this->interface_candidate_group_(i) = group->second;
+        if (inserted) {
+          candidates.insert(candidates.end(), matched.begin(), matched.end());
+          offsets.push_back(static_cast<Isize>(candidates.size()));
+        }
+      }
+    }
+    this->interface_candidate_offset_.resize(static_cast<Isize>(offsets.size()));
+    this->interface_candidate_index_.resize(static_cast<Isize>(candidates.size()));
+    std::ranges::copy(offsets, this->interface_candidate_offset_.data());
+    std::ranges::copy(candidates, this->interface_candidate_index_.data());
+  }
+}
+
 template <typename AdjacencyElementTrait>
 [[nodiscard]] inline Isize AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementIndexFromGlobalCoordinate(
     const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-    const BoundaryConditionEnum boundary_condition) const {
+    const Isize interface_local_index) const {
   Isize result_element_index = -1;
   Real min_center_node_coordinate_normalization_difference = kRealMax;
-  for (Isize i = 0; i < this->interface_number_; i++) {
-    const Isize interafce_element_index =
-        boundary_condition == BoundaryConditionEnum::InterfaceStatic
-            ? i + this->interior_number_ + this->boundary_number_ + this->interface_number_
-            : i + this->interior_number_ + this->boundary_number_;
+  const Isize cache_id = this->interface_candidate_group_(interface_local_index);
+  const Isize begin = this->interface_candidate_offset_(cache_id);
+  const Isize end = this->interface_candidate_offset_(cache_id + 1);
+  for (Isize i = begin; i < end; i++) {
+    const Isize interface_element_index = this->interface_candidate_index_(i);
     const Real center_node_coordinate_normalization_difference =
-        ((this->center_node_coordinate_(interafce_element_index).array() - global_coordinate.array()) /
-         this->inner_radius_(interafce_element_index))
+        ((this->center_node_coordinate_(interface_element_index).array() - global_coordinate.array()) /
+         this->inner_radius_(interface_element_index))
             .matrix()
             .norm();
     if (center_node_coordinate_normalization_difference < min_center_node_coordinate_normalization_difference) {
       min_center_node_coordinate_normalization_difference = center_node_coordinate_normalization_difference;
-      result_element_index = interafce_element_index;
+      result_element_index = interface_element_index;
     }
   }
   return result_element_index;
@@ -453,17 +689,17 @@ template <typename AdjacencyElementTrait>
 [[nodiscard]] inline Isize
 AdjacencyElementMeshDevice<AdjacencyElementTrait>::getAdjacencyElementIndexFromGlobalCoordinate(
     const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-    const BoundaryConditionEnum boundary_condition) const {
+    const Isize interface_local_index) const {
   Isize result_element_index = -1;
   Real min_center_node_coordinate_normalization_difference = kRealMax;
-  for (Isize i = 0; i < this->interface_number_; i++) {
-    const Isize interafce_element_index =
-        boundary_condition == BoundaryConditionEnum::InterfaceStatic
-            ? i + this->interior_number_ + this->boundary_number_ + this->interface_number_
-            : i + this->interior_number_ + this->boundary_number_;
+  const Isize cache_id = this->interface_candidate_group_(interface_local_index);
+  const Isize begin = this->interface_candidate_offset_(cache_id);
+  const Isize end = this->interface_candidate_offset_(cache_id + 1);
+  for (Isize i = begin; i < end; i++) {
+    const Isize interface_element_index = this->interface_candidate_index_(i);
     const Device::View<const Device::Vector<Real, AdjacencyElementTrait::kDimension + 1>> center_node_coordinate =
-        this->center_node_coordinate_.view(interafce_element_index, this->number_);
-    const Real inner_radius = this->inner_radius_(interafce_element_index);
+        this->center_node_coordinate_.view(interface_element_index, this->number_);
+    const Real inner_radius = this->inner_radius_(interface_element_index);
     Real center_node_coordinate_normalization_difference = 0.0_r;
     for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
       const Real difference = (center_node_coordinate(m) - global_coordinate(m)) / inner_radius;
@@ -472,7 +708,7 @@ AdjacencyElementMeshDevice<AdjacencyElementTrait>::getAdjacencyElementIndexFromG
     center_node_coordinate_normalization_difference = sycl::sqrt(center_node_coordinate_normalization_difference);
     if (center_node_coordinate_normalization_difference < min_center_node_coordinate_normalization_difference) {
       min_center_node_coordinate_normalization_difference = center_node_coordinate_normalization_difference;
-      result_element_index = interafce_element_index;
+      result_element_index = interface_element_index;
     }
   }
   return result_element_index;

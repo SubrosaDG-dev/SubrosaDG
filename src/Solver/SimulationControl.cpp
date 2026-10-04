@@ -242,10 +242,6 @@ consteval int getVolumeElementQuadratureOrder() {
 template <int PolynomialOrder>
 consteval int getAdjacencyElementQuadratureOrder() {
   return 2 * PolynomialOrder + 3;
-
-  // NOTE: More accurate quadrature order can be used for the interface element, which shows better convergence behavior
-  // in the rotating mesh test.
-  // return 4 * PolynomialOrder + 3;
 }
 
 template <ElementEnum ElementType, int PolynomialOrder>

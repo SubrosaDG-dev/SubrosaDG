@@ -51,8 +51,8 @@ SubrosaDG::System<SimulationControl> system{SubrosaDG::CommandLineEnum::Agent};
 # Initialize oneAPI, then configure and validate one example in Agent mode.
 source /opt/intel/oneapi/setvars.sh
 cmake --preset "Build examples in release"
-cmake --build build --target periodic_2d_ceuler --parallel
-./build/bin/periodic_2d_ceuler
+cmake --build build --target vortex_2d_ceuler --parallel
+./build/bin/vortex_2d_ceuler
 ```
 
 Avoid the `all_examples` target for routine validation; building and running one relevant example is sufficient.
@@ -66,6 +66,8 @@ Examples contain their simulation settings in source and may generate meshes and
 - Follow `.clang-format`, `.clang-tidy`, and `.editorconfig`. C++ formatting uses Google style, two-space indentation, and a 120-column limit.
 - Use `CamelCase` for types and namespaces, `camelBack` for functions, `lower_case` for variables, a trailing underscore for data members, and `kCamelCase` for compile-time constants. Follow nearby exceptions when required by an existing interface.
 - Reuse project scalar/index types and host/device abstractions. Preserve matrix dimensions, storage order, and device-copyability assumptions.
+- Prioritize runtime performance in core numerical computations. Avoid excessive `throw` statements, exception handling, and repeated defensive checks, especially in hot loops, flux evaluation, matrix operations, and device kernels. Do not use exceptions for normal control flow or add exception-based checks to device kernels.
+- Validate inputs and configuration at setup or I/O boundaries where practical, then rely on established invariants in the computation path. Prefer compile-time constraints or debug assertions for internal invariants when appropriate. Reserve exceptions for meaningful failures outside performance-critical paths; do not silently ignore errors or remove necessary correctness checks merely to avoid exceptions.
 - Explain non-obvious numerical reasoning and invariants in concise comments. Update relevant documentation when behavior or public interfaces change.
 - When formatting, format only the affected files. The CMake `clang-format` target rewrites all collected source and example files.
 
