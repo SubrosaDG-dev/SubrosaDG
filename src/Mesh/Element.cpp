@@ -448,16 +448,16 @@ inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
   }
   this->static_number_ = static_cast<Isize>(static_element_index.size());
   this->rotate_number_ = static_cast<Isize>(rotate_element_index.size());
+  std::size_t source_element_index;
   for (Isize i = 0; i < this->number_; i++) {
     if (i < this->static_number_) {
-      this->gmsh_tag_(i) =
-          static_cast<Isize>(element_tags[static_cast<Usize>(static_element_index[static_cast<Usize>(i)])]);
+      source_element_index = static_element_index[static_cast<Usize>(i)];
       this->interior_condition_type_(i) = InteriorConditionEnum::Static;
     } else {
-      this->gmsh_tag_(i) = static_cast<Isize>(
-          element_tags[static_cast<Usize>(rotate_element_index[static_cast<Usize>(i - this->static_number_)])]);
+      source_element_index = rotate_element_index[static_cast<Usize>(i - this->static_number_)];
       this->interior_condition_type_(i) = InteriorConditionEnum::Rotate;
     }
+    this->gmsh_tag_(i) = static_cast<Isize>(element_tags[source_element_index]);
     const auto gmsh_physical_index = static_cast<Usize>(
         physical.gmsh_tag_to_element_physical_information_.at(this->gmsh_tag_(i)).gmsh_physical_index_);
     this->gmsh_physical_index_(i) = static_cast<Isize>(gmsh_physical_index);
@@ -469,8 +469,8 @@ inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
     physical.information_[gmsh_physical_index - 1].vtk_node_number_ += VolumeElementTrait::kVtkAllNodeNumber;
     physical.gmsh_tag_to_element_physical_information_[this->gmsh_tag_(i)].element_index_ = i;
     for (Isize j = 0; j < VolumeElementTrait::kAllNodeNumber; j++) {
-      const auto node_tag =
-          static_cast<Isize>(node_tags[static_cast<Usize>(i * VolumeElementTrait::kAllNodeNumber + j)]);
+      const auto node_tag = static_cast<Isize>(
+          node_tags[source_element_index * VolumeElementTrait::kAllNodeNumber + static_cast<Usize>(j)]);
       this->node_coordinate_(i).col(j) = node_coordinate.col(node_tag - 1);
       this->node_tag_(i)(j) = node_tag;
     }

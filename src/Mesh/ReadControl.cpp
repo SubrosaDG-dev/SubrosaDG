@@ -312,6 +312,10 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
                Eigen::Dynamic, 1>
       node_coordinate_initial_;
 
+  Eigen::Array<Isize, Eigen::Dynamic, 1> interface_candidate_group_;
+  Eigen::Array<Isize, Eigen::Dynamic, 1> interface_candidate_offset_;
+  Eigen::Array<Isize, Eigen::Dynamic, 1> interface_candidate_index_;
+
   inline void getAdjacencyElementInteriorMesh(
       const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, Eigen::Dynamic>& node_coordinate,
       const AdjacencyElementMeshSupplemental<AdjacencyElementTrait>& adjacency_element_mesh_supplemental,
@@ -332,6 +336,10 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
       const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, Eigen::Dynamic>& node_coordinate,
       MeshPhysical& physical);
 
+  inline void initializeInterfaceCandidateCache(
+      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
+      const Eigen::Vector<Real, 3>& rotation_axis);
+
   inline void getAdjacencyElementQuality();
 
   inline void computeAdjacencyElementOtherNodeCoordinate(/*const*/ bool is_initialization = true);
@@ -342,7 +350,7 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
 
   [[nodiscard]] inline Isize getAdjacencyElementIndexFromGlobalCoordinate(
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      /*const*/ BoundaryConditionEnum boundary_condition) const;
+      /*const*/ Isize interface_local_index) const;
 
   inline void computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
@@ -391,13 +399,17 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
                 Device::Dynamic, 1>
       node_coordinate_initial_;
 
+  Device::Array<Isize, Device::Dynamic, 1> interface_candidate_group_;
+  Device::Array<Isize, Device::Dynamic, 1> interface_candidate_offset_;
+  Device::Array<Isize, Device::Dynamic, 1> interface_candidate_index_;
+
   inline void computeAdjacencyElementOtherNodeCoordinate([[maybe_unused]] /*const*/ bool is_initialization = true);
 
   inline void computeAdjacencyElementNormalVector([[maybe_unused]] /*const*/ bool is_initialization = true);
 
   [[nodiscard]] inline Isize getAdjacencyElementIndexFromGlobalCoordinate(
       const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      /*const*/ BoundaryConditionEnum boundary_condition) const;
+      /*const*/ Isize interface_local_index) const;
 
   inline void computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
       const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
@@ -461,6 +473,15 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
     this->node_coordinate_initial_.resize(adjacency_element_mesh.number_);
     Utils::transferToDevice<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>(
         adjacency_element_mesh.node_coordinate_initial_, this->node_coordinate_initial_);
+    this->interface_candidate_group_.resize(adjacency_element_mesh.interface_candidate_group_.size());
+    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.interface_candidate_group_,
+                                                       this->interface_candidate_group_);
+    this->interface_candidate_offset_.resize(adjacency_element_mesh.interface_candidate_offset_.size());
+    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.interface_candidate_offset_,
+                                                       this->interface_candidate_offset_);
+    this->interface_candidate_index_.resize(adjacency_element_mesh.interface_candidate_index_.size());
+    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.interface_candidate_index_,
+                                                       this->interface_candidate_index_);
   }
 };
 
@@ -644,6 +665,15 @@ struct Mesh : MeshData<SimulationControl> {
                                                                                           this->physical_);
         this->adjacency_element_number_ += this->quadrangle_.number_;
       }
+    }
+  }
+
+  void initializeInterfaceCandidateCache(const Eigen::Vector<Real, SimulationControl::kDimension>& rotation_center,
+                                         const Eigen::Vector<Real, 3>& rotation_axis) {
+    if constexpr (SimulationControl::kDimension == 2) {
+      this->line_.initializeInterfaceCandidateCache(rotation_center, rotation_axis);
+    } else if constexpr (SimulationControl::kDimension == 3) {
+      this->quadrangle_.initializeInterfaceCandidateCache(rotation_center, rotation_axis);
     }
   }
 
