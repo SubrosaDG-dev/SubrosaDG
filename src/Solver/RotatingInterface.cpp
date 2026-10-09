@@ -192,7 +192,7 @@ inline void Solver<SimulationControl>::rotateMesh(Mesh<SimulationControl>& mesh,
       mesh.quadrangle_.computeVolumeElementJacobian(false);
     }
     this->line_.rotateAdjacencyElementMesh(mesh.line_, this->rotation_center_, this->rotation_matrix_);
-    mesh.line_.computeAdjacencyElementOtherNodeCoordinate(false);
+    mesh.line_.computeAdjacencyElementQuadratureNodeCoordinate(false);
     mesh.line_.computeAdjacencyElementNormalVector(false);
   } else if constexpr (SimulationControl::kDimension == 3) {
     if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
@@ -212,12 +212,12 @@ inline void Solver<SimulationControl>::rotateMesh(Mesh<SimulationControl>& mesh,
     }
     if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
       this->triangle_.rotateAdjacencyElementMesh(mesh.triangle_, this->rotation_center_, this->rotation_matrix_);
-      mesh.triangle_.computeAdjacencyElementOtherNodeCoordinate(false);
+      mesh.triangle_.computeAdjacencyElementQuadratureNodeCoordinate(false);
       mesh.triangle_.computeAdjacencyElementNormalVector(false);
     }
     if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
       this->quadrangle_.rotateAdjacencyElementMesh(mesh.quadrangle_, this->rotation_center_, this->rotation_matrix_);
-      mesh.quadrangle_.computeAdjacencyElementOtherNodeCoordinate(false);
+      mesh.quadrangle_.computeAdjacencyElementQuadratureNodeCoordinate(false);
       mesh.quadrangle_.computeAdjacencyElementNormalVector(false);
     }
   }
@@ -283,7 +283,7 @@ inline void SolverDevice<SimulationControl>::rotateMesh(MeshDevice<SimulationCon
     if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
       mesh.quadrangle_.computeVolumeElementJacobian(false);
     }
-    mesh.line_.computeAdjacencyElementOtherNodeCoordinate(false);
+    mesh.line_.computeAdjacencyElementQuadratureNodeCoordinate(false);
     mesh.line_.computeAdjacencyElementNormalVector(false);
   } else if constexpr (SimulationControl::kDimension == 3) {
     if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
@@ -296,11 +296,11 @@ inline void SolverDevice<SimulationControl>::rotateMesh(MeshDevice<SimulationCon
       mesh.hexahedron_.computeVolumeElementJacobian(false);
     }
     if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-      mesh.triangle_.computeAdjacencyElementOtherNodeCoordinate(false);
+      mesh.triangle_.computeAdjacencyElementQuadratureNodeCoordinate(false);
       mesh.triangle_.computeAdjacencyElementNormalVector(false);
     }
     if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-      mesh.quadrangle_.computeAdjacencyElementOtherNodeCoordinate(false);
+      mesh.quadrangle_.computeAdjacencyElementQuadratureNodeCoordinate(false);
       mesh.quadrangle_.computeAdjacencyElementNormalVector(false);
     }
   }
@@ -524,7 +524,7 @@ inline void AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::up
             adjacency_quadrature_node_coordinate =
                 adjacency_element_mesh.quadrature_node_coordinate_(element_index).col(j);
             const Isize interface_element_index = adjacency_element_mesh.getAdjacencyElementIndexFromGlobalCoordinate(
-                adjacency_quadrature_node_coordinate, i);
+                solver.rotation_center_, solver.rotation_matrix_, adjacency_quadrature_node_coordinate, i);
             const Isize interface_parent_index_each_type =
                 adjacency_element_mesh.left_parent_index_each_type_(interface_element_index);
             const Isize adjacency_sequence_in_interface_parent =
@@ -617,7 +617,7 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
           adjacency_quadrature_node_coordinate(m) = quadrature_node_coordinate(m, j);
         }
         const Isize interface_element_index = adjacency_element_mesh.getAdjacencyElementIndexFromGlobalCoordinate(
-            adjacency_quadrature_node_coordinate, i);
+            solver.rotation_center_, solver.rotation_matrix_, adjacency_quadrature_node_coordinate, i);
         const Isize interface_parent_index_each_type =
             adjacency_element_mesh.left_parent_index_each_type_(interface_element_index);
         const Isize adjacency_sequence_in_interface_parent =
