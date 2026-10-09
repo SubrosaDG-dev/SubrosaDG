@@ -477,7 +477,7 @@ inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
     this->node_coordinate_initial_(i) = this->node_coordinate_(i);
   }
   this->getVolumeElementQuality();
-  this->computeVolumeElementOtherNodeCoordinate();
+  this->computeVolumeElementQuadratureNodeCoordinate();
   this->computeVolumeElementJacobian();
   this->computeVolumeElementLocalMassMatrixInverse();
 }
@@ -740,7 +740,6 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementMesh
   this->node_tag_.resize(this->number_);
   this->jacobian_determinant_multiply_weight_.resize(this->number_);
   this->node_coordinate_.resize(this->number_);
-  this->center_node_coordinate_.resize(this->number_);
   this->quadrature_node_coordinate_.resize(this->number_);
   this->adjacency_right_rotation_.resize(this->number_);
   this->boundary_condition_type_.resize(this->number_);
@@ -750,16 +749,18 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementMesh
   this->adjacency_sequence_in_right_parent_.resize(this->number_);
   this->left_parent_gmsh_type_number_.resize(this->number_);
   this->right_parent_gmsh_type_number_.resize(this->number_);
-  this->inner_radius_.resize(this->number_);
   this->normal_vector_.resize(this->number_);
   this->node_coordinate_initial_.resize(this->number_);
+  this->center_node_coordinate_.resize(2 * this->interface_number_);
+  this->vertical_vector_.resize(2 * this->interface_number_);
+  this->edge_normal_vector_.resize(2 * this->interface_number_);
   this->getAdjacencyElementInteriorMesh(node_coordinate, adjacency_element_mesh_supplemental, physical);
   this->getAdjacencyElementBoundaryMesh(node_coordinate, adjacency_element_mesh_supplemental, physical);
   this->getAdjacencyElementInterfaceMesh(node_coordinate, adjacency_element_mesh_supplemental, physical);
-  this->getAdjacencyElementQuality();
-  this->computeAdjacencyElementOtherNodeCoordinate();
+  this->computeAdjacencyElementQuadratureNodeCoordinate();
   this->computeAdjacencyElementJacobianDeterminant();
   this->computeAdjacencyElementNormalVector();
+  this->computeAdjacencyElementInterfaceSelectionGeometry();
 }
 
 }  // namespace SubrosaDG

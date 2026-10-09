@@ -1267,6 +1267,7 @@ template <ElementEnum ElementType, int PolynomialOrder>
 struct AdjacencyElementTrait : ElementTrait<ElementType, PolynomialOrder> {
   static constexpr int kQuadratureOrder{getAdjacencyElementQuadratureOrder<PolynomialOrder>()};
   static constexpr int kQuadratureNumber{getAdjacencyElementQuadratureNumber<ElementType, PolynomialOrder>()};
+  static constexpr int kAdjacencyNumber{getVolumeElementAdjacencyNumber<ElementType>()};
 };
 
 template <int PolynomialOrder>
