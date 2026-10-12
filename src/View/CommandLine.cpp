@@ -291,8 +291,6 @@ struct CommandLineAgent {
   Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> latest_residual_;
   std::filesystem::path output_directory_;
   std::filesystem::path mesh_file_;
-  double gmsh_terminal_{0};
-  double gmsh_verbosity_{0};
 
   static double secondsSince(const Clock::time_point start) {
     return std::chrono::duration<double>(Clock::now() - start).count();
@@ -331,25 +329,6 @@ struct CommandLineAgent {
   void diagnostic(const std::string_view level, const std::string_view phase, const std::string_view code,
                   const std::string_view message) {
     this->emit(level, CommandLineJson{}.add("phase", phase).add("code", code).add("message", message));
-  }
-
-  // Call only at phase boundaries after Gmsh workers have joined. Verbosity 2
-  // suppresses Info/Progress before they enter Gmsh's global log buffer.
-  bool drainGmshDiagnostics(const std::string_view phase) {
-    std::vector<std::string> messages;
-    gmsh::logger::get(messages);
-    gmsh::logger::stop();
-    gmsh::logger::start();
-    bool has_error = false;
-    for (const auto& message : messages) {
-      if (message.starts_with("Warning: ")) {
-        this->diagnostic("warning", phase, "gmsh_warning", std::string_view(message).substr(9));
-      } else if (message.starts_with("Error: ")) {
-        this->diagnostic("error", phase, "gmsh_error", std::string_view(message).substr(7));
-        has_error = true;
-      }
-    }
-    return has_error;
   }
 
   void initializeMesh(const std::filesystem::path& mesh_file) {
@@ -432,8 +411,6 @@ struct CommandLineAgent {
   }
 
   CommandLineAgent() {
-    gmsh::option::getNumber("General.Terminal", this->gmsh_terminal_);
-    gmsh::option::getNumber("General.Verbosity", this->gmsh_verbosity_);
     gmsh::option::setNumber("General.Terminal", 0);
     gmsh::option::setNumber("General.Verbosity", 2);
     gmsh::logger::start();
@@ -444,15 +421,7 @@ struct CommandLineAgent {
                                   .add("device", kDevice.get_info<sycl::info::device::name>()));
   }
 
-  ~CommandLineAgent() {
-    try {
-      gmsh::logger::stop();
-      gmsh::option::setNumber("General.Terminal", this->gmsh_terminal_);
-      gmsh::option::setNumber("General.Verbosity", this->gmsh_verbosity_);
-    } catch (...) {
-      // Cleanup must not replace an exception already in flight.
-    }
-  }
+  ~CommandLineAgent() { gmsh::logger::stop(); }
 };
 
 // Own the selected renderer and the residual file format; simulation policy stays in System.
@@ -494,11 +463,6 @@ struct CommandLine {
       std::cerr << std::format("{} [{} / {}]: {}\n", level, phase, code, message) << std::flush;
     }
   }
-
-  bool drainGmshDiagnostics(const std::string_view phase) {
-    return this->agent_ && this->agent_->drainGmshDiagnostics(phase);
-  }
-
   void initializeMesh(const std::filesystem::path& file) {
     if (this->agent_) {
       this->agent_->initializeMesh(file);

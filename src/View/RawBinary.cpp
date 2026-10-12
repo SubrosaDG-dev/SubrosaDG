@@ -40,7 +40,7 @@
 namespace SubrosaDG {
 
 struct RawBinaryCompress {
-  static void write(const std::filesystem::path& raw_binary_path, std::stringstream& raw_binary_ss) try {
+  static void write(const std::filesystem::path& raw_binary_path, std::stringstream& raw_binary_ss) {
     raw_binary_ss.seekg(0, std::ios::beg);
     raw_binary_ss.seekp(0, std::ios::beg);
     std::fstream raw_binary_fout;
@@ -58,12 +58,9 @@ struct RawBinaryCompress {
     }
     raw_binary_fout.write(compressed.data(), static_cast<std::streamsize>(actual_size));
     raw_binary_fout.close();
-  } catch (const std::ios_base::failure& error) {
-    throw std::runtime_error(
-        std::format("Cannot write raw binary file {}: {}", raw_binary_path.string(), error.what()));
   }
 
-  static void read(const std::filesystem::path& raw_binary_path, std::stringstream& raw_binary_ss) try {
+  static void read(const std::filesystem::path& raw_binary_path, std::stringstream& raw_binary_ss) {
     raw_binary_ss.seekg(0, std::ios::beg);
     raw_binary_ss.seekp(0, std::ios::beg);
     std::fstream raw_binary_fin;
@@ -85,8 +82,6 @@ struct RawBinaryCompress {
     }
     raw_binary_ss << std::string(decompressed.data(), original_size);
     raw_binary_fin.close();
-  } catch (const std::ios_base::failure& error) {
-    throw std::runtime_error(std::format("Cannot read raw binary file {}: {}", raw_binary_path.string(), error.what()));
   }
 };
 
