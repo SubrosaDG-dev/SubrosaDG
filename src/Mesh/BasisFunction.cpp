@@ -68,7 +68,7 @@ struct ElementBasisFunction {
       }
       monomial_value(i) = product;
     }
-    basis_function_value = this->lagrange_p1_coefficient_matrix_.transpose() * monomial_value;
+    basis_function_value.noalias() = this->lagrange_p1_coefficient_matrix_.transpose() * monomial_value;
   }
 
   void computeLagrangeValue(const Eigen::Vector<Real, ElementTrait::kDimension>& local_coordinate,
@@ -86,7 +86,7 @@ struct ElementBasisFunction {
       }
       monomial_value(i) = product;
     }
-    basis_function_value = this->lagrange_coefficient_matrix_.transpose() * monomial_value;
+    basis_function_value.noalias() = this->lagrange_coefficient_matrix_.transpose() * monomial_value;
   }
 
   // NOTE: The gradient value is not implemented for the pyramid element since it is not used in the current
@@ -114,7 +114,7 @@ struct ElementBasisFunction {
         monomial_gradient_value(i, j) = product;
       }
     }
-    basis_function_gradient_value = monomial_gradient_value.transpose() * this->lagrange_coefficient_matrix_;
+    basis_function_gradient_value.noalias() = monomial_gradient_value.transpose() * this->lagrange_coefficient_matrix_;
   }
 
   ElementBasisFunction() {
