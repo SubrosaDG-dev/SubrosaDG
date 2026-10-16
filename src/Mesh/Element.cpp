@@ -575,9 +575,10 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementBoun
     try {
       this->gmsh_tag_(element_index) = node_tag_element_map.at(node_tag);
     } catch (const std::out_of_range& error) {
-      std::cerr << fmt::format("Cannot find adjacency element with node tag: {}", fmt::join(node_tag, " ")) << '\n';
-      std::cerr << "Check your physical group definition or computational mesh type." << '\n';
-      std::exit(EXIT_FAILURE);
+      throw std::runtime_error(
+          fmt::format("Cannot find adjacency element with node tag: {}. Check your physical group definition or "
+                      "computational mesh type.",
+                      fmt::join(node_tag, " ")));
     }
     const auto gmsh_physical_index = static_cast<Usize>(
         physical.gmsh_tag_to_element_physical_information_.at(this->gmsh_tag_(element_index)).gmsh_physical_index_);

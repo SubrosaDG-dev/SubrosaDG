@@ -19,12 +19,10 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
-#include <format>
 #include <fstream>
 #include <functional>
 #include <future>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -52,10 +50,6 @@ struct RawBinaryCompress {
     std::vector<char> compressed(compressed_size);
     std::size_t actual_size =
         ZSTD_compress(compressed.data(), compressed_size, raw_binary_ss.str().data(), raw_binary_ss.str().size(), 1);
-    if (ZSTD_isError(actual_size) != 0U) {
-      throw std::runtime_error(
-          std::format("Cannot compress {}: {}", raw_binary_path.string(), ZSTD_getErrorName(actual_size)));
-    }
     raw_binary_fout.write(compressed.data(), static_cast<std::streamsize>(actual_size));
     raw_binary_fout.close();
   }
@@ -76,10 +70,6 @@ struct RawBinaryCompress {
     std::vector<char> decompressed(original_size);
     const auto decompressed_size =
         ZSTD_decompress(decompressed.data(), original_size, compressed.data(), static_cast<std::size_t>(actual_size));
-    if (ZSTD_isError(decompressed_size) != 0U) {
-      throw std::runtime_error(
-          std::format("Cannot decompress {}: {}", raw_binary_path.string(), ZSTD_getErrorName(decompressed_size)));
-    }
     raw_binary_ss << std::string(decompressed.data(), original_size);
     raw_binary_fin.close();
   }
