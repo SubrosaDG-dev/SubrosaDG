@@ -181,25 +181,6 @@ getVolumeElementPerAdjacencyBasicNodeIndex() {
   // clang-format on
 }
 
-template <ElementEnum ElementType>
-consteval Real getElementMeasure() {
-  if constexpr (ElementType == ElementEnum::Point) {
-    return 1.0_r;
-  } else if constexpr (ElementType == ElementEnum::Line) {
-    return 2.0_r;
-  } else if constexpr (ElementType == ElementEnum::Triangle) {
-    return 0.5_r;
-  } else if constexpr (ElementType == ElementEnum::Quadrangle) {
-    return 4.0_r;
-  } else if constexpr (ElementType == ElementEnum::Tetrahedron) {
-    return 1.0_r / 6.0_r;
-  } else if constexpr (ElementType == ElementEnum::Pyramid) {
-    return 1.0_r / 3.0_r;
-  } else if constexpr (ElementType == ElementEnum::Hexahedron) {
-    return 8.0_r;
-  }
-}
-
 template <ElementEnum ElementType, int PolynomialOrder>
 consteval int getElementBasisFunctionNumber() {
   if constexpr (ElementType == ElementEnum::Point) {

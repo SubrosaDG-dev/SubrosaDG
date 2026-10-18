@@ -446,8 +446,6 @@ struct CommandLine {
     }
   }
 
-  [[nodiscard]] bool isAgent() const { return this->command_line_type_ == CommandLineEnum::Agent; }
-
   void printInformation() {
     if (this->terminal_) {
       this->terminal_->printInformation();

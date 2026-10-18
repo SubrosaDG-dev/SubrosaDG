@@ -468,7 +468,7 @@ struct AdjacencyElementBasisFunction : ElementBasisFunction<AdjacencyElementTrai
       adjacency_basic_node_coordinate.col(i) = volume_basic_node_coordinate.col(
           kVolumeElementPerAdjacencyBasicNodeIndex[static_cast<Usize>(node_column + i)]);
     }
-    volume_local_coordinate = adjacency_basic_node_coordinate * adjacency_p1_basis_function_value;
+    volume_local_coordinate.noalias() = adjacency_basic_node_coordinate * adjacency_p1_basis_function_value;
   }
 
   AdjacencyElementBasisFunction() {
