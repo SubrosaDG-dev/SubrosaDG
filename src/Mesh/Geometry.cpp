@@ -658,7 +658,7 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
 }
 
 template <typename AdjacencyElementTrait>
-[[nodiscard]] inline Isize AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementIndexFromGlobalCoordinate(
+[[nodiscard]] inline Isize AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFromGlobalCoordinate(
     const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
     const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension + 1>&
         rotation_matrix,
@@ -720,7 +720,7 @@ template <typename AdjacencyElementTrait>
 
 template <typename AdjacencyElementTrait>
 [[nodiscard]] inline Isize
-AdjacencyElementMeshDevice<AdjacencyElementTrait>::getAdjacencyElementIndexFromGlobalCoordinate(
+AdjacencyElementMeshDevice<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFromGlobalCoordinate(
     const Device::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
     const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension + 1>&
         rotation_matrix,
