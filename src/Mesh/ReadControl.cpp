@@ -194,7 +194,7 @@ struct VolumeElementMesh : ElementMesh<VolumeElementTrait>,
                              VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>,
                Eigen::Dynamic, 1>
       jacobian_transpose_inverse_multiply_determinate_and_weight_;
-  Eigen::Array<Real, Eigen::Dynamic, 1> minimum_edge_;
+  Eigen::Array<Real, Eigen::Dynamic, 1> characteristic_length_;
 
   Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>, Eigen::Dynamic,
                1>
@@ -204,7 +204,8 @@ struct VolumeElementMesh : ElementMesh<VolumeElementTrait>,
       const Eigen::Matrix<Real, VolumeElementTrait::kDimension, Eigen::Dynamic>& node_coordinate,
       MeshPhysical& physical);
 
-  inline void getVolumeElementQuality();
+  template <typename... AdjacencyElementMesh>
+  inline void computeVolumeElementCharacteristicLength(const AdjacencyElementMesh&... adjacency_element_mesh);
 
   inline void computeVolumeElementQuadratureNodeCoordinate();
 
@@ -234,7 +235,7 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
                                VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>,
                 Device::Dynamic, 1>
       jacobian_transpose_inverse_multiply_determinate_and_weight_;
-  Device::Array<Real, Device::Dynamic, 1> minimum_edge_;
+  Device::Array<Real, Device::Dynamic, 1> characteristic_length_;
 
   Device::Array<Device::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>,
                 Device::Dynamic, 1>
@@ -266,8 +267,9 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
                             VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>(
         volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_,
         this->jacobian_transpose_inverse_multiply_determinate_and_weight_);
-    this->minimum_edge_.resize(volume_element_mesh.number_);
-    Utils::transferToDevice<Real, Eigen::Dynamic, 1>(volume_element_mesh.minimum_edge_, this->minimum_edge_);
+    this->characteristic_length_.resize(volume_element_mesh.number_);
+    Utils::transferToDevice<Real, Eigen::Dynamic, 1>(volume_element_mesh.characteristic_length_,
+                                                     this->characteristic_length_);
     this->node_coordinate_initial_.resize(volume_element_mesh.number_);
     Utils::transferToDevice<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>(
         volume_element_mesh.node_coordinate_initial_, this->node_coordinate_initial_);
@@ -670,6 +672,7 @@ struct Mesh : MeshData<SimulationControl> {
       this->volume_element_number_ += this->line_.number_;
       this->point_.template getAdjacencyElementMesh<SimulationControl::kMeshModel>(this->node_coordinate_,
                                                                                    this->physical_);
+      this->line_.computeVolumeElementCharacteristicLength(this->point_);
       this->adjacency_element_number_ += this->point_.interior_number_ + this->point_.boundary_number_;
     } else if constexpr (SimulationControl::kDimension == 2) {
       if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
@@ -683,6 +686,12 @@ struct Mesh : MeshData<SimulationControl> {
       gmsh::model::mesh::createEdges();
       this->line_.template getAdjacencyElementMesh<SimulationControl::kMeshModel>(this->node_coordinate_,
                                                                                   this->physical_);
+      if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
+        this->triangle_.computeVolumeElementCharacteristicLength(this->line_);
+      }
+      if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
+        this->quadrangle_.computeVolumeElementCharacteristicLength(this->line_);
+      }
       this->adjacency_element_number_ += this->line_.number_;
       this->line_.initializeInterfaceCandidateCache(rotation_center, rotation_axis);
     } else if constexpr (SimulationControl::kDimension == 3) {
@@ -709,6 +718,25 @@ struct Mesh : MeshData<SimulationControl> {
                                                                                           this->physical_);
         this->adjacency_element_number_ += this->quadrangle_.number_;
         this->quadrangle_.initializeInterfaceCandidateCache(rotation_center, rotation_axis);
+      }
+      const auto compute_characteristic_length = [&](auto& volume_element_mesh) {
+        if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel> &&
+                      HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
+          volume_element_mesh.computeVolumeElementCharacteristicLength(this->triangle_, this->quadrangle_);
+        } else if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
+          volume_element_mesh.computeVolumeElementCharacteristicLength(this->triangle_);
+        } else {
+          volume_element_mesh.computeVolumeElementCharacteristicLength(this->quadrangle_);
+        }
+      };
+      if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
+        compute_characteristic_length(this->tetrahedron_);
+      }
+      if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
+        compute_characteristic_length(this->pyramid_);
+      }
+      if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
+        compute_characteristic_length(this->hexahedron_);
       }
     }
   }

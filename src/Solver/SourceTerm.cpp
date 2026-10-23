@@ -1,6 +1,6 @@
 /**
  * @file SourceTerm.cpp
- * @brief
+ * @brief This file contains the implementation of the source term for the governing equations.
  *
  * @author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com
  * @date 2024-05-13

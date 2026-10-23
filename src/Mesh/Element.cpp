@@ -439,7 +439,7 @@ inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
   this->quadrature_node_coordinate_.resize(this->number_);
   this->local_mass_matrix_inverse_.resize(this->number_);
   this->jacobian_transpose_inverse_multiply_determinate_and_weight_.resize(this->number_);
-  this->minimum_edge_.resize(this->number_);
+  this->characteristic_length_.resize(this->number_);
   this->node_coordinate_initial_.resize(this->number_);
   std::vector<std::size_t> static_element_index;
   std::vector<std::size_t> rotate_element_index;
@@ -484,7 +484,6 @@ inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
     }
     this->node_coordinate_initial_(i) = this->node_coordinate_(i);
   }
-  this->getVolumeElementQuality();
   this->computeVolumeElementQuadratureNodeCoordinate();
   this->computeVolumeElementJacobian();
   this->computeVolumeElementLocalMassMatrixInverse();
