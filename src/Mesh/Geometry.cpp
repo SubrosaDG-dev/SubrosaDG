@@ -36,16 +36,32 @@
 namespace SubrosaDG {
 
 template <typename VolumeElementTrait>
-inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementQuality() {
-  std::vector<std::size_t> element_tags(static_cast<std::size_t>(this->number_));
-  for (Usize i = 0; i < static_cast<Usize>(this->number_); i++) {
-    element_tags[i] = static_cast<std::size_t>(this->gmsh_tag_(i));
-  }
-  std::vector<double> element_min_edge;
-  gmsh::model::mesh::getElementQualities(element_tags, element_min_edge, "minEdge");
-  for (Usize i = 0; i < static_cast<Usize>(this->number_); i++) {
-    this->minimum_edge_(i) = static_cast<Real>(element_min_edge[i]);
-  }
+template <typename... AdjacencyElementMesh>
+inline void VolumeElementMesh<VolumeElementTrait>::computeVolumeElementCharacteristicLength(
+    const AdjacencyElementMesh&... adjacency_element_mesh) {
+  this->characteristic_length_.setZero();
+  const auto add_boundary_measure = [&](const auto& adjacency_mesh) {
+    for (Isize i = 0; i < adjacency_mesh.number_; i++) {
+      const Real measure = adjacency_mesh.jacobian_determinant_multiply_weight_(i).sum();
+      if (adjacency_mesh.left_parent_gmsh_type_number_(i) == VolumeElementTrait::kGmshTypeNumber) {
+        this->characteristic_length_(adjacency_mesh.left_parent_index_each_type_(i)) += measure;
+      }
+      if (i < adjacency_mesh.interior_number_ &&
+          adjacency_mesh.right_parent_gmsh_type_number_(i) == VolumeElementTrait::kGmshTypeNumber) {
+        this->characteristic_length_(adjacency_mesh.right_parent_index_each_type_(i)) += measure;
+      }
+    }
+  };
+  (add_boundary_measure(adjacency_element_mesh), ...);
+  tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
+    for (Isize i = range.begin(); i != range.end(); i++) {
+      const Real volume = this->jacobian_determinant_multiply_weight_(i).sum();
+      const Real boundary_measure = this->characteristic_length_(i);
+      // h = 2*d*V/S is an equivalent diameter, not a general polyhedron's exact insphere diameter.
+      // In 1D the two endpoint measures sum to 2. Rigid rotation preserves V, S, and h.
+      this->characteristic_length_(i) = 2.0_r * VolumeElementTrait::kDimension * volume / boundary_measure;
+    }
+  });
 }
 
 template <typename VolumeElementTrait>
@@ -658,7 +674,8 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
 }
 
 template <typename AdjacencyElementTrait>
-[[nodiscard]] inline Isize AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFromGlobalCoordinate(
+[[nodiscard]] inline Isize
+AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFromGlobalCoordinate(
     const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
     const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension + 1>&
         rotation_matrix,

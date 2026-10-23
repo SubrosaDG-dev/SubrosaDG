@@ -14,6 +14,7 @@
 #define SUBROSA_DG_TIME_INTEGRATION_CPP_
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <array>
 
 #include "Mesh/ReadControl.cpp"
@@ -151,10 +152,13 @@ template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeVolumeElementDeltaTime(
     const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh, const Real courant_friedrichs_lewy_number,
     Real& delta_time) {
-  tbb::combinable<Real> min_delta_time_combinable(kRealMax);
+  tbb::combinable<Real> delta_time_combinable(kRealMax);
   tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
-      Eigen::Vector<Real, VolumeElementTrait::kQuadratureNumber> quadrature_node_delta_time;
+      const Real inverse_convective_scale = SimulationControl::kPolynomialOrder * SimulationControl::kPolynomialOrder /
+                                            volume_element_mesh.characteristic_length_(i);
+      Real max_spectral_radius = 0.0_r;
+      Real max_diffusivity = 0.0_r;
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_conserved_variable;
       Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> quadrature_node_computational_variable;
       Eigen::Vector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
@@ -177,16 +181,34 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeV
              quadrature_node_rotation_velocity)
                 .norm() +
             sound_speed;
-        // NOTE: https://arxiv.org/pdf/2008.12044
-        quadrature_node_delta_time(j) = courant_friedrichs_lewy_number * volume_element_mesh.minimum_edge_(i) /
-                                        (spectral_radius * (SimulationControl::kPolynomialOrder + 1.0_r) *
-                                         (SimulationControl::kPolynomialOrder + 1.0_r));
+        max_spectral_radius = std::max(max_spectral_radius, spectral_radius);
+        if constexpr (IsNS<SimulationControl::kEquationModel>) {
+          const Real density = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+              quadrature_node_computational_variable);
+          const Real temperature =
+              PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
+                  Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+                      quadrature_node_computational_variable));
+          const Real momentum_diffusivity =
+              4.0_r / 3.0_r *
+              PhysicalModel<SimulationControl, PhysicalModelData>::computeDynamicViscosity(temperature) / density;
+          // The energy variable uses e = c_v*T, so its thermal diffusion scale is kappa/(rho*c_v).
+          const Real thermal_diffusivity =
+              PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) /
+              (density * ThermodynamicModel<PhysicalModelData,
+                                            SimulationControl::kThermodynamicModel>::kSpecificHeatConstantVolume);
+          max_diffusivity = std::max({max_diffusivity, momentum_diffusivity, thermal_diffusivity});
+        }
       }
-      min_delta_time_combinable.local() =
-          std::min(min_delta_time_combinable.local(), quadrature_node_delta_time.minCoeff());
+      // Kloeckner et al., arXiv:1102.3190, Eq. (2.1): dt ~ 1/(lambda*N^2/h + nu*N^4/h^2), N = p.
+      const Real inverse_delta_time = max_spectral_radius * inverse_convective_scale +
+                                      max_diffusivity * inverse_convective_scale * inverse_convective_scale;
+      delta_time_combinable.local() =
+          std::min(delta_time_combinable.local(), courant_friedrichs_lewy_number / inverse_delta_time);
     }
   });
-  delta_time = min_delta_time_combinable.combine([](const Real a, const Real b) { return std::min(a, b); });
+  delta_time =
+      std::min(delta_time, delta_time_combinable.combine([](const Real a, const Real b) { return std::min(a, b); }));
 }
 
 template <typename SimulationControl>
@@ -554,7 +576,7 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeV
       relative_error_combinable.local().array() += quadrature_node_residual.array().abs().rowwise().mean();
     }
   });
-  relative_error = relative_error_combinable.combine(
+  relative_error += relative_error_combinable.combine(
       [](const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& a,
          const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& b) { return a + b; });
 }
