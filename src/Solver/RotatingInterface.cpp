@@ -474,7 +474,8 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
         adjacency_sequence_in_parent);
     Device::View<Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>>
         interface_volume_local_coordinate =
-            adjacency_element_mesh.interface_volume_local_coordinate_.view(i, 2 * this->interface_number_);
+            const_cast<AdjacencyElementMeshDevice<AdjacencyElementTrait>&>(adjacency_element_mesh)
+                .interface_volume_local_coordinate_.view(i, 2 * this->interface_number_);
     for (Isize m = 0; m < VolumeElementTrait::kDimension; m++) {
       interface_volume_local_coordinate(m, j) = volume_local_coordinate(m);
     }
@@ -510,7 +511,8 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
           quadrature_node_coordinate =
               adjacency_element_mesh.quadrature_node_coordinate_.view(element_index, this->number_);
       Device::View<Device::Vector<Isize, AdjacencyElementTrait::kQuadratureNumber>> interface_opposite_element_index =
-          adjacency_element_mesh.interface_opposite_element_index_.view(i, 2 * this->interface_number_);
+          const_cast<AdjacencyElementMeshDevice<AdjacencyElementTrait>&>(adjacency_element_mesh)
+              .interface_opposite_element_index_.view(i, 2 * this->interface_number_);
       for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
         for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
           adjacency_quadrature_node_coordinate(m) = quadrature_node_coordinate(m, j);

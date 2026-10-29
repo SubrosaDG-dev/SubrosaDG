@@ -155,7 +155,7 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeV
   tbb::combinable<Real> delta_time_combinable(kRealMax);
   tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
-      const Real inverse_convective_scale = SimulationControl::kPolynomialOrder * SimulationControl::kPolynomialOrder /
+      const Real inverse_convective_scale = (SimulationControl::kPolynomialOrder + 1) * (SimulationControl::kPolynomialOrder + 1) /
                                             volume_element_mesh.characteristic_length_(i);
       Real max_spectral_radius = 0.0_r;
       Real max_diffusivity = 0.0_r;
