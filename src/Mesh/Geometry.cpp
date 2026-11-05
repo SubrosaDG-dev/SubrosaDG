@@ -682,7 +682,7 @@ AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFro
     const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
     const Isize interface_local_index) const {
   Isize result_element_index = -1;
-  Real minimum_distance = kRealMax;
+  Real minimum_distance_squared = kRealMax;
   const Isize cache_id = this->interface_candidate_group_(interface_local_index);
   const Isize begin = this->interface_candidate_offset_(cache_id);
   const Isize end = this->interface_candidate_offset_(cache_id + 1);
@@ -696,10 +696,10 @@ AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFro
     selection_coordinate = global_coordinate;
   }
   for (Isize i = begin; i < end; i++) {
-    Real distance = 0.0_r;
+    Real distance_squared = 0.0_r;
     const Isize interface_element_index = this->interface_candidate_index_(i);
     if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-      distance =
+      distance_squared =
           (this->center_node_coordinate_(interface_element_index - this->interior_number_ - this->boundary_number_)
                .array() -
            selection_coordinate.array())
@@ -717,19 +717,41 @@ AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFro
       const Real height = vertical_vector.transpose() * (selection_coordinate - basic_node_coordinate.col(0));
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1> projected_coordinate =
           selection_coordinate - height * vertical_vector;
-      distance = height * height;
+      distance_squared = height * height;
       for (Isize j = 0; j < AdjacencyElementTrait::kAdjacencyNumber; j++) {
-        const Real signed_distance =
+        const Real signed_distance_squared =
             edge_normal_vector.col(j).transpose() * (projected_coordinate - basic_node_coordinate.col(j));
-        if (signed_distance < -kRealTolerance) {
-          distance = kRealMax;
+        if (signed_distance_squared < -kRealTolerance) {
+          distance_squared = kRealMax;
           break;
         }
       }
     }
-    if (distance < minimum_distance) {
-      minimum_distance = distance;
+    if (distance_squared < minimum_distance_squared) {
+      minimum_distance_squared = distance_squared;
       result_element_index = interface_element_index;
+    }
+  }
+  if (result_element_index < 0) {
+    Real minimum_projection_distance_squared = kRealMax;
+    const Real reference_tolerance = kRealTolerance;  // Dimensionless reference-domain tolerance.
+    for (Isize k = begin; k < end; k++) {
+      const Isize candidate = this->interface_candidate_index_(k);
+      Eigen::Vector<Real, AdjacencyElementTrait::kDimension> local_coordinate;
+      // The inverse map reads current nodes, so use the original current query, not selection_coordinate.
+      this->computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(global_coordinate, local_coordinate, candidate);
+      if ((local_coordinate.array().abs() > 1.0_r + reference_tolerance).any()) {
+        continue;
+      }
+      Eigen::Vector<Real, AdjacencyElementTrait::kAllBasisFunctionNumber> basis_function_value;
+      this->computeLagrangeValue(local_coordinate, basis_function_value);
+      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1> projected_coordinate =
+          this->node_coordinate_(candidate) * basis_function_value;
+      const Real distance_squared = (projected_coordinate - global_coordinate).squaredNorm();
+      if (distance_squared < minimum_projection_distance_squared) {
+        minimum_projection_distance_squared = distance_squared;
+        result_element_index = candidate;
+      }
     }
   }
   return result_element_index;
@@ -744,7 +766,7 @@ AdjacencyElementMeshDevice<AdjacencyElementTrait>::getAdjacencyOppositeElementIn
     const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
     const Isize interface_local_index) const {
   Isize result_element_index = -1;
-  Real minimum_distance = kRealMax;
+  Real minimum_distance_squared = kRealMax;
   const Isize cache_id = this->interface_candidate_group_(interface_local_index);
   const Isize begin = this->interface_candidate_offset_(cache_id);
   const Isize end = this->interface_candidate_offset_(cache_id + 1);
@@ -766,15 +788,15 @@ AdjacencyElementMeshDevice<AdjacencyElementTrait>::getAdjacencyOppositeElementIn
     }
   }
   for (Isize i = begin; i < end; i++) {
-    Real distance = 0.0_r;
+    Real distance_squared = 0.0_r;
     const Isize interface_element_index = this->interface_candidate_index_(i);
     if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
       const Device::View<const Device::Vector<Real, AdjacencyElementTrait::kDimension + 1>> center_node_coordinate =
           self->center_node_coordinate_.view(interface_element_index - this->interior_number_ - this->boundary_number_,
                                              2 * this->interface_number_);
       for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
-        distance += (center_node_coordinate(m) - selection_coordinate(m)) *
-                    (center_node_coordinate(m) - selection_coordinate(m));
+        distance_squared += (center_node_coordinate(m) - selection_coordinate(m)) *
+                            (center_node_coordinate(m) - selection_coordinate(m));
       }
     } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
       Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1> projected_coordinate;
@@ -797,21 +819,59 @@ AdjacencyElementMeshDevice<AdjacencyElementTrait>::getAdjacencyOppositeElementIn
       for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
         projected_coordinate(m) = selection_coordinate(m) - height * vertical_vector(m);
       }
-      distance = height * height;
+      distance_squared = height * height;
       for (Isize j = 0; j < AdjacencyElementTrait::kAdjacencyNumber; j++) {
-        Real signed_distance = 0.0_r;
+        Real signed_distance_squared = 0.0_r;
         for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
-          signed_distance += edge_normal_vector(m, j) * (projected_coordinate(m) - basic_node_coordinate(m, j));
+          signed_distance_squared += edge_normal_vector(m, j) * (projected_coordinate(m) - basic_node_coordinate(m, j));
         }
-        if (signed_distance < -kRealTolerance) {
-          distance = kRealMax;
+        if (signed_distance_squared < -kRealTolerance) {
+          distance_squared = kRealMax;
           break;
         }
       }
     }
-    if (distance < minimum_distance) {
-      minimum_distance = distance;
+    if (distance_squared < minimum_distance_squared) {
+      minimum_distance_squared = distance_squared;
       result_element_index = interface_element_index;
+    }
+  }
+  if (result_element_index < 0) {
+    Real minimum_projection_distance_squared = kRealMax;
+    const Real reference_tolerance = kRealTolerance;  // Dimensionless reference-domain tolerance.
+    for (Isize k = begin; k < end; k++) {
+      const Isize candidate = this->interface_candidate_index_(k);
+      Device::StaticVector<Real, AdjacencyElementTrait::kDimension> local_coordinate;
+      // Match the current query to current nodes, as in the host fallback.
+      this->computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(global_coordinate, local_coordinate, candidate);
+      bool valid_local_coordinate = true;
+      for (Isize m = 0; m < AdjacencyElementTrait::kDimension; m++) {
+        if (sycl::fabs(local_coordinate(m)) > 1.0_r + reference_tolerance) {
+          valid_local_coordinate = false;
+          break;
+        }
+      }
+      if (!valid_local_coordinate) {
+        continue;
+      }
+      Device::StaticVector<Real, AdjacencyElementTrait::kAllBasisFunctionNumber> basis_function_value;
+      this->computeLagrangeValue(local_coordinate, basis_function_value);
+      const Device::View<
+          const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>>
+          node_coordinate = this->node_coordinate_.view(candidate, this->number_);
+      Real distance_squared = 0.0_r;
+      for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
+        Real projected_coordinate = 0.0_r;
+        for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
+          projected_coordinate += node_coordinate(m, n) * basis_function_value(n);
+        }
+        const Real difference = projected_coordinate - global_coordinate(m);
+        distance_squared += difference * difference;
+      }
+      if (distance_squared < minimum_projection_distance_squared) {
+        minimum_projection_distance_squared = distance_squared;
+        result_element_index = candidate;
+      }
     }
   }
   return result_element_index;

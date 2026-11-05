@@ -1418,8 +1418,7 @@ struct ViewVariable {
                VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::VelocityX,
                                                                        VariableGradientEnum::Y>(
                    primitive_variable_gradient);
-      }
-      if constexpr (SimulationControl::kDimension == 3) {
+      } else if constexpr (SimulationControl::kDimension == 3) {
         // vorticity = sqrt( (dw/dy - dv/dz)^2 + (du/dz - dw/dx)^2 + (dv/dx - du/dy)^2 )
         const Real partial_velocity_z_over_partial_y_minus_partial_velocity_y_over_partial_z =
             VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::VelocityZ,
