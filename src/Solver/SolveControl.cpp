@@ -142,11 +142,6 @@ struct VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, Viscou
                              VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
                Eigen::Dynamic, 1>
       variable_volume_gradient_adjacency_quadrature_;
-
-  Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                             VolumeElementTrait::kAllBasisFunctionNumber>,
-               Eigen::Dynamic, 1>
-      variable_volume_gradient_residual_;
 };
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -161,11 +156,6 @@ struct VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, Viscou
                              VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
                Eigen::Dynamic, 1>
       variable_interface_gradient_adjacency_quadrature_;
-
-  Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                             VolumeElementTrait::kAllBasisFunctionNumber>,
-               Eigen::Dynamic, 1>
-      variable_interface_gradient_residual_;
 };
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -180,11 +170,6 @@ struct VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, Viscou
                              VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
                Eigen::Dynamic, 1>
       variable_interface_gradient_adjacency_quadrature_;
-
-  Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                             VolumeElementTrait::kAllBasisFunctionNumber * VolumeElementTrait::kAdjacencyNumber>,
-               Eigen::Dynamic, 1>
-      variable_interface_gradient_residual_;
 };
 
 template <typename VolumeElementTrait, typename SimulationControl,
@@ -206,11 +191,6 @@ struct VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, 
                                VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
                 Device::Dynamic, 1>
       variable_volume_gradient_adjacency_quadrature_;
-
-  Device::Array<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                               VolumeElementTrait::kAllBasisFunctionNumber>,
-                Device::Dynamic, 1>
-      variable_volume_gradient_residual_;
 };
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -225,11 +205,6 @@ struct VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, 
                                VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
                 Device::Dynamic, 1>
       variable_interface_gradient_adjacency_quadrature_;
-
-  Device::Array<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                               VolumeElementTrait::kAllBasisFunctionNumber>,
-                Device::Dynamic, 1>
-      variable_interface_gradient_residual_;
 };
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -244,11 +219,6 @@ struct VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, 
                                VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
                 Device::Dynamic, 1>
       variable_interface_gradient_adjacency_quadrature_;
-
-  Device::Array<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                               VolumeElementTrait::kAllBasisFunctionNumber * VolumeElementTrait::kAdjacencyNumber>,
-                Device::Dynamic, 1>
-      variable_interface_gradient_residual_;
 };
 
 template <typename VolumeElementTrait, typename SimulationControl,
@@ -362,10 +332,6 @@ struct VolumeElementSolver : VolumeElementSolverData<VolumeElementTrait, Simulat
 
   inline void computeVolumeElementGradientQuadrature(const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh);
 
-  inline void computeVolumeElementResidual(const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh);
-
-  inline void computeVolumeElementGradientResidual(const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh);
-
   inline void updateVolumeElementBasisFunctionCoefficient(
       const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
       const TimeIntegration<SimulationControl>& time_integration, /*const*/ int rk_step);
@@ -402,11 +368,6 @@ struct VolumeElementSolverDevice : VolumeElementSolverDataDevice<VolumeElementTr
                                              [[maybe_unused]] const SourceTermDevice<SimulationControl>& source_term);
 
   inline void computeVolumeElementGradientQuadrature(
-      const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh);
-
-  inline void computeVolumeElementResidual(const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh);
-
-  inline void computeVolumeElementGradientResidual(
       const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh);
 
   inline void updateVolumeElementBasisFunctionCoefficient(
@@ -852,10 +813,6 @@ struct Solver : SolverData<SimulationControl> {
 
   inline void computeAdjacencyGradientQuadrature(const Mesh<SimulationControl>& mesh);
 
-  inline void computeResidual(const Mesh<SimulationControl>& mesh);
-
-  inline void computeGradientResidual(const Mesh<SimulationControl>& mesh);
-
   inline void updateBasisFunctionCoefficient(const Mesh<SimulationControl>& mesh,
                                              const TimeIntegration<SimulationControl>& time_integration,
                                              /*const*/ int rk_step);
@@ -938,10 +895,6 @@ struct SolverDevice : SolverDataDevice<SimulationControl> {
   inline void computeAdjacencyQuadrature(const MeshDevice<SimulationControl>& mesh);
 
   inline void computeAdjacencyGradientQuadrature(const MeshDevice<SimulationControl>& mesh);
-
-  inline void computeResidual(const MeshDevice<SimulationControl>& mesh);
-
-  inline void computeGradientResidual(const MeshDevice<SimulationControl>& mesh);
 
   inline void updateBasisFunctionCoefficient(const MeshDevice<SimulationControl>& mesh,
                                              const TimeIntegration<SimulationControl>& time_integration,
