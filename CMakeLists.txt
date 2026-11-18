@@ -112,6 +112,14 @@ set(CMAKE_VERBOSE_MAKEFILE ON CACHE BOOL "cmake --verbose on" FORCE)
 configure_file(${PROJECT_SOURCE_DIR}/cmake/debuginit/.gdbinit.in
     ${PROJECT_SOURCE_DIR}/utils/gdb-pretty-print/.gdbinit @ONLY)
 
+# use clangd for intellisense
+find_program(CLANGD NAMES clangd PATHS ${COMPILER_PATH} NO_DEFAULT_PATH)
+if(NOT CLANGD)
+    set(CLANGD clangd)
+endif()
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE BOOL "Generate compile commands" FORCE)
+message(STATUS "Use clangd from ${CLANGD}")
+
 # create vscode launch.json and settings.json
 file(MAKE_DIRECTORY ${PROJECT_SOURCE_DIR}/.vscode)
 configure_file(${PROJECT_SOURCE_DIR}/utils/vscode-setting/launch.json.in
@@ -121,18 +129,15 @@ configure_file(${PROJECT_SOURCE_DIR}/utils/vscode-setting/settings.json.in
 
 # use clang-tidy to check file
 find_program(CLANG_TIDY NAMES clang-tidy PATHS ${COMPILER_PATH} NO_DEFAULT_PATH)
-include(${PROJECT_SOURCE_DIR}/cmake/ClangTidy.cmake)
-message(STATUS "Enable clang-tidy in ${CLANG_TIDY}")
+if(CLANG_TIDY AND SUBROSA_DG_DEVELOP)
+    include(${PROJECT_SOURCE_DIR}/cmake/ClangTidy.cmake)
+    message(STATUS "Enable clang-tidy in ${CLANG_TIDY}")
+endif()
 
 # use clang-format to format file
 find_program(CLANG_FORMAT NAMES clang-format PATHS ${COMPILER_PATH} NO_DEFAULT_PATH)
 include(${PROJECT_SOURCE_DIR}/cmake/ClangFormat.cmake)
 message(STATUS "Enable clang-format in ${CLANG_FORMAT}")
-
-# use clangd for intellisense
-find_program(CLANGD NAMES clangd PATHS ${COMPILER_PATH} NO_DEFAULT_PATH)
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON CACHE BOOL "Generate compile commands" FORCE)
-message(STATUS "Enable clangd in ${CLANGD}")
 
 # use ccache to speed up compilation
 find_program(CCACHE NAMES ccache)
