@@ -311,7 +311,7 @@ template <typename AdjacencyElementTrait, typename SimulationControl>
 inline void AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::updateAdjacencyElementInterfaceVariable(
     Mesh<SimulationControl>& mesh, const Solver<SimulationControl>& solver) {
   AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
-      mesh.*(Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>());
+      mesh.*Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   auto compute = [&]<typename VolumeElementTrait>(
                      const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
                      const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver,
@@ -385,7 +385,7 @@ inline void
 AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::updateAdjacencyElementInterfaceVariableGradient(
     const Mesh<SimulationControl>& mesh, const Solver<SimulationControl>& solver) {
   const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
-      mesh.*(Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>());
+      mesh.*Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   auto compute = [&]<typename VolumeElementTrait>(
                      const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
                      const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver,
@@ -461,7 +461,7 @@ inline void
 AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAdjacencyElementInterfaceVariable(
     MeshDevice<SimulationControl>& mesh, const SolverDevice<SimulationControl>& solver) {
   AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh =
-      mesh.*(MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>());
+      mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   auto compute = [=, this]<typename VolumeElementTrait>(
                      const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
                      const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>& volume_element_solver,
@@ -564,7 +564,7 @@ inline void
 AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAdjacencyElementInterfaceVariableGradient(
     const MeshDevice<SimulationControl>& mesh, const SolverDevice<SimulationControl>& solver) {
   const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh =
-      mesh.*(MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>());
+      mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   auto compute = [=, this]<typename VolumeElementTrait>(
                      const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
                      const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>& volume_element_solver,

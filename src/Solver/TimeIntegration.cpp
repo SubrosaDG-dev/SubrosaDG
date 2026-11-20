@@ -255,13 +255,32 @@ template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementBasisFunctionCoefficient(
     const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
     const TimeIntegration<SimulationControl>& time_integration, const int rk_step) {
+  constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber> kAdjacencyNodeNumber{
+      getVolumeElementPerAdjacencyNodeNumber<VolumeElementTrait::kElementType, VolumeElementTrait::kPolynomialOrder>()};
+  constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber> kAdjacencyQuadratureNumber{
+      getVolumeElementPerAdjacencyQuadratureNumber<VolumeElementTrait::kElementType,
+                                                   VolumeElementTrait::kPolynomialOrder>()};
   tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
       Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>&
           variable_residual = this->variable_residual_(i);
       variable_residual.noalias() = this->variable_quadrature_(i) * volume_element_mesh.nodal_gradient_basis_function_;
-      variable_residual.noalias() -=
-          this->variable_adjacency_quadrature_(i) * volume_element_mesh.nodal_adjacency_basis_function_;
+      static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I>() {
+        const Eigen::Map<const Eigen::Matrix<Real, kAdjacencyQuadratureNumber[I], kAdjacencyNodeNumber[I]>>
+            nodal_adjacency_basis_function(volume_element_mesh.nodal_adjacency_basis_function_.data() +
+                                           VolumeElementTrait::kAdjacencyBasisValueSequence[I]);
+        Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, kAdjacencyNodeNumber[I]> projection;
+        projection.noalias() =
+            this->variable_adjacency_quadrature_(i)(
+                Eigen::placeholders::all, Eigen::seqN(Eigen::fix<VolumeElementTrait::kAdjacencyQuadratureSequence[I]>,
+                                                      Eigen::fix<kAdjacencyQuadratureNumber[I]>)) *
+            nodal_adjacency_basis_function;
+        for (Isize a = 0; a < kAdjacencyNodeNumber[I]; a++) {
+          const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(
+              VolumeElementTrait::kAdjacencyNodeSequence[I] + a)];
+          variable_residual.col(n) -= projection.col(a);
+        }
+      });
       if constexpr (SimulationControl::kSourceTerm != SourceTermEnum::None) {
         variable_residual.noalias() += this->variable_source_quadrature_(i) * volume_element_mesh.nodal_basis_function_;
       }
@@ -309,6 +328,11 @@ inline void
 VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeElementBasisFunctionCoefficient(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
     const TimeIntegration<SimulationControl>& time_integration, const int rk_step) {
+  constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber> kAdjacencyNodeNumber{
+      getVolumeElementPerAdjacencyNodeNumber<VolumeElementTrait::kElementType, VolumeElementTrait::kPolynomialOrder>()};
+  constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber> kAdjacencyQuadratureNumber{
+      getVolumeElementPerAdjacencyQuadratureNumber<VolumeElementTrait::kElementType,
+                                                   VolumeElementTrait::kPolynomialOrder>()};
   queue.submit([&](sycl::handler& cgh) -> void {
     cgh.parallel_for(getNdRange(this->number_), [=, this](sycl::nd_item<1> index) -> void {
       const auto i = static_cast<Isize>(index.get_global_id(0));
@@ -334,13 +358,22 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeEl
           variable_residual(m, n) = sum;
         }
       }
-      for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-        for (Isize n = 0; n < VolumeElementTrait::kAllBasisFunctionNumber; n++) {
-          Real sum = 0.0_r;
-          for (Isize k = 0; k < VolumeElementTrait::kAllAdjacencyQuadratureNumber; k++) {
-            sum += variable_adjacency_quadrature(m, k) * volume_element_mesh.nodal_adjacency_basis_function_(k, n);
+      for (Usize face = 0; face < VolumeElementTrait::kAdjacencyNumber; face++) {
+        const Isize quadrature_start = VolumeElementTrait::kAdjacencyQuadratureSequence[face];
+        const Isize quadrature_number = kAdjacencyQuadratureNumber[face];
+        const Isize basis_start = VolumeElementTrait::kAdjacencyBasisValueSequence[face];
+        const Isize node_start = VolumeElementTrait::kAdjacencyNodeSequence[face];
+        for (Isize a = 0; a < kAdjacencyNodeNumber[face]; a++) {
+          const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_start + a)];
+          const Isize value_start = basis_start + a * quadrature_number;
+          for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
+            Real sum = 0.0_r;
+            for (Isize q = 0; q < quadrature_number; q++) {
+              sum += variable_adjacency_quadrature(m, quadrature_start + q) *
+                     volume_element_mesh.nodal_adjacency_basis_function_(value_start + q);
+            }
+            variable_residual(m, n) -= sum;
           }
-          variable_residual(m, n) -= sum;
         }
       }
       if constexpr (SimulationControl::kSourceTerm != SourceTermEnum::None) {
@@ -426,12 +459,11 @@ template <typename VolumeElementTrait, typename SimulationControl>
 inline void
 VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementGradientBasisFunctionCoefficient(
     const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh) {
+  constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber> kAdjacencyNodeNumber{
+      getVolumeElementPerAdjacencyNodeNumber<VolumeElementTrait::kElementType, VolumeElementTrait::kPolynomialOrder>()};
   constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber> kAdjacencyQuadratureNumber{
       getVolumeElementPerAdjacencyQuadratureNumber<VolumeElementTrait::kElementType,
-                                                   SimulationControl::kPolynomialOrder>()};
-  constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber + 1> kAdjacencyQuadratureSequence{
-      getVolumeElementAdjacencyQuadratureSequence<VolumeElementTrait::kElementType,
-                                                  SimulationControl::kPolynomialOrder>()};
+                                                   VolumeElementTrait::kPolynomialOrder>()};
   tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
       const Eigen::Matrix<Real, VolumeElementTrait::kAllBasisFunctionNumber,
@@ -441,8 +473,25 @@ VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementG
       Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                     VolumeElementTrait::kAllBasisFunctionNumber>
           variable_gradient_residual;
-      variable_gradient_residual.noalias() =
-          this->variable_volume_gradient_adjacency_quadrature_(i) * volume_element_mesh.nodal_adjacency_basis_function_;
+      variable_gradient_residual.setZero();
+      static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I>() {
+        const Eigen::Map<const Eigen::Matrix<Real, kAdjacencyQuadratureNumber[I], kAdjacencyNodeNumber[I]>>
+            nodal_adjacency_basis_function(volume_element_mesh.nodal_adjacency_basis_function_.data() +
+                                           VolumeElementTrait::kAdjacencyBasisValueSequence[I]);
+        Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                      kAdjacencyNodeNumber[I]>
+            projection;
+        projection.noalias() =
+            this->variable_volume_gradient_adjacency_quadrature_(i)(
+                Eigen::placeholders::all, Eigen::seqN(Eigen::fix<VolumeElementTrait::kAdjacencyQuadratureSequence[I]>,
+                                                      Eigen::fix<kAdjacencyQuadratureNumber[I]>)) *
+            nodal_adjacency_basis_function;
+        for (Isize a = 0; a < kAdjacencyNodeNumber[I]; a++) {
+          const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(
+              VolumeElementTrait::kAdjacencyNodeSequence[I] + a)];
+          variable_gradient_residual.col(n) += projection.col(a);
+        }
+      });
       variable_gradient_residual.noalias() -=
           this->variable_volume_gradient_quadrature_(i) * volume_element_mesh.nodal_gradient_basis_function_;
       this->variable_volume_gradient_basis_function_coefficient_(i).noalias() =
@@ -451,32 +500,56 @@ VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementG
         this->variable_gradient_basis_function_coefficient_(i).noalias() =
             this->variable_volume_gradient_basis_function_coefficient_(i);
         if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR1) {
-          variable_gradient_residual.noalias() = this->variable_interface_gradient_adjacency_quadrature_(i) *
-                                                 volume_element_mesh.nodal_adjacency_basis_function_;
+          variable_gradient_residual.setZero();
+          static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I>() {
+            const Eigen::Map<const Eigen::Matrix<Real, kAdjacencyQuadratureNumber[I], kAdjacencyNodeNumber[I]>>
+                nodal_adjacency_basis_function(volume_element_mesh.nodal_adjacency_basis_function_.data() +
+                                               VolumeElementTrait::kAdjacencyBasisValueSequence[I]);
+            Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                          kAdjacencyNodeNumber[I]>
+                projection;
+            projection.noalias() = this->variable_interface_gradient_adjacency_quadrature_(i)(
+                                       Eigen::placeholders::all,
+                                       Eigen::seqN(Eigen::fix<VolumeElementTrait::kAdjacencyQuadratureSequence[I]>,
+                                                   Eigen::fix<kAdjacencyQuadratureNumber[I]>)) *
+                                   nodal_adjacency_basis_function;
+            for (Isize a = 0; a < kAdjacencyNodeNumber[I]; a++) {
+              const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(
+                  VolumeElementTrait::kAdjacencyNodeSequence[I] + a)];
+              variable_gradient_residual.col(n) += projection.col(a);
+            }
+          });
           this->variable_interface_gradient_basis_function_coefficient_(i).noalias() =
               variable_gradient_residual * mass_inverse;
           this->variable_gradient_basis_function_coefficient_(i).noalias() +=
               this->variable_interface_gradient_basis_function_coefficient_(i);
         } else if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
-          for (Isize j = 0; j < VolumeElementTrait::kAdjacencyNumber; j++) {
-            const Isize adjacency_quadrature_start = kAdjacencyQuadratureSequence[static_cast<Usize>(j)];
-            const Isize adjacency_quadrature_number = kAdjacencyQuadratureNumber[static_cast<Usize>(j)];
-            variable_gradient_residual.noalias() =
-                this->variable_interface_gradient_adjacency_quadrature_(i)(
-                    Eigen::placeholders::all, Eigen::seqN(adjacency_quadrature_start, adjacency_quadrature_number)) *
-                volume_element_mesh.nodal_adjacency_basis_function_(
-                    Eigen::seqN(adjacency_quadrature_start, adjacency_quadrature_number), Eigen::placeholders::all);
+          static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I>() {
+            const Eigen::Map<const Eigen::Matrix<Real, kAdjacencyQuadratureNumber[I], kAdjacencyNodeNumber[I]>>
+                nodal_adjacency_basis_function(volume_element_mesh.nodal_adjacency_basis_function_.data() +
+                                               VolumeElementTrait::kAdjacencyBasisValueSequence[I]);
+            Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                          kAdjacencyNodeNumber[I]>
+                projection;
+            projection.noalias() = this->variable_interface_gradient_adjacency_quadrature_(i)(
+                                       Eigen::placeholders::all,
+                                       Eigen::seqN(Eigen::fix<VolumeElementTrait::kAdjacencyQuadratureSequence[I]>,
+                                                   Eigen::fix<kAdjacencyQuadratureNumber[I]>)) *
+                                   nodal_adjacency_basis_function;
+            const Eigen::Map<const Eigen::Vector<Isize, kAdjacencyNodeNumber[I]>> node_index(
+                VolumeElementTrait::kPerAdjacencyNodeIndex.data() + VolumeElementTrait::kAdjacencyNodeSequence[I]);
             Eigen::Ref<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                                      VolumeElementTrait::kAllBasisFunctionNumber>>
                 variable_interface_gradient_basis_function_coefficient =
                     this->variable_interface_gradient_basis_function_coefficient_(i)(
-                        Eigen::placeholders::all, Eigen::seqN(j * VolumeElementTrait::kAllBasisFunctionNumber,
-                                                              Eigen::fix<VolumeElementTrait::kAllBasisFunctionNumber>));
+                        Eigen::placeholders::all,
+                        Eigen::seqN(Eigen::fix<I * VolumeElementTrait::kAllBasisFunctionNumber>,
+                                    Eigen::fix<VolumeElementTrait::kAllBasisFunctionNumber>));
             variable_interface_gradient_basis_function_coefficient.noalias() =
-                variable_gradient_residual * mass_inverse;
-            this->variable_gradient_basis_function_coefficient_(i).noalias() +=
+                projection * mass_inverse(node_index, Eigen::placeholders::all);
+            this->variable_gradient_basis_function_coefficient_(i) +=
                 variable_interface_gradient_basis_function_coefficient;
-          }
+          });
         }
       }
     }
@@ -511,12 +584,12 @@ template <typename VolumeElementTrait, typename SimulationControl>
 inline void
 VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeElementGradientBasisFunctionCoefficient(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh) {
+  constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber> kAdjacencyNodeNumber{
+      getVolumeElementPerAdjacencyNodeNumber<VolumeElementTrait::kElementType, VolumeElementTrait::kPolynomialOrder>()};
   constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber> kAdjacencyQuadratureNumber{
       getVolumeElementPerAdjacencyQuadratureNumber<VolumeElementTrait::kElementType,
-                                                   SimulationControl::kPolynomialOrder>()};
-  constexpr std::array<int, VolumeElementTrait::kAdjacencyNumber + 1> kAdjacencyQuadratureSequence{
-      getVolumeElementAdjacencyQuadratureSequence<VolumeElementTrait::kElementType,
-                                                  SimulationControl::kPolynomialOrder>()};
+                                                   VolumeElementTrait::kPolynomialOrder>()};
+  constexpr int kMaxAdjacencyNodeNumber = *std::max_element(kAdjacencyNodeNumber.begin(), kAdjacencyNodeNumber.end());
   queue.submit([&](sycl::handler& cgh) -> void {
     cgh.parallel_for(getNdRange(this->number_), [=, this](sycl::nd_item<1> index) -> void {
       const auto i = static_cast<Isize>(index.get_global_id(0));
@@ -540,20 +613,34 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeEl
                                   VolumeElementTrait::kAllBasisFunctionNumber>>
           variable_volume_gradient_basis_function_coefficient =
               this->variable_volume_gradient_basis_function_coefficient_.view(i, this->number_);
-      // Reuse a single residual row for the volume gradient and each interface lifting.
+      // A volume gradient or BR1 lifting still needs a full residual row.
       Device::StaticVector<Real, VolumeElementTrait::kAllBasisFunctionNumber> variable_gradient_residual;
       for (Isize m = 0; m < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension; m++) {
         for (Isize n = 0; n < VolumeElementTrait::kAllBasisFunctionNumber; n++) {
-          Real adjacency_sum = 0.0_r;
-          for (Isize k = 0; k < VolumeElementTrait::kAllAdjacencyQuadratureNumber; k++) {
-            adjacency_sum +=
-                volume_gradient_adjacency_quadrature(m, k) * volume_element_mesh.nodal_adjacency_basis_function_(k, n);
+          variable_gradient_residual(n) = 0.0_r;
+        }
+        for (Usize face = 0; face < VolumeElementTrait::kAdjacencyNumber; face++) {
+          const Isize quadrature_start = VolumeElementTrait::kAdjacencyQuadratureSequence[face];
+          const Isize quadrature_number = kAdjacencyQuadratureNumber[face];
+          const Isize basis_start = VolumeElementTrait::kAdjacencyBasisValueSequence[face];
+          const Isize node_start = VolumeElementTrait::kAdjacencyNodeSequence[face];
+          for (Isize a = 0; a < kAdjacencyNodeNumber[face]; a++) {
+            const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_start + a)];
+            const Isize value_start = basis_start + a * quadrature_number;
+            Real sum = 0.0_r;
+            for (Isize q = 0; q < quadrature_number; q++) {
+              sum += volume_gradient_adjacency_quadrature(m, quadrature_start + q) *
+                     volume_element_mesh.nodal_adjacency_basis_function_(value_start + q);
+            }
+            variable_gradient_residual(n) += sum;
           }
+        }
+        for (Isize n = 0; n < VolumeElementTrait::kAllBasisFunctionNumber; n++) {
           Real volume_sum = 0.0_r;
           for (Isize k = 0; k < VolumeElementTrait::kQuadratureNumber * SimulationControl::kDimension; k++) {
             volume_sum += volume_gradient_quadrature(m, k) * volume_element_mesh.nodal_gradient_basis_function_(k, n);
           }
-          variable_gradient_residual(n) = adjacency_sum - volume_sum;
+          variable_gradient_residual(n) -= volume_sum;
         }
         for (Isize n = 0; n < VolumeElementTrait::kAllBasisFunctionNumber; n++) {
           Real sum = 0.0_r;
@@ -577,7 +664,7 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeEl
         if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR1) {
           const Device::View<
               const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                             VolumeElementTrait::kAllAdjacencyQuadratureNumber>>
+                                   VolumeElementTrait::kAllAdjacencyQuadratureNumber>>
               variable_interface_gradient_adjacency_quadrature =
                   self->variable_interface_gradient_adjacency_quadrature_.view(i, this->number_);
           Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
@@ -586,12 +673,23 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeEl
                   this->variable_interface_gradient_basis_function_coefficient_.view(i, this->number_);
           for (Isize m = 0; m < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension; m++) {
             for (Isize n = 0; n < VolumeElementTrait::kAllBasisFunctionNumber; n++) {
-              Real sum = 0.0_r;
-              for (Isize k = 0; k < VolumeElementTrait::kAllAdjacencyQuadratureNumber; k++) {
-                sum += variable_interface_gradient_adjacency_quadrature(m, k) *
-                       volume_element_mesh.nodal_adjacency_basis_function_(k, n);
+              variable_gradient_residual(n) = 0.0_r;
+            }
+            for (Usize face = 0; face < VolumeElementTrait::kAdjacencyNumber; face++) {
+              const Isize quadrature_start = VolumeElementTrait::kAdjacencyQuadratureSequence[face];
+              const Isize quadrature_number = kAdjacencyQuadratureNumber[face];
+              const Isize basis_start = VolumeElementTrait::kAdjacencyBasisValueSequence[face];
+              const Isize node_start = VolumeElementTrait::kAdjacencyNodeSequence[face];
+              for (Isize a = 0; a < kAdjacencyNodeNumber[face]; a++) {
+                const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_start + a)];
+                const Isize value_start = basis_start + a * quadrature_number;
+                Real sum = 0.0_r;
+                for (Isize q = 0; q < quadrature_number; q++) {
+                  sum += variable_interface_gradient_adjacency_quadrature(m, quadrature_start + q) *
+                         volume_element_mesh.nodal_adjacency_basis_function_(value_start + q);
+                }
+                variable_gradient_residual(n) += sum;
               }
-              variable_gradient_residual(n) = sum;
             }
             for (Isize n = 0; n < VolumeElementTrait::kAllBasisFunctionNumber; n++) {
               Real sum = 0.0_r;
@@ -608,9 +706,12 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeEl
                                    VolumeElementTrait::kAllAdjacencyQuadratureNumber>>
               variable_interface_gradient_adjacency_quadrature =
                   self->variable_interface_gradient_adjacency_quadrature_.view(i, this->number_);
-          for (Isize j = 0; j < VolumeElementTrait::kAdjacencyNumber; j++) {
-            const Isize adjacency_quadrature_start = kAdjacencyQuadratureSequence[static_cast<Usize>(j)];
-            const Isize adjacency_quadrature_number = kAdjacencyQuadratureNumber[static_cast<Usize>(j)];
+          for (Usize face = 0; face < VolumeElementTrait::kAdjacencyNumber; face++) {
+            const Isize quadrature_start = VolumeElementTrait::kAdjacencyQuadratureSequence[face];
+            const Isize quadrature_number = kAdjacencyQuadratureNumber[face];
+            const Isize basis_start = VolumeElementTrait::kAdjacencyBasisValueSequence[face];
+            const Isize node_start = VolumeElementTrait::kAdjacencyNodeSequence[face];
+            const Isize node_number = kAdjacencyNodeNumber[face];
             Device::View<
                 Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                                VolumeElementTrait::kAllBasisFunctionNumber>>
@@ -620,20 +721,23 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeEl
                         Device::Slice<SimulationControl::kConservedVariableNumber *
                                       SimulationControl::kDimension>::all(),
                         Device::Slice<VolumeElementTrait::kAllBasisFunctionNumber>::seqN(
-                            j * VolumeElementTrait::kAllBasisFunctionNumber));
+                            static_cast<Isize>(face) * VolumeElementTrait::kAllBasisFunctionNumber));
             for (Isize m = 0; m < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension; m++) {
-              for (Isize n = 0; n < VolumeElementTrait::kAllBasisFunctionNumber; n++) {
+              Device::StaticVector<Real, kMaxAdjacencyNodeNumber> projection;
+              for (Isize a = 0; a < node_number; a++) {
+                const Isize value_start = basis_start + a * quadrature_number;
                 Real sum = 0.0_r;
-                for (Isize k = 0; k < adjacency_quadrature_number; k++) {
-                  sum += variable_interface_gradient_adjacency_quadrature(m, adjacency_quadrature_start + k) *
-                         volume_element_mesh.nodal_adjacency_basis_function_(adjacency_quadrature_start + k, n);
+                for (Isize q = 0; q < quadrature_number; q++) {
+                  sum += variable_interface_gradient_adjacency_quadrature(m, quadrature_start + q) *
+                         volume_element_mesh.nodal_adjacency_basis_function_(value_start + q);
                 }
-                variable_gradient_residual(n) = sum;
+                projection(a) = sum;
               }
               for (Isize n = 0; n < VolumeElementTrait::kAllBasisFunctionNumber; n++) {
                 Real sum = 0.0_r;
-                for (Isize k = 0; k < VolumeElementTrait::kAllBasisFunctionNumber; k++) {
-                  sum += variable_gradient_residual(k) * local_mass_matrix_inverse(k, n);
+                for (Isize a = 0; a < node_number; a++) {
+                  const Isize row = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_start + a)];
+                  sum += projection(a) * local_mass_matrix_inverse(row, n);
                 }
                 variable_interface_gradient_basis_function_coefficient(m, n) = sum;
                 variable_gradient_basis_function_coefficient(m, n) += sum;
