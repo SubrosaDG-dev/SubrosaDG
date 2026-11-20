@@ -115,7 +115,7 @@ inline void View<SimulationControl>::writeVolumeElement(
     const ViewSolver<SimulationControl>& view_solver, ViewSupplemental<SimulationControl>& view_supplemental,
     const Isize physical_index, const Isize element_index) {
   const VolumeElementViewSolver<VolumeElementTrait, SimulationControl>& volume_element_view_solver =
-      view_solver.*(ViewSolver<SimulationControl>::template getVolumeElement<VolumeElementTrait>());
+      view_solver.*ViewSolver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
   constexpr std::array<int, VolumeElementTrait::kVtkElementNumber> kVtkTypeNumber{
       getElementVtkTypeNumber<VolumeElementTrait::kElementType>()};
   constexpr std::array<int, VolumeElementTrait::kVtkElementNumber> kVtkPerNodeNumber{
@@ -161,7 +161,7 @@ inline void View<SimulationControl>::writeAdjacencyElement(
     const ViewSolver<SimulationControl>& view_solver, ViewSupplemental<SimulationControl>& view_supplemental,
     const Isize physical_index, const Isize element_index) {
   const AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_view_solver =
-      view_solver.*(ViewSolver<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>());
+      view_solver.*ViewSolver<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   constexpr std::array<int, AdjacencyElementTrait::kVtkElementNumber> kVtkTypeNumber{
       getElementVtkTypeNumber<AdjacencyElementTrait::kElementType>()};
   constexpr std::array<int, AdjacencyElementTrait::kVtkElementNumber> kVtkPerNodeNumber{
