@@ -135,6 +135,45 @@ struct AdjacencyElementMeshSupplemental {
   inline void getAdjacencyElementMeshSupplemental(const MeshPhysical& physical);
 };
 
+template <typename AdjacencyElementTrait>
+struct AdjacencyElementMesh;
+
+struct InterfaceElementRange {
+  bool is_endcap_;
+  Real surface_coordinate_;
+  Real element_bound_lower_;
+  Real element_bound_upper_;
+  Real quadrature_bound_lower_;
+  Real quadrature_bound_upper_;
+};
+
+template <typename AdjacencyElementTrait>
+struct AdjacencyElementInterfaceCandidateCache {
+  std::vector<InterfaceElementRange> element_range_;
+  std::vector<std::vector<Isize>> surface_static_interface_index_;
+
+  template <int PointNumber>
+  [[nodiscard]] inline static Real computeMinimumRadius(
+      const Eigen::Matrix<Real, 2, PointNumber>& projected_control_coordinate);
+
+  [[nodiscard]] inline static Eigen::Matrix<Real, AdjacencyElementTrait::kAllNodeNumber,
+                                            AdjacencyElementTrait::kAllNodeNumber>
+  computeBernsteinInverse(const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension,
+                                              AdjacencyElementTrait::kAllNodeNumber>& lagrange_node_coordinate);
+
+  inline void computeElementRange(const AdjacencyElementMesh<AdjacencyElementTrait>& mesh,
+                                  const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
+                                  const Eigen::Vector<Real, 3>& rotation_axis);
+
+  inline void groupInterfaceSurface(const AdjacencyElementMesh<AdjacencyElementTrait>& mesh);
+
+  inline void buildCandidateCache(AdjacencyElementMesh<AdjacencyElementTrait>& mesh);
+
+  inline void compute(AdjacencyElementMesh<AdjacencyElementTrait>& mesh,
+                      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
+                      const Eigen::Vector<Real, 3>& rotation_axis);
+};
+
 template <typename ElementTrait>
 struct ElementMesh {
   Isize number_{0};
@@ -360,7 +399,7 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
 
   inline void computeAdjacencyElementInterfaceSelectionGeometry();
 
-  inline void initializeInterfaceCandidateCache(
+  inline void computeAdjacencyElementInterfaceCandidateCache(
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
       const Eigen::Vector<Real, 3>& rotation_axis);
 
@@ -693,7 +732,7 @@ struct Mesh : MeshData<SimulationControl> {
         this->quadrangle_.computeVolumeElementCharacteristicLength(this->line_);
       }
       this->adjacency_element_number_ += this->line_.number_;
-      this->line_.initializeInterfaceCandidateCache(rotation_center, rotation_axis);
+      this->line_.computeAdjacencyElementInterfaceCandidateCache(rotation_center, rotation_axis);
     } else if constexpr (SimulationControl::kDimension == 3) {
       if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
         this->tetrahedron_.getVolumeElementMesh(this->node_coordinate_, this->physical_);
@@ -717,7 +756,7 @@ struct Mesh : MeshData<SimulationControl> {
         this->quadrangle_.template getAdjacencyElementMesh<SimulationControl::kMeshModel>(this->node_coordinate_,
                                                                                           this->physical_);
         this->adjacency_element_number_ += this->quadrangle_.number_;
-        this->quadrangle_.initializeInterfaceCandidateCache(rotation_center, rotation_axis);
+        this->quadrangle_.computeAdjacencyElementInterfaceCandidateCache(rotation_center, rotation_axis);
       }
       const auto compute_characteristic_length = [&](auto& volume_element_mesh) {
         if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel> &&
