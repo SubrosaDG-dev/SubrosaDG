@@ -92,23 +92,6 @@ inline void View<SimulationControl>::computeViewVariable(
 }
 
 template <typename SimulationControl>
-template <typename AdjacencyElementTrait, typename VolumeElementTrait>
-inline void View<SimulationControl>::computeAdjacencyForce(
-    const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh,
-    const ViewVariable<VolumeElementTrait, SimulationControl>& view_variable,
-    const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& rotation_matrix,
-    Eigen::Vector<Real, SimulationControl::kDimension>& force, const Isize element_index, const Isize column) {
-  Eigen::Matrix<Real, SimulationControl::kDimension, 1> normal_vector;
-  if (adjacency_element_mesh.interior_condition_type_(element_index) == InteriorConditionEnum::Static) {
-    normal_vector = adjacency_element_mesh.normal_vector_(element_index).col(column);
-  } else {
-    normal_vector = rotation_matrix * adjacency_element_mesh.normal_vector_(element_index).col(column);
-  }
-  force += view_variable.getForce(normal_vector, column) *
-           adjacency_element_mesh.jacobian_determinant_multiply_weight_(element_index)(column);
-}
-
-template <typename SimulationControl>
 template <typename VolumeElementTrait>
 inline void View<SimulationControl>::writeVolumeElement(
     const MeshPhysical& mesh_physical, const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
@@ -188,11 +171,9 @@ inline void View<SimulationControl>::writeAdjacencyElement(
     this->computeViewVariable(
         adjacency_element_view_solver.view_variable_(element_index_per_type - adjacency_element_mesh.interior_number_),
         view_supplemental.node_variable_, view_supplemental.node_index_ + i, i);
-    this->computeAdjacencyForce(
-        adjacency_element_mesh,
-        adjacency_element_view_solver.view_variable_(element_index_per_type - adjacency_element_mesh.interior_number_),
-        view_solver.rotation_matrix_, view_supplemental.force_, element_index_per_type, i);
   }
+  view_supplemental.force_ +=
+      adjacency_element_view_solver.force_.col(element_index_per_type - adjacency_element_mesh.interior_number_);
   for (Isize i = 0; i < AdjacencyElementTrait::kVtkAllNodeNumber; i++) {
     view_supplemental.element_connectivity_(view_supplemental.vtk_node_index_ + i) =
         kVtkConnectivity[static_cast<Usize>(i)] + view_supplemental.node_index_;
@@ -298,7 +279,6 @@ template <typename SimulationControl>
 inline void View<SimulationControl>::stepView(const Mesh<SimulationControl>& mesh,
                                               ViewSolver<SimulationControl>& view_solver, const int step) {
   view_solver.computeViewVariable(mesh);
-  view_solver.computeRotationMatrix();
   std::vector<Isize> volume_physical_indices;
   std::vector<Isize> adjacency_physical_indices;
   for (Isize i = 0; i < mesh.physical_.number_; i++) {
