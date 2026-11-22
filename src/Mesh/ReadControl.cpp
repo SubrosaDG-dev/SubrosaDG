@@ -779,37 +779,6 @@ struct Mesh : MeshData<SimulationControl> {
       }
     }
   }
-
-  void resetMesh() {
-    if constexpr (SimulationControl::kDimension == 2) {
-      if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-        this->triangle_.node_coordinate_ = this->triangle_.node_coordinate_initial_;
-      }
-      if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-        this->quadrangle_.node_coordinate_ = this->quadrangle_.node_coordinate_initial_;
-      }
-      this->line_.node_coordinate_ = this->line_.node_coordinate_initial_;
-      this->line_.computeAdjacencyElementNormalVector();
-    } else if constexpr (SimulationControl::kDimension == 3) {
-      if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-        this->tetrahedron_.node_coordinate_ = this->tetrahedron_.node_coordinate_initial_;
-      }
-      if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-        this->pyramid_.node_coordinate_ = this->pyramid_.node_coordinate_initial_;
-      }
-      if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-        this->hexahedron_.node_coordinate_ = this->hexahedron_.node_coordinate_initial_;
-      }
-      if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-        this->triangle_.node_coordinate_ = this->triangle_.node_coordinate_initial_;
-        this->triangle_.computeAdjacencyElementNormalVector();
-      }
-      if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-        this->quadrangle_.node_coordinate_ = this->quadrangle_.node_coordinate_initial_;
-        this->quadrangle_.computeAdjacencyElementNormalVector();
-      }
-    }
-  }
 };
 
 template <typename SimulationControl>
