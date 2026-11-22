@@ -67,6 +67,7 @@ Avoid the `all_examples` target for routine validation; building and running one
 
 ## Code conventions
 
+- When modifying or writing code, match the style of the current codebase and surrounding implementation. Read nearby code and comparable implementations first, and follow their naming, type declarations, control flow, template usage, formatting, and comment style. Avoid introducing a different style or restyling unrelated code.
 - Follow the existing C++23 template-based design and the `SubrosaDG` namespace conventions.
 - Many files under `src/` have a `.cpp` extension but are included as headers and use include guards. Preserve this structure; do not turn them into separate translation units without an explicit architectural reason.
 - Follow `.clang-format`, `.clang-tidy`, and `.editorconfig`. C++ formatting uses Google style, two-space indentation, and a 120-column limit.
