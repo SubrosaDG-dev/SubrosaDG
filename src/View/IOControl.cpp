@@ -44,13 +44,17 @@ struct VolumeElementViewSolver {
 template <typename AdjacencyElementTrait, typename SimulationControl>
 struct AdjacencyElementViewSolver {
   Eigen::Array<ViewVariable<AdjacencyElementTrait, SimulationControl>, Eigen::Dynamic, 1> view_variable_;
+  Eigen::Matrix<Real, SimulationControl::kDimension, Eigen::Dynamic> force_;
 
   template <typename VolumeElementTrait>
-  inline void computeAdjacencyPerElementViewVariable(std::stringstream& raw_binary_ss, Isize parent_gmsh_type_number,
-                                                     Isize adjacency_sequence_in_parent, Isize element_local_index);
+  inline void computeAdjacencyPerElementViewVariable(
+      const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh, std::stringstream& raw_binary_ss,
+      const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& rotation_matrix,
+      Isize element_local_index);
 
   inline void computeAdjacencyElementViewVariable(
-      const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh, std::stringstream& raw_binary_ss);
+      const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh, std::stringstream& raw_binary_ss,
+      const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& rotation_matrix);
 };
 
 template <typename SimulationControl, int Dimension>
@@ -233,15 +237,6 @@ struct View {
   inline void computeViewVariable(const ViewVariable<VolumeElementTrait, SimulationControl>& view_variable,
                                   Eigen::Array<Eigen::Vector<Real, Eigen::Dynamic>, Eigen::Dynamic, 1>& node_variable,
                                   /*const*/ Isize node_index, /*const*/ Isize column);
-
-  template <typename AdjacencyElementTrait, typename VolumeElementTrait>
-  inline void computeAdjacencyForce(
-      const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh,
-      const ViewVariable<VolumeElementTrait, SimulationControl>& view_variable,
-      const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& rotation_matrix,
-      Eigen::Vector<Real, SimulationControl::kDimension>& force,
-      /*const*/ Isize element_index,
-      /*const*/ Isize column);
 
   template <typename VolumeElementTrait>
   inline void writeVolumeElement(const MeshPhysical& mesh_physical,

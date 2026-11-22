@@ -1377,12 +1377,12 @@ struct ViewVariable {
 
   void convertPrimitiveGradientFromConservedGradient(
       const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                          ElementTrait::kAllNodeNumber>& all_conserved_gradient_variable) {
+                          ElementTrait::kAllNodeNumber>& all_conserved_variable_gradient) {
     for (Isize i = 0; i < ElementTrait::kAllNodeNumber; i++) {
       const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>& computational_variable =
           this->computational_.col(i);
       const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
-          conserved_variable_gradient = all_conserved_gradient_variable.col(i);
+          conserved_variable_gradient = all_conserved_variable_gradient.col(i);
       Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>
           primitive_variable_gradient;
       VariableGradient<SimulationControl>::convertPrimitiveFromConserved(
@@ -1563,39 +1563,6 @@ struct ViewVariable {
       }
     default:
       return 0.0_r;
-    }
-  }
-
-  Eigen::Vector<Real, SimulationControl::kDimension> getForce(
-      const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector, const Isize column) const {
-    const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>& computational_variable =
-        this->computational_.col(column);
-    if constexpr (IsEuler<SimulationControl::kEquationModel>) {
-      return Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-                 computational_variable) *
-             normal_vector;
-    }
-    if constexpr (IsNS<SimulationControl::kEquationModel>) {
-      const Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
-          primitive_variable_gradient = this->primitive_gradient_.col(column);
-      const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& velocity_gradient =
-          VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
-              primitive_variable_gradient);
-      const Real tempurature =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
-              Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                  computational_variable));
-      const Real dynamic_viscosity =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeDynamicViscosity(tempurature);
-      const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> viscous_stress =
-          dynamic_viscosity * (velocity_gradient + velocity_gradient.transpose()) -
-          2.0_r / 3.0_r * dynamic_viscosity * velocity_gradient.trace() *
-              Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>::Identity();
-      return (Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-                  computational_variable) *
-                  Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>::Identity() -
-              viscous_stress) *
-             normal_vector;
     }
   }
 };
