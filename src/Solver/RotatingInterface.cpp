@@ -17,7 +17,6 @@
 
 #include "Mesh/ReadControl.cpp"
 #include "Solver/SolveControl.cpp"
-#include "Solver/TimeIntegration.cpp"
 
 namespace SubrosaDG {
 
@@ -169,12 +168,8 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
 }
 
 template <typename SimulationControl>
-inline void Solver<SimulationControl>::rotateMesh(Mesh<SimulationControl>& mesh,
-                                                  const TimeIntegration<SimulationControl>& time_integration,
-                                                  const int rk_step) {
-  const Real angle = (static_cast<Real>(time_integration.iteration_) +
-                      TimeIntegration<SimulationControl>::kButcherCoefficients[static_cast<Usize>(rk_step)]) *
-                     time_integration.delta_time_ * this->rotation_angular_velocity_;
+inline void Solver<SimulationControl>::rotateMesh(Mesh<SimulationControl>& mesh, const Real time) {
+  const Real angle = time * this->rotation_angular_velocity_;
   if constexpr (SimulationControl::kDimension == 2) {
     Transformation::Rotation::getMatrix(angle, this->rotation_matrix_);
   } else if constexpr (SimulationControl::kDimension == 3) {
@@ -224,9 +219,7 @@ inline void Solver<SimulationControl>::rotateMesh(Mesh<SimulationControl>& mesh,
 }
 
 template <typename SimulationControl>
-inline void SolverDevice<SimulationControl>::rotateMesh(MeshDevice<SimulationControl>& mesh,
-                                                        const TimeIntegration<SimulationControl>& time_integration,
-                                                        const int rk_step) {
+inline void SolverDevice<SimulationControl>::rotateMesh(MeshDevice<SimulationControl>& mesh, const Real time) {
   queue
       .submit([&](sycl::handler& cgh) -> void {
         cgh.parallel_for(getNdRange(1), [=, this](sycl::nd_item<1> index) -> void {
@@ -234,9 +227,7 @@ inline void SolverDevice<SimulationControl>::rotateMesh(MeshDevice<SimulationCon
           if (i >= 1) {
             return;
           }
-          const Real angle = (static_cast<Real>(time_integration.iteration_) +
-                              TimeIntegration<SimulationControl>::kButcherCoefficients[static_cast<Usize>(rk_step)]) *
-                             time_integration.delta_time_ * this->rotation_angular_velocity_;
+          const Real angle = time * this->rotation_angular_velocity_;
           if constexpr (SimulationControl::kDimension == 2) {
             Transformation::RotationDevice::getMatrix(angle, this->rotation_matrix_);
           } else if constexpr (SimulationControl::kDimension == 3) {

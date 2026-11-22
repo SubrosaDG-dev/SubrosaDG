@@ -909,56 +909,41 @@ inline void SolverDevice<SimulationControl>::computeRelativeError(const MeshDevi
 }
 
 template <typename VolumeElementTrait, typename SimulationControl>
-inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::transferVolumeElementSolverToHost(
+inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::transferVolumeElementCoefficientToHost(
     VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver) {
   Utils::transferToHost<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>(
       this->variable_basis_function_coefficient_, volume_element_solver.variable_basis_function_coefficient_);
-  if constexpr (IsEuler<SimulationControl::kEquationModel>) {
-    Utils::transferToHost<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                          VolumeElementTrait::kAllBasisFunctionNumber>(
-        this->variable_volume_gradient_basis_function_coefficient_,
-        volume_element_solver.variable_volume_gradient_basis_function_coefficient_);
-  }
-  if constexpr (IsNS<SimulationControl::kEquationModel>) {
-    Utils::transferToHost<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                          VolumeElementTrait::kAllBasisFunctionNumber>(
-        this->variable_gradient_basis_function_coefficient_,
-        volume_element_solver.variable_gradient_basis_function_coefficient_);
-    if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
-      Utils::transferToHost<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                            VolumeElementTrait::kAllBasisFunctionNumber>(
-          this->variable_volume_gradient_basis_function_coefficient_,
-          volume_element_solver.variable_volume_gradient_basis_function_coefficient_);
-      Utils::transferToHost<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                            VolumeElementTrait::kAllBasisFunctionNumber * VolumeElementTrait::kAdjacencyNumber>(
-          this->variable_interface_gradient_basis_function_coefficient_,
-          volume_element_solver.variable_interface_gradient_basis_function_coefficient_);
+}
+
+template <typename SimulationControl>
+inline void SolverDevice<SimulationControl>::transferCoefficientToHost(Solver<SimulationControl>& solver) {
+  if constexpr (SimulationControl::kDimension == 1) {
+    this->line_.transferVolumeElementCoefficientToHost(solver.line_);
+  } else if constexpr (SimulationControl::kDimension == 2) {
+    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
+      this->triangle_.transferVolumeElementCoefficientToHost(solver.triangle_);
+    }
+    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
+      this->quadrangle_.transferVolumeElementCoefficientToHost(solver.quadrangle_);
+    }
+  } else if constexpr (SimulationControl::kDimension == 3) {
+    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
+      this->tetrahedron_.transferVolumeElementCoefficientToHost(solver.tetrahedron_);
+    }
+    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
+      this->pyramid_.transferVolumeElementCoefficientToHost(solver.pyramid_);
+    }
+    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
+      this->hexahedron_.transferVolumeElementCoefficientToHost(solver.hexahedron_);
     }
   }
 }
 
 template <typename SimulationControl>
-inline void SolverDevice<SimulationControl>::transferSolverToHost(Solver<SimulationControl>& solver) {
-  if constexpr (SimulationControl::kDimension == 1) {
-    this->line_.transferVolumeElementSolverToHost(solver.line_);
-  } else if constexpr (SimulationControl::kDimension == 2) {
-    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.transferVolumeElementSolverToHost(solver.triangle_);
-    }
-    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.transferVolumeElementSolverToHost(solver.quadrangle_);
-    }
-  } else if constexpr (SimulationControl::kDimension == 3) {
-    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-      this->tetrahedron_.transferVolumeElementSolverToHost(solver.tetrahedron_);
-    }
-    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-      this->pyramid_.transferVolumeElementSolverToHost(solver.pyramid_);
-    }
-    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-      this->hexahedron_.transferVolumeElementSolverToHost(solver.hexahedron_);
-    }
-  }
+[[nodiscard]] inline Real getStageTime(const TimeIntegration<SimulationControl>& time_integration, const int rk_step) {
+  return (static_cast<Real>(time_integration.iteration_) +
+          TimeIntegration<SimulationControl>::kButcherCoefficients[static_cast<Usize>(rk_step)]) *
+         time_integration.delta_time_;
 }
 
 template <typename SimulationControl>
@@ -967,10 +952,11 @@ inline void Solver<SimulationControl>::stepSolver(Mesh<SimulationControl>& mesh,
                                                   const TimeIntegration<SimulationControl>& time_integration) {
   this->copyBasisFunctionCoefficient();
   for (int i = 0; i < TimeIntegration<SimulationControl>::kStep; i++) {
+    const Real stage_time = getStageTime(time_integration, i);
     if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::TimeVarying) {
-      this->updateBoundaryVariable(mesh, time_integration, i);
+      this->updateBoundaryVariable(mesh, stage_time);
     }
-    this->rotateMesh(mesh, time_integration, i);
+    this->rotateMesh(mesh, stage_time);
     this->updateInterfaceVariable(mesh);
     this->computeVolumeGradientQuadrature(mesh);
     this->computeAdjacencyGradientQuadrature(mesh);
@@ -990,7 +976,8 @@ inline void SolverDevice<SimulationControl>::stepSolver(MeshDevice<SimulationCon
                                                         const TimeIntegration<SimulationControl>& time_integration) {
   this->copyBasisFunctionCoefficient();
   for (int i = 0; i < TimeIntegration<SimulationControl>::kStep; i++) {
-    this->rotateMesh(mesh, time_integration, i);
+    const Real stage_time = getStageTime(time_integration, i);
+    this->rotateMesh(mesh, stage_time);
     this->updateInterfaceVariable(mesh);
     this->computeVolumeGradientQuadrature(mesh);
     this->computeAdjacencyGradientQuadrature(mesh);
