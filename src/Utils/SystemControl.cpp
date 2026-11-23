@@ -110,6 +110,11 @@ struct System {
   void setTimeIntegration(const Real courant_friedrichs_lewy_number, const std::pair<int, int> iteration_range = {0, 0},
                           const Real delta_time = 0.0_r) {
     if (iteration_range.first == 0 && iteration_range.second == 0) {
+      if (this->command_line_.command_line_type_ == CommandLineEnum::Agent) {
+        this->command_line_.diagnostic("error", "configuration", "missing_parameter",
+                                       "Agent mode requires an explicit iteration_range in setTimeIntegration().");
+        std::exit(EXIT_FAILURE);
+      }
       std::cout << "\nSet time integration end number: ";
       std::cin >> this->time_integration_.iteration_end_;
     } else {
@@ -124,6 +129,11 @@ struct System {
   void setViewConfig(const std::filesystem::path& output_directory, const std::string_view output_file_name_prefix,
                      const int io_interval = 0) {
     if (io_interval == 0) {
+      if (this->command_line_.command_line_type_ == CommandLineEnum::Agent) {
+        this->command_line_.diagnostic("error", "configuration", "missing_parameter",
+                                       "Agent mode requires an explicit io_interval in setViewConfig().");
+        std::exit(EXIT_FAILURE);
+      }
       std::cout << "\nSet view interval: ";
       std::cin >> this->view_.io_interval_;
       if (this->view_.io_interval_ == -1) {
