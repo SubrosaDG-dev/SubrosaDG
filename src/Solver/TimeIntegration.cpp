@@ -13,9 +13,13 @@
 #ifndef SUBROSA_DG_TIME_INTEGRATION_CPP_
 #define SUBROSA_DG_TIME_INTEGRATION_CPP_
 
+#include <oneapi/tbb.h>
+
 #include <Eigen/Core>
 #include <algorithm>
 #include <array>
+#include <ios>
+#include <sycl/sycl.hpp>
 
 #include "Mesh/ReadControl.cpp"
 #include "Solver/PhysicalModel.cpp"
@@ -36,9 +40,6 @@ struct TimeIntegrationBase {
   Real courant_friedrichs_lewy_number_;
   Real delta_time_{0.0};
 };
-
-template <typename SimulationControl, TimeIntegrationEnum TimeIntegrationType>
-struct TimeIntegration;
 
 template <typename SimulationControl>
 struct TimeIntegration<SimulationControl, TimeIntegrationEnum::ForwardEuler> : TimeIntegrationBase {
@@ -915,14 +916,14 @@ inline void SolverDevice<SimulationControl>::computeMeanAbsoluteResidual(const M
   }
   queue
       .submit([&](sycl::handler& cgh) -> void {
-        cgh.parallel_for(
-            getNdRange(SimulationControl::kConservedVariableNumber), [=, this](sycl::nd_item<1> index) -> void {
-              const auto i = static_cast<Isize>(index.get_global_id(0));
-              if (i >= SimulationControl::kConservedVariableNumber) {
-                return;
-              }
-              this->residual_(i) = this->residual_(i) / static_cast<Real>(mesh.volume_element_number_);
-            });
+        cgh.parallel_for(getNdRange(SimulationControl::kConservedVariableNumber),
+                         [=, this](sycl::nd_item<1> index) -> void {
+                           const auto i = static_cast<Isize>(index.get_global_id(0));
+                           if (i >= SimulationControl::kConservedVariableNumber) {
+                             return;
+                           }
+                           this->residual_(i) = this->residual_(i) / static_cast<Real>(mesh.volume_element_number_);
+                         });
       })
       .wait();
   Utils::transferToHost<Real, SimulationControl::kConservedVariableNumber>(this->residual_, solver.residual_);

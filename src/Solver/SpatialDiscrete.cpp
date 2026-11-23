@@ -13,8 +13,11 @@
 #ifndef SUBROSA_DG_SPATIAL_DISCRETE_CPP_
 #define SUBROSA_DG_SPATIAL_DISCRETE_CPP_
 
+#include <oneapi/tbb.h>
+
 #include <Eigen/Core>
 #include <array>
+#include <sycl/sycl.hpp>
 
 #include "Mesh/ReadControl.cpp"
 #include "Solver/ConvectiveFlux.cpp"

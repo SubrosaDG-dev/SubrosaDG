@@ -14,8 +14,9 @@
 #define SUBROSA_DG_VIEW_SOLVER_CPP_
 
 #include <Eigen/Core>
-#include <Eigen/Eigenvalues>
 #include <array>
+#include <cmath>
+#include <filesystem>
 
 #include "Solver/VariableConvertor.cpp"
 #include "Solver/ViscousFlux.cpp"

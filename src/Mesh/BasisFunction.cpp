@@ -16,8 +16,11 @@
 #include <gmsh.h>
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
+#include <sycl/sycl.hpp>
 #include <vector>
 
 #include "Mesh/Polynomial.cpp"

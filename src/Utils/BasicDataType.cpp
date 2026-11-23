@@ -13,12 +13,11 @@
 #ifndef SUBROSA_DG_BASIC_DATA_TYPE_CPP_
 #define SUBROSA_DG_BASIC_DATA_TYPE_CPP_
 
-#include <dbg-macro/dbg.h>
-
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <functional>
-#include <iostream>  // IWYU pragma: keep
+#include <string_view>
 #include <utility>
 
 namespace SubrosaDG {

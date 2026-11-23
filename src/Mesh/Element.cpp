@@ -18,9 +18,11 @@
 #include <gmsh.h>
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <format>
+#include <iterator>
 #include <magic_enum/magic_enum.hpp>
 #include <stdexcept>
 #include <unordered_map>

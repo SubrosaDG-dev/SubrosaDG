@@ -18,19 +18,20 @@
 #include <Eigen/Core>
 #include <chrono>
 #include <cmath>
+#include <compare>
 #include <concepts>
 #include <deque>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <iostream>
+#include <optional>
 #include <regex>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <sycl/sycl.hpp>
 #include <tqdm.hpp>
 #include <type_traits>
-#include <vector>
 
 #include "Cmake.cpp"
 #include "Solver/TimeIntegration.cpp"

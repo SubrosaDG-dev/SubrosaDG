@@ -13,11 +13,10 @@
 #ifndef SUBROSA_DG_GEOMETRY_CPP_
 #define SUBROSA_DG_GEOMETRY_CPP_
 
-#include <gmsh.h>
+#include <oneapi/tbb.h>
 
 #include <Eigen/Core>
 #include <Eigen/Geometry>
-#include <Eigen/LU>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -25,6 +24,7 @@
 #include <iterator>
 #include <map>
 #include <stdexcept>
+#include <sycl/sycl.hpp>
 #include <unordered_map>
 #include <utility>
 #include <vector>

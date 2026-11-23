@@ -15,6 +15,7 @@
 
 #include <Eigen/Core>
 #include <array>
+#include <filesystem>
 #include <format>
 #include <magic_enum/magic_enum.hpp>
 #include <string>
