@@ -127,6 +127,18 @@ configure_file(${PROJECT_SOURCE_DIR}/utils/vscode-setting/launch.json.in
 configure_file(${PROJECT_SOURCE_DIR}/utils/vscode-setting/settings.json.in
     ${PROJECT_SOURCE_DIR}/.vscode/settings.json @ONLY)
 
+# use iwyu to check header includes
+find_program(IWYU NAMES include-what-you-use iwyu)
+find_program(IWYU_TOOL NAMES iwyu_tool.py)
+find_program(IWYU_FIX_TOOL NAMES fix_includes.py)
+if(IWYU AND IWYU_TOOL)
+    find_package(Python3 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        include(${PROJECT_SOURCE_DIR}/cmake/Iwyu.cmake)
+        message(STATUS "Enable IWYU in ${IWYU}")
+    endif()
+endif()
+
 # use clang-tidy to check file
 find_program(CLANG_TIDY NAMES clang-tidy PATHS ${COMPILER_PATH} NO_DEFAULT_PATH)
 if(CLANG_TIDY AND SUBROSA_DG_DEVELOP)
