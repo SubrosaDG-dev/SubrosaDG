@@ -13,8 +13,11 @@
 #ifndef SUBROSA_DG_INITIAL_CONDITION_CPP_
 #define SUBROSA_DG_INITIAL_CONDITION_CPP_
 
+#include <oneapi/tbb.h>
+
 #include <Eigen/Core>
 #include <sstream>
+#include <vector>
 
 #include "Mesh/ReadControl.cpp"
 #include "Solver/BoundaryCondition.cpp"

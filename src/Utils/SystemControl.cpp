@@ -14,9 +14,12 @@
 #define SUBROSA_DG_SYSTEM_CONTROL_CPP_
 
 #include <Eigen/Core>
+#include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <string_view>
 #include <utility>

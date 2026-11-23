@@ -13,7 +13,10 @@
 #ifndef SUBROSA_DG_ROTATING_INTERFACE_CPP_
 #define SUBROSA_DG_ROTATING_INTERFACE_CPP_
 
+#include <oneapi/tbb.h>
+
 #include <Eigen/Core>
+#include <sycl/sycl.hpp>
 
 #include "Mesh/ReadControl.cpp"
 #include "Solver/SolveControl.cpp"

@@ -13,8 +13,11 @@
 #ifndef SUBROSA_DG_BOUNDARY_CONDITION_CPP_
 #define SUBROSA_DG_BOUNDARY_CONDITION_CPP_
 
+#include <oneapi/tbb.h>
+
 #include <Eigen/Core>
 #include <cmath>
+#include <sycl/sycl.hpp>
 
 #include "Mesh/ReadControl.cpp"
 #include "Solver/PhysicalModel.cpp"
@@ -28,7 +31,6 @@ namespace SubrosaDG {
 
 template <typename SimulationControl, BoundaryConditionEnum BoundaryConditionType>
 struct BoundaryConditionImpl;
-
 template <typename SimulationControl, BoundaryConditionEnum BoundaryConditionType>
 struct BoundaryConditionDeviceImpl;
 
