@@ -259,6 +259,10 @@ list(APPEND SUBROSA_DG_LINK_LIBRARIES gmsh::lib)
 find_package(magic_enum CONFIG REQUIRED)
 list(APPEND SUBROSA_DG_LINK_LIBRARIES magic_enum::magic_enum)
 
+# find nlohmann_json
+find_package(nlohmann_json CONFIG REQUIRED)
+list(APPEND SUBROSA_DG_LINK_LIBRARIES nlohmann_json::nlohmann_json)
+
 # find zlib
 find_package(ZLIB REQUIRED)
 list(APPEND SUBROSA_DG_LINK_LIBRARIES ZLIB::ZLIB)

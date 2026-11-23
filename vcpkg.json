@@ -12,6 +12,7 @@
         "fmt",
         "gmsh",
         "magic-enum",
+        "nlohmann-json",
         "zlib",
         "zstd"
     ],
