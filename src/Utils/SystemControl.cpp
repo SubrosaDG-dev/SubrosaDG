@@ -18,7 +18,6 @@
 #include <format>
 #include <functional>
 #include <iostream>
-#include <sstream>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -187,14 +186,14 @@ struct System {
       this->time_integration_.iteration_ = i;
       if (i % this->solver_.error_output_interval_ == 0) {
 #ifndef SUBROSA_DG_GPU
-        this->solver_.computeRelativeError(this->mesh_);
+        this->solver_.computeMeanAbsoluteResidual(this->mesh_);
 #else   // SUBROSA_DG_GPU
-        this->solver_device_.computeRelativeError(this->mesh_device_, this->solver_);
+        this->solver_device_.computeMeanAbsoluteResidual(this->mesh_device_, this->solver_);
 #endif  // SUBROSA_DG_GPU
-        this->command_line_.updateSolver(this->solver_.relative_error_, this->solver_.error_finout_, i);
+        this->command_line_.updateSolver(this->solver_.residual_, this->solver_.error_finout_, i);
         // Check only a freshly computed sample; any NaN or infinity stops this run.
-        if (!this->solver_.relative_error_.allFinite()) [[unlikely]] {
-          this->command_line_.reportNonfiniteResidual(this->solver_.relative_error_, i);
+        if (!this->solver_.residual_.allFinite()) [[unlikely]] {
+          this->command_line_.reportNonfiniteResidual(this->solver_.residual_, i);
           diverged = true;
           break;
         }

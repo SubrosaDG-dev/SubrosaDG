@@ -777,89 +777,110 @@ inline void SolverDevice<SimulationControl>::updateGradientBasisFunctionCoeffici
 }
 
 template <typename VolumeElementTrait, typename SimulationControl>
-inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeVolumeElementRelativeError(
+inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeVolumeElementMeanAbsoluteResidual(
     const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
-    Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& relative_error) {
-  tbb::combinable<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>> relative_error_combinable(
+    Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& residual) {
+  tbb::combinable<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>> residual_combinable(
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>::Zero());
   tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
+      const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber,
+                          VolumeElementTrait::kAllBasisFunctionNumber>
+          derivative = this->variable_residual_(i) * volume_element_mesh.local_mass_matrix_inverse_(i);
       const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kQuadratureNumber>
-          quadrature_node_residual =
-              this->variable_residual_(i) * volume_element_mesh.nodal_basis_function_.transpose();
-      relative_error_combinable.local().array() += quadrature_node_residual.array().abs().rowwise().mean();
+          quadrature_node_residual = derivative * volume_element_mesh.nodal_basis_function_.transpose();
+      const Eigen::Vector<Real, VolumeElementTrait::kQuadratureNumber>& weights =
+          volume_element_mesh.jacobian_determinant_multiply_weight_(i);
+      residual_combinable.local().noalias() += (quadrature_node_residual.cwiseAbs() * weights) / weights.sum();
     }
   });
-  relative_error += relative_error_combinable.combine(
+  residual += residual_combinable.combine(
       [](const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& a,
          const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& b) { return a + b; });
 }
 
 template <typename SimulationControl>
-inline void Solver<SimulationControl>::computeRelativeError(const Mesh<SimulationControl>& mesh) {
-  this->relative_error_.setZero();
+inline void Solver<SimulationControl>::computeMeanAbsoluteResidual(const Mesh<SimulationControl>& mesh) {
+  this->residual_.setZero();
   if constexpr (SimulationControl::kDimension == 1) {
-    this->line_.computeVolumeElementRelativeError(mesh.line_, this->relative_error_);
+    this->line_.computeVolumeElementMeanAbsoluteResidual(mesh.line_, this->residual_);
   } else if constexpr (SimulationControl::kDimension == 2) {
     if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.computeVolumeElementRelativeError(mesh.triangle_, this->relative_error_);
+      this->triangle_.computeVolumeElementMeanAbsoluteResidual(mesh.triangle_, this->residual_);
     }
     if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.computeVolumeElementRelativeError(mesh.quadrangle_, this->relative_error_);
+      this->quadrangle_.computeVolumeElementMeanAbsoluteResidual(mesh.quadrangle_, this->residual_);
     }
   } else if constexpr (SimulationControl::kDimension == 3) {
     if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-      this->tetrahedron_.computeVolumeElementRelativeError(mesh.tetrahedron_, this->relative_error_);
+      this->tetrahedron_.computeVolumeElementMeanAbsoluteResidual(mesh.tetrahedron_, this->residual_);
     }
     if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-      this->pyramid_.computeVolumeElementRelativeError(mesh.pyramid_, this->relative_error_);
+      this->pyramid_.computeVolumeElementMeanAbsoluteResidual(mesh.pyramid_, this->residual_);
     }
     if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-      this->hexahedron_.computeVolumeElementRelativeError(mesh.hexahedron_, this->relative_error_);
+      this->hexahedron_.computeVolumeElementMeanAbsoluteResidual(mesh.hexahedron_, this->residual_);
     }
   }
-  this->relative_error_ = this->relative_error_ / static_cast<Real>(mesh.volume_element_number_);
+  this->residual_ = this->residual_ / static_cast<Real>(mesh.volume_element_number_);
 }
 
 template <typename VolumeElementTrait, typename SimulationControl>
-inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::computeVolumeElementRelativeError(
+inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::computeVolumeElementMeanAbsoluteResidual(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
-    Device::Vector<Real, SimulationControl::kConservedVariableNumber>& relative_error) {
+    Device::Vector<Real, SimulationControl::kConservedVariableNumber>& residual) {
   queue
       .submit([&](sycl::handler& cgh) -> void {
-        cgh.parallel_for(getNdRange(this->number_),
-                         sycl::reduction(sycl::span<Real, SimulationControl::kConservedVariableNumber>(
-                                             relative_error.data(), SimulationControl::kConservedVariableNumber),
-                                         sycl::plus<Real>{}),
-                         [=, this](sycl::nd_item<1> index, auto& sum) -> void {
-                           const auto i = static_cast<Isize>(index.get_global_id(0));
-                           if (i >= this->number_) {
-                             return;
-                           }
-                           const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>* self = this;
-                           const Device::View<const Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                                                                   VolumeElementTrait::kAllBasisFunctionNumber>>
-                               variable_residual = self->variable_residual_.view(i, this->number_);
-                           for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-                             Real mean_absolute_residual = 0.0_r;
-                             for (Isize n = 0; n < VolumeElementTrait::kQuadratureNumber; n++) {
-                               Real inner_sum = 0.0_r;
-                               for (Isize k = 0; k < VolumeElementTrait::kAllBasisFunctionNumber; k++) {
-                                 inner_sum += variable_residual(m, k) * volume_element_mesh.nodal_basis_function_(n, k);
-                               }
-                               mean_absolute_residual += sycl::fabs(inner_sum);
-                             }
-                             mean_absolute_residual /= static_cast<Real>(VolumeElementTrait::kQuadratureNumber);
-                             sum[static_cast<Usize>(m)].combine(mean_absolute_residual);
-                           }
-                         });
+        cgh.parallel_for(
+            getNdRange(this->number_),
+            sycl::reduction(sycl::span<Real, SimulationControl::kConservedVariableNumber>(
+                                residual.data(), SimulationControl::kConservedVariableNumber),
+                            sycl::plus<Real>{}),
+            [=, this](sycl::nd_item<1> index, auto& sum) -> void {
+              const auto i = static_cast<Isize>(index.get_global_id(0));
+              if (i >= this->number_) {
+                return;
+              }
+              const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>* self = this;
+              const Device::View<const Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
+                                                      VolumeElementTrait::kAllBasisFunctionNumber>>
+                  variable_residual = self->variable_residual_.view(i, this->number_);
+              const Device::View<const Device::Matrix<Real, VolumeElementTrait::kAllBasisFunctionNumber,
+                                                      VolumeElementTrait::kAllBasisFunctionNumber>>
+                  local_mass_matrix_inverse = volume_element_mesh.local_mass_matrix_inverse_.view(i, this->number_);
+              const Device::View<const Device::Vector<Real, VolumeElementTrait::kQuadratureNumber>> weights =
+                  volume_element_mesh.jacobian_determinant_multiply_weight_.view(i, this->number_);
+              Real element_volume = 0.0_r;
+              for (Isize q = 0; q < VolumeElementTrait::kQuadratureNumber; q++) {
+                element_volume += weights(q);
+              }
+              for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
+                Device::StaticVector<Real, VolumeElementTrait::kAllBasisFunctionNumber> derivative;
+                for (Isize n = 0; n < VolumeElementTrait::kAllBasisFunctionNumber; n++) {
+                  Real coefficient = 0.0_r;
+                  for (Isize k = 0; k < VolumeElementTrait::kAllBasisFunctionNumber; k++) {
+                    coefficient += variable_residual(m, k) * local_mass_matrix_inverse(k, n);
+                  }
+                  derivative(n) = coefficient;
+                }
+                Real integral = 0.0_r;
+                for (Isize q = 0; q < VolumeElementTrait::kQuadratureNumber; q++) {
+                  Real value = 0.0_r;
+                  for (Isize k = 0; k < VolumeElementTrait::kAllBasisFunctionNumber; k++) {
+                    value += derivative(k) * volume_element_mesh.nodal_basis_function_(q, k);
+                  }
+                  integral += weights(q) * sycl::fabs(value);
+                }
+                sum[static_cast<Usize>(m)].combine(integral / element_volume);
+              }
+            });
       })
       .wait();
 }
 
 template <typename SimulationControl>
-inline void SolverDevice<SimulationControl>::computeRelativeError(const MeshDevice<SimulationControl>& mesh,
-                                                                  Solver<SimulationControl>& solver) {
+inline void SolverDevice<SimulationControl>::computeMeanAbsoluteResidual(const MeshDevice<SimulationControl>& mesh,
+                                                                         Solver<SimulationControl>& solver) {
   queue
       .submit([&](sycl::handler& cgh) -> void {
         cgh.parallel_for(getNdRange(SimulationControl::kConservedVariableNumber),
@@ -868,28 +889,28 @@ inline void SolverDevice<SimulationControl>::computeRelativeError(const MeshDevi
                            if (i >= SimulationControl::kConservedVariableNumber) {
                              return;
                            }
-                           this->relative_error_(i) = 0.0_r;
+                           this->residual_(i) = 0.0_r;
                          });
       })
       .wait();
   if constexpr (SimulationControl::kDimension == 1) {
-    this->line_.computeVolumeElementRelativeError(mesh.line_, this->relative_error_);
+    this->line_.computeVolumeElementMeanAbsoluteResidual(mesh.line_, this->residual_);
   } else if constexpr (SimulationControl::kDimension == 2) {
     if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.computeVolumeElementRelativeError(mesh.triangle_, this->relative_error_);
+      this->triangle_.computeVolumeElementMeanAbsoluteResidual(mesh.triangle_, this->residual_);
     }
     if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.computeVolumeElementRelativeError(mesh.quadrangle_, this->relative_error_);
+      this->quadrangle_.computeVolumeElementMeanAbsoluteResidual(mesh.quadrangle_, this->residual_);
     }
   } else if constexpr (SimulationControl::kDimension == 3) {
     if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-      this->tetrahedron_.computeVolumeElementRelativeError(mesh.tetrahedron_, this->relative_error_);
+      this->tetrahedron_.computeVolumeElementMeanAbsoluteResidual(mesh.tetrahedron_, this->residual_);
     }
     if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-      this->pyramid_.computeVolumeElementRelativeError(mesh.pyramid_, this->relative_error_);
+      this->pyramid_.computeVolumeElementMeanAbsoluteResidual(mesh.pyramid_, this->residual_);
     }
     if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-      this->hexahedron_.computeVolumeElementRelativeError(mesh.hexahedron_, this->relative_error_);
+      this->hexahedron_.computeVolumeElementMeanAbsoluteResidual(mesh.hexahedron_, this->residual_);
     }
   }
   queue
@@ -900,12 +921,11 @@ inline void SolverDevice<SimulationControl>::computeRelativeError(const MeshDevi
               if (i >= SimulationControl::kConservedVariableNumber) {
                 return;
               }
-              this->relative_error_(i) = this->relative_error_(i) / static_cast<Real>(mesh.volume_element_number_);
+              this->residual_(i) = this->residual_(i) / static_cast<Real>(mesh.volume_element_number_);
             });
       })
       .wait();
-  Utils::transferToHost<Real, SimulationControl::kConservedVariableNumber>(this->relative_error_,
-                                                                           solver.relative_error_);
+  Utils::transferToHost<Real, SimulationControl::kConservedVariableNumber>(this->residual_, solver.residual_);
 }
 
 template <typename VolumeElementTrait, typename SimulationControl>
