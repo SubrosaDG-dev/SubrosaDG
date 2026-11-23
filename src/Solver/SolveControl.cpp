@@ -340,9 +340,9 @@ struct VolumeElementSolver : VolumeElementSolverData<VolumeElementTrait, Simulat
   inline void updateVolumeElementGradientBasisFunctionCoefficient(
       const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh);
 
-  inline void computeVolumeElementRelativeError(
+  inline void computeVolumeElementMeanAbsoluteResidual(
       const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& relative_error);
+      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& residual);
 
   inline void readVolumeElementRawBinary(std::stringstream& raw_binary_ss);
 
@@ -380,9 +380,9 @@ struct VolumeElementSolverDevice : VolumeElementSolverDataDevice<VolumeElementTr
   inline void updateVolumeElementGradientBasisFunctionCoefficient(
       const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh);
 
-  inline void computeVolumeElementRelativeError(
+  inline void computeVolumeElementMeanAbsoluteResidual(
       const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
-      Device::Vector<Real, SimulationControl::kConservedVariableNumber>& relative_error);
+      Device::Vector<Real, SimulationControl::kConservedVariableNumber>& residual);
 
   inline void transferVolumeElementCoefficientToHost(
       VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver);
@@ -667,7 +667,7 @@ struct SolverBase {
   Real rotation_angular_velocity_{0.0_r};
   Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> rotation_matrix_;
 
-  Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> relative_error_;
+  Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> residual_;
 };
 
 template <typename SimulationControl>
@@ -677,7 +677,7 @@ struct SolverDeviceBase {
   Real rotation_angular_velocity_{0.0};
   Device::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> rotation_matrix_;
 
-  Device::Vector<Real, SimulationControl::kConservedVariableNumber> relative_error_;
+  Device::Vector<Real, SimulationControl::kConservedVariableNumber> residual_;
 };
 
 template <typename SimulationControl, int Dimension = SimulationControl::kDimension>
@@ -817,7 +817,7 @@ struct Solver : SolverData<SimulationControl> {
   inline void stepView(Mesh<SimulationControl>& mesh, ViewSolver<SimulationControl>& view_solver,
                        const std::filesystem::path& raw_binary_path);
 
-  inline void computeRelativeError(const Mesh<SimulationControl>& mesh);
+  inline void computeMeanAbsoluteResidual(const Mesh<SimulationControl>& mesh);
 
   inline void readRawBinary(const std::filesystem::path& raw_binary_path, Real& time);
 
@@ -898,7 +898,7 @@ struct SolverDevice : SolverDataDevice<SimulationControl> {
   inline void stepSolver(MeshDevice<SimulationControl>& mesh, const SourceTermDevice<SimulationControl>& source_term,
                          const TimeIntegration<SimulationControl>& time_integration);
 
-  inline void computeRelativeError(const MeshDevice<SimulationControl>& mesh, Solver<SimulationControl>& solver);
+  inline void computeMeanAbsoluteResidual(const MeshDevice<SimulationControl>& mesh, Solver<SimulationControl>& solver);
 
   inline void transferCoefficientToHost(Solver<SimulationControl>& solver);
 };
