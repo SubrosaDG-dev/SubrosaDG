@@ -48,6 +48,8 @@ Run validation from the repository root using a Release configuration for the ba
 
 Restore temporary validation edits to source files after the run. Once validation passes, do not rebuild solely to refresh the regular executable after restoring those edits, unless the user requests that executable. Report any temporary settings used by the validated binary so it is not mistaken for a build of the restored example.
 
+Before running an example in Agent mode, pass an explicit iteration range to `setTimeIntegration` and a positive output interval or `-1` to `setViewConfig`. If either call would need terminal input, Agent mode reports a JSON configuration error and exits with a nonzero status.
+
 Enable `SubrosaDG::CommandLineEnum::Agent` on the example's `system` before running it. For examples without an agent command-line option, construct the system as follows:
 
 ```cpp
