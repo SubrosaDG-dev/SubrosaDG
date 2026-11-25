@@ -590,13 +590,13 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementBoun
   std::vector<std::size_t> node_tags;
   gmsh::model::mesh::getElementsByType(AdjacencyElementTrait::kGmshTypeNumber, element_tags, node_tags);
   std::unordered_map<unordered_array<Isize, AdjacencyElementTrait::kBasicNodeNumber>, Isize> node_tag_element_map;
-  for (Isize i = 0; i < static_cast<Isize>(element_tags.size()); i++) {
+  for (std::size_t i = 0; i < element_tags.size(); i++) {
     unordered_array<Isize, AdjacencyElementTrait::kBasicNodeNumber> node_tag;
     for (Isize j = 0; j < AdjacencyElementTrait::kBasicNodeNumber; j++) {
       node_tag[static_cast<Usize>(j)] =
-          static_cast<Isize>(node_tags[static_cast<Usize>(i * AdjacencyElementTrait::kAllNodeNumber + j)]);
+          static_cast<Isize>(node_tags[i * AdjacencyElementTrait::kAllNodeNumber + static_cast<std::size_t>(j)]);
     }
-    node_tag_element_map[node_tag] = static_cast<Isize>(element_tags[static_cast<Usize>(i)]);
+    node_tag_element_map[node_tag] = static_cast<Isize>(element_tags[i]);
   }
   Isize boundary_tag;
   for (Isize i = 0; i < this->boundary_number_; i++) {

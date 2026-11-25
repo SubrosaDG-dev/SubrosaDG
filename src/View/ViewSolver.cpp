@@ -14,6 +14,7 @@
 #define SUBROSA_DG_VIEW_SOLVER_CPP_
 
 #include <Eigen/Core>
+#include <Eigen/Eigenvalues>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -217,19 +218,18 @@ struct ViewVariable {
     }
     case ViewVariableEnum::Lambda2:
       if constexpr (SimulationControl::kDimension == 3) {
-        // const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& velocity_gradient =
-        //     VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
-        //         primitive_variable_gradient);
-        // const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> symmetric_part =
-        //     (velocity_gradient + velocity_gradient.transpose()) * 0.5_r;
-        // const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> antisymmetric_part =
-        //     (velocity_gradient - velocity_gradient.transpose()) * 0.5_r;
-        // const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> eigenvalue_matrix =
-        //     symmetric_part * symmetric_part + antisymmetric_part.transpose() * antisymmetric_part;
-        // Eigen::SelfAdjointEigenSolver<Eigen::Matrix<Real, SimulationControl::kDimension,
-        // SimulationControl::kDimension>>
-        //     eigen_solver(eigenvalue_matrix, Eigen::EigenvaluesOnly);
-        // return eigen_solver.eigenvalues()(1);
+        const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& velocity_gradient =
+            VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
+                primitive_variable_gradient);
+        const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> symmetric_part =
+            (velocity_gradient + velocity_gradient.transpose()) * 0.5_r;
+        const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> antisymmetric_part =
+            (velocity_gradient - velocity_gradient.transpose()) * 0.5_r;
+        const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> eigenvalue_matrix =
+            symmetric_part * symmetric_part + antisymmetric_part.transpose() * antisymmetric_part;
+        Eigen::SelfAdjointEigenSolver<Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>>
+            eigen_solver(eigenvalue_matrix, Eigen::EigenvaluesOnly);
+        return eigen_solver.eigenvalues()(1);
       }
     default:
       return 0.0_r;

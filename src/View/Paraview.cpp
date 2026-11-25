@@ -21,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include <vtu11-cpp17.hpp>
 
@@ -75,7 +76,7 @@ inline void View<SimulationControl>::accumulateNodeVariable(
       node_variable(i)(node_index * 3 + 2) = view_variable.get(variable_z, column);
     }
   };
-  for (Isize i = 0; i < static_cast<Isize>(this->variable_type_.size()); i++) {
+  for (Isize i = 0; std::cmp_less(i, this->variable_type_.size()); i++) {
     if (this->variable_type_[static_cast<Usize>(i)] == ViewVariableEnum::Velocity) {
       handle_variable(i, ViewVariableEnum::VelocityX, ViewVariableEnum::VelocityY, ViewVariableEnum::VelocityZ);
     } else if (this->variable_type_[static_cast<Usize>(i)] == ViewVariableEnum::MachNumber) {
@@ -249,7 +250,7 @@ inline void View<SimulationControl>::writeView(const Mesh<SimulationControl>& me
   for (Isize i = 0; i < 3; i++) {
     view_supplemental.data_set_data_[2].emplace_back(force(i));
   }
-  for (Isize i = 0; i < static_cast<Isize>(this->variable_type_.size()); i++) {
+  for (Isize i = 0; std::cmp_less(i, this->variable_type_.size()); i++) {
     view_supplemental.data_set_data_[static_cast<Usize>(i) + 3].assign(
         view_supplemental.node_variable_(i).data(),
         view_supplemental.node_variable_(i).data() + view_supplemental.node_variable_(i).size());

@@ -115,7 +115,7 @@ struct System {
                                        "Agent mode requires an explicit iteration_range in setTimeIntegration().");
         std::exit(EXIT_FAILURE);
       }
-      std::cout << "\nSet time integration end number: ";
+      std::cout << "Set time integration end number: ";
       std::cin >> this->time_integration_.iteration_end_;
     } else {
       this->time_integration_.iteration_start_ = iteration_range.first;
@@ -134,7 +134,7 @@ struct System {
                                        "Agent mode requires an explicit io_interval in setViewConfig().");
         std::exit(EXIT_FAILURE);
       }
-      std::cout << "\nSet view interval: ";
+      std::cout << "Set view interval: ";
       std::cin >> this->view_.io_interval_;
       if (this->view_.io_interval_ == -1) {
         this->view_.io_interval_ = this->time_integration_.iteration_end_;
@@ -167,7 +167,6 @@ struct System {
       RawBinaryCompress::read(this->solver_.raw_binary_path_, this->solver_.raw_binary_ss_);
     }
     this->command_line_.finalizeMesh(this->mesh_.node_number_, this->mesh_.volume_element_number_);
-    this->command_line_.printInformation();
   }
 
   void solve(const bool delete_dir = true) {
@@ -183,7 +182,7 @@ struct System {
       this->solver_.computeDeltaTime(this->mesh_, this->time_integration_);
     }
     this->solver_.raw_binary_ss_.str("");
-    this->solver_.write_raw_binary_future_ = std::async(std::launch::async, []() {});
+    this->solver_.write_raw_binary_future_ = std::async(std::launch::async, [] {});
     if constexpr (SimulationControl::kInitialCondition != InitialConditionEnum::LastStep) {
       this->solver_.writeRawBinary(
           this->view_.output_directory_ / std::format("raw/{}_{}.zst", this->view_.output_file_name_prefix_, 0), 0.0_r);
@@ -248,7 +247,7 @@ struct System {
     this->command_line_.finalizeView();
   }
 
-  explicit System() : command_line_(CommandLineEnum::Open) {}
+  explicit System() : command_line_(CommandLineEnum::Tui) {}
 
   explicit System(const CommandLineEnum command_line_type) : command_line_(command_line_type) {}
 };

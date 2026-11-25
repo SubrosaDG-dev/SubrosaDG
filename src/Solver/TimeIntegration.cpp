@@ -266,7 +266,7 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVo
       Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>&
           variable_residual = this->variable_residual_(i);
       variable_residual.noalias() = this->variable_quadrature_(i) * volume_element_mesh.nodal_gradient_basis_function_;
-      static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I>() {
+      static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I> {
         const Eigen::Map<const Eigen::Matrix<Real, kAdjacencyQuadratureNumber[I], kAdjacencyNodeNumber[I]>>
             nodal_adjacency_basis_function(volume_element_mesh.nodal_adjacency_basis_function_.data() +
                                            VolumeElementTrait::kAdjacencyBasisValueSequence[I]);
@@ -475,7 +475,7 @@ VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementG
                     VolumeElementTrait::kAllBasisFunctionNumber>
           variable_gradient_residual;
       variable_gradient_residual.setZero();
-      static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I>() {
+      static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I> {
         const Eigen::Map<const Eigen::Matrix<Real, kAdjacencyQuadratureNumber[I], kAdjacencyNodeNumber[I]>>
             nodal_adjacency_basis_function(volume_element_mesh.nodal_adjacency_basis_function_.data() +
                                            VolumeElementTrait::kAdjacencyBasisValueSequence[I]);
@@ -502,7 +502,7 @@ VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementG
             this->variable_volume_gradient_basis_function_coefficient_(i);
         if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR1) {
           variable_gradient_residual.setZero();
-          static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I>() {
+          static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I> {
             const Eigen::Map<const Eigen::Matrix<Real, kAdjacencyQuadratureNumber[I], kAdjacencyNodeNumber[I]>>
                 nodal_adjacency_basis_function(volume_element_mesh.nodal_adjacency_basis_function_.data() +
                                                VolumeElementTrait::kAdjacencyBasisValueSequence[I]);
@@ -525,7 +525,7 @@ VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementG
           this->variable_gradient_basis_function_coefficient_(i).noalias() +=
               this->variable_interface_gradient_basis_function_coefficient_(i);
         } else if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
-          static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I>() {
+          static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I> {
             const Eigen::Map<const Eigen::Matrix<Real, kAdjacencyQuadratureNumber[I], kAdjacencyNodeNumber[I]>>
                 nodal_adjacency_basis_function(volume_element_mesh.nodal_adjacency_basis_function_.data() +
                                                VolumeElementTrait::kAdjacencyBasisValueSequence[I]);

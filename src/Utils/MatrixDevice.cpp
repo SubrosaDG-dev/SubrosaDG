@@ -141,7 +141,7 @@ struct StaticMatrix {
 
   Scalar* data() { return this->data_; }
 
-  const Scalar* data() const { return this->data_; }
+  [[nodiscard]] const Scalar* data() const { return this->data_; }
 
   [[nodiscard]] constexpr Isize rows() const { return Rows_; }
 
@@ -201,7 +201,7 @@ struct Matrix {
 
   Scalar* data() { return this->data_; }
 
-  const Scalar* data() const { return this->data_; }
+  [[nodiscard]] const Scalar* data() const { return this->data_; }
 
   [[nodiscard]] constexpr Isize rows() const { return Rows; }
 
@@ -253,7 +253,7 @@ struct Array {
 
   Scalar* data() { return this->data_; }
 
-  const Scalar* data() const { return this->data_; }
+  [[nodiscard]] const Scalar* data() const { return this->data_; }
 
   Scalar& operator()(const Isize index)
     requires(!HasScalar<T>)
