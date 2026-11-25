@@ -13,6 +13,8 @@
     ] },
     { "include": ["<sycl/detail/iostream_proxy.hpp>", "private", "<iostream>", "public"] },
     { "include": ["@<(oneapi/)?tbb/.*>", "private", "<oneapi/tbb.h>", "public"] },
+    { "include": ["<nlohmann/detail/json_ref.hpp>", "private", "<nlohmann/json.hpp>", "public"] },
+    { "include": ["<nlohmann/json_fwd.hpp>", "private", "<nlohmann/json.hpp>", "public"] },
     { "symbol": ["abs", "private", "<cmath>", "public"] },
     { "symbol": ["EXIT_SUCCESS", "private", "<cstdlib>", "public"] },
     { "symbol": ["EXIT_FAILURE", "private", "<cstdlib>", "public"] },
