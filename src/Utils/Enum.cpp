@@ -14,16 +14,13 @@
 #define SUBROSA_DG_ENUM_CPP_
 
 #include <cstdint>
-#include <magic_enum/magic_enum.hpp>
-
-using namespace magic_enum::bitwise_operators;
 
 namespace SubrosaDG {
 
 enum class CommandLineEnum : std::uint8_t {
-  Open,
-  Close,
+  Tui,
   Agent,
+  Close,
 };
 
 enum class DimensionEnum : std::uint8_t {
