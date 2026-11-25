@@ -573,6 +573,14 @@ struct CommandLineTui {
     bool can_plot_{false};
   };
 
+  struct VerticalScale {
+    int stride_{1};
+    int tick_intervals_{1};
+    int rows_per_tick_{1};
+    double anchor_dot_y_{0.0};
+    double dots_per_decade_{4.0};
+  };
+
   ResidualHistory<kVariableNumber> history_;
   Real delta_time_{0.0_r};
   Real cfl_{0.0_r};
@@ -838,10 +846,39 @@ struct CommandLineTui {
     }
   }
 
-  [[nodiscard]] int mapLogToDotY(const double log10_value, const int dot_height) const {
-    const double span = static_cast<double>(this->y_hi_ - this->y_lo_);
-    const double normalized = std::clamp((static_cast<double>(this->y_hi_) - log10_value) / span, 0.0, 1.0);
-    return static_cast<int>(std::lround(normalized * static_cast<double>(dot_height - 1)));
+  [[nodiscard]] VerticalScale computeVerticalScale(const int plot_h) const {
+    const int decades = std::max(1, this->y_hi_ - this->y_lo_);
+    const int available_rows = std::max(1, plot_h - 1);
+    const int max_intervals = std::max(1, available_rows / 2);
+
+    int stride = 1;
+    int tick_intervals = decades;
+    constexpr std::array<int, 8> kStrides{1, 2, 3, 4, 5, 8, 10, 16};
+    for (const int candidate : kStrides) {
+      stride = candidate;
+      tick_intervals = (decades + candidate - 1) / candidate;
+      if (tick_intervals <= max_intervals) {
+        break;
+      }
+    }
+    const int rows_per_tick = std::max(1, available_rows / tick_intervals);
+    // Anchor y_lo_ at the vertical center of the bottom character row so every tick lands on an
+    // exact integer row spacing while keeping any indivisible remainder as blank top margin.
+    const double anchor_dot_y = static_cast<double>(4 * (plot_h - 1)) + 1.5;
+    const double dots_per_decade = static_cast<double>(4 * rows_per_tick) / static_cast<double>(stride);
+    return VerticalScale{
+        .stride_ = stride,
+        .tick_intervals_ = tick_intervals,
+        .rows_per_tick_ = rows_per_tick,
+        .anchor_dot_y_ = anchor_dot_y,
+        .dots_per_decade_ = dots_per_decade,
+    };
+  }
+
+  [[nodiscard]] int mapLogToDotY(const double log10_value, const int dot_height, const VerticalScale& y_scale) const {
+    const double dot_y =
+        y_scale.anchor_dot_y_ - (log10_value - static_cast<double>(this->y_lo_)) * y_scale.dots_per_decade_;
+    return std::clamp(static_cast<int>(std::lround(dot_y)), 0, dot_height - 1);
   }
 
   void computeHorizontalRange(int& x_min, int& x_max) const {
@@ -861,7 +898,8 @@ struct CommandLineTui {
     return std::clamp(static_cast<int>(std::floor(pos)), 0, dot_w - 1);
   }
 
-  void rasterizeCurves(const int plot_w, const int plot_h, const int x_min, const int x_max) {
+  void rasterizeCurves(const int plot_w, const int plot_h, const int x_min, const int x_max,
+                       const VerticalScale& y_scale) {
     this->canvas_.resizeAndClear(plot_w, plot_h);
     if (this->history_.buckets_.empty()) {
       return;
@@ -922,8 +960,8 @@ struct CommandLineTui {
       for (int c = 0; c <= max_reached_col; c++) {
         const std::size_t idx = static_cast<std::size_t>(c);
         if (this->col_has_data_[idx] != 0U) {
-          const int y_top = this->mapLogToDotY(std::log10(static_cast<double>(this->col_max_[idx])), dot_h);
-          const int y_bot = this->mapLogToDotY(std::log10(static_cast<double>(this->col_min_[idx])), dot_h);
+          const int y_top = this->mapLogToDotY(std::log10(static_cast<double>(this->col_max_[idx])), dot_h, y_scale);
+          const int y_bot = this->mapLogToDotY(std::log10(static_cast<double>(this->col_min_[idx])), dot_h, y_scale);
           int draw_top = y_top;
           int draw_bot = y_bot;
           if (have_prev) {
@@ -944,7 +982,7 @@ struct CommandLineTui {
           last_valid_value = 0.0_r;
         } else if (last_valid_value > 0.0_r) {
           // Sparse early run: hold predecessor bucket's last valid value across empty columns.
-          const int y = this->mapLogToDotY(std::log10(static_cast<double>(last_valid_value)), dot_h);
+          const int y = this->mapLogToDotY(std::log10(static_cast<double>(last_valid_value)), dot_h, y_scale);
           this->canvas_.setDot(c, y, color_index);
           prev_y_top = y;
           prev_y_bot = y;
@@ -985,32 +1023,19 @@ struct CommandLineTui {
     }
   }
 
-  void prepareVerticalTicks(const int plot_h) {
+  void prepareVerticalTicks(const int plot_h, const VerticalScale& y_scale) {
     const std::size_t row_count = static_cast<std::size_t>(plot_h);
     this->y_tick_row_exponent_.assign(row_count, 0);
     this->y_tick_row_has_label_.assign(row_count, std::uint8_t{0});
 
-    const int decades = this->y_hi_ - this->y_lo_;
-    const int max_ticks = std::max(2, (plot_h + 1) / 2);
-    int stride = 1;
-    constexpr std::array<int, 8> kStrides{1, 2, 3, 4, 5, 8, 10, 16};
-    for (const int candidate : kStrides) {
-      stride = candidate;
-      if ((decades / candidate) + 1 <= max_ticks) {
+    for (int i = 0; i <= y_scale.tick_intervals_; i++) {
+      const int row = (plot_h - 1) - i * y_scale.rows_per_tick_;
+      if (row < 0) {
         break;
       }
-    }
-    const int dot_h = plot_h * 4;
-    for (int exponent = this->y_hi_; exponent >= this->y_lo_; exponent -= stride) {
-      const std::size_t idx = static_cast<std::size_t>(this->mapLogToDotY(static_cast<double>(exponent), dot_h) / 4);
-      if (this->y_tick_row_has_label_[idx] == 0U) {
-        this->y_tick_row_exponent_[idx] = exponent;
-        this->y_tick_row_has_label_[idx] = 1U;
-      }
-    }
-    if (this->y_tick_row_has_label_[row_count - 1U] == 0U && this->y_tick_row_has_label_[row_count - 2U] == 0U) {
-      this->y_tick_row_exponent_[row_count - 1U] = this->y_lo_;
-      this->y_tick_row_has_label_[row_count - 1U] = 1U;
+      const std::size_t idx = static_cast<std::size_t>(row);
+      this->y_tick_row_exponent_[idx] = this->y_lo_ + i * y_scale.stride_;
+      this->y_tick_row_has_label_[idx] = 1U;
     }
   }
 
@@ -1965,8 +1990,9 @@ struct CommandLineTui {
     const FrameMetrics frame = this->computeFrameMetrics(layout, latest_residual, residual_step, now);
 
     if (frame.can_plot_) {
-      this->rasterizeCurves(frame.plot_w_, frame.plot_h_, frame.x_min_, frame.x_max_);
-      this->prepareVerticalTicks(frame.plot_h_);
+      const VerticalScale y_scale = this->computeVerticalScale(frame.plot_h_);
+      this->rasterizeCurves(frame.plot_w_, frame.plot_h_, frame.x_min_, frame.x_max_, y_scale);
+      this->prepareVerticalTicks(frame.plot_h_, y_scale);
       this->prepareHorizontalTicks(layout.left_outer_w_ - 2, frame.plot_w_, frame.x_min_, frame.x_max_);
     }
     if (layout.show_throughput_) {
