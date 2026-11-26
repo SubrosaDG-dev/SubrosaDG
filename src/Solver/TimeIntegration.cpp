@@ -38,18 +38,22 @@ struct TimeIntegrationBase {
   int iteration_end_;
   int iteration_{0};
   Real courant_friedrichs_lewy_number_;
-  Real delta_time_{0.0};
+  Real delta_time_{0.0_r};
+  Real time_start_{0.0_r};
 };
 
+template <typename SimulationControl, TimeIntegrationEnum TimeIntegrationType = SimulationControl::kTimeIntegration>
+struct TimeIntegrationData;
+
 template <typename SimulationControl>
-struct TimeIntegration<SimulationControl, TimeIntegrationEnum::ForwardEuler> : TimeIntegrationBase {
+struct TimeIntegrationData<SimulationControl, TimeIntegrationEnum::ForwardEuler> : TimeIntegrationBase {
   static constexpr int kStep = 1;
   static constexpr std::array<std::array<Real, 3>, kStep> kStepCoefficients{{{1.0_r, 0.0_r, 1.0_r}}};
   static constexpr std::array<Real, kStep> kButcherCoefficients{0.0_r};
 };
 
 template <typename SimulationControl>
-struct TimeIntegration<SimulationControl, TimeIntegrationEnum::HeunRK2> : TimeIntegrationBase {
+struct TimeIntegrationData<SimulationControl, TimeIntegrationEnum::HeunRK2> : TimeIntegrationBase {
   static constexpr int kStep = 2;
   static constexpr std::array<std::array<Real, 3>, kStep> kStepCoefficients{
       {{1.0_r, 0.0_r, 1.0_r}, {0.5_r, 0.5_r, 0.5_r}}};
@@ -57,7 +61,7 @@ struct TimeIntegration<SimulationControl, TimeIntegrationEnum::HeunRK2> : TimeIn
 };
 
 template <typename SimulationControl>
-struct TimeIntegration<SimulationControl, TimeIntegrationEnum::SSPRK3> : TimeIntegrationBase {
+struct TimeIntegrationData<SimulationControl, TimeIntegrationEnum::SSPRK3> : TimeIntegrationBase {
   static constexpr int kStep = 3;
   static constexpr std::array<std::array<Real, 3>, kStep> kStepCoefficients{
       {{1.0_r, 0.0_r, 1.0_r},
@@ -65,6 +69,128 @@ struct TimeIntegration<SimulationControl, TimeIntegrationEnum::SSPRK3> : TimeInt
        {1.0_r / 3.0_r, 2.0_r / 3.0_r, 2.0_r / 3.0_r}}};
   static constexpr std::array<Real, kStep> kButcherCoefficients{0.0_r, 1.0_r, 0.5_r};
 };
+
+template <typename SimulationControl, TimeIntegrationEnum TimeIntegrationType>
+struct TimeIntegration : TimeIntegrationData<SimulationControl, TimeIntegrationType> {
+  [[nodiscard]] Real getTime(const int iteration) const {
+    return this->time_start_ + static_cast<Real>(iteration - this->iteration_start_) * this->delta_time_;
+  }
+
+  [[nodiscard]] Real getStageTime(const int rk_step) const {
+    return this->time_start_ +
+           (static_cast<Real>(this->iteration_ - this->iteration_start_) +
+            TimeIntegration<SimulationControl>::kButcherCoefficients[static_cast<Usize>(rk_step)]) *
+               this->delta_time_;
+  }
+
+  inline void readTime(Solver<SimulationControl>& solver);
+
+  inline void computeDeltaTime(const Mesh<SimulationControl>& mesh, Solver<SimulationControl>& solver);
+};
+
+template <typename SimulationControl, TimeIntegrationEnum TimeIntegrationType>
+inline void TimeIntegration<SimulationControl, TimeIntegrationType>::readTime(Solver<SimulationControl>& solver) {
+  solver.raw_binary_ss_.seekg(0, std::ios::beg);
+  solver.raw_binary_ss_.read(reinterpret_cast<char*>(&this->time_start_), kRealSize);
+  if constexpr (SimulationControl::kInitialCondition == InitialConditionEnum::LastStep) {
+    solver.raw_binary_ss_.read(reinterpret_cast<char*>(&this->delta_time_), kRealSize);
+  }
+}
+
+template <typename VolumeElementTrait, typename SimulationControl>
+inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeVolumeElementDeltaTime(
+    const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh, const Real courant_friedrichs_lewy_number,
+    Real& delta_time) {
+  tbb::combinable<Real> delta_time_combinable(kRealMax);
+  tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
+    for (Isize i = range.begin(); i != range.end(); i++) {
+      const Real inverse_convective_scale = (SimulationControl::kPolynomialOrder + 1) *
+                                            (SimulationControl::kPolynomialOrder + 1) /
+                                            volume_element_mesh.characteristic_length_(i);
+      Real max_spectral_radius = 0.0_r;
+      Real max_diffusivity = 0.0_r;
+      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_conserved_variable;
+      Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> quadrature_node_computational_variable;
+      Eigen::Vector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
+      for (Isize j = 0; j < VolumeElementTrait::kQuadratureNumber; j++) {
+        VolumeElementVariable<VolumeElementTrait, SimulationControl>::getRotationVelocity(
+            volume_element_mesh, *this, quadrature_node_rotation_velocity, i, j);
+        VolumeElementVariable<VolumeElementTrait, SimulationControl>::get(volume_element_mesh, *this,
+                                                                          quadrature_node_conserved_variable, i, j);
+        Variable<SimulationControl>::convertComputationalFromConserved(quadrature_node_conserved_variable,
+                                                                       quadrature_node_computational_variable);
+        const Real sound_speed =
+            PhysicalModel<SimulationControl, PhysicalModelData>::computeSoundSpeedFromDensityPressure(
+                Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+                    quadrature_node_computational_variable),
+                Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+                    quadrature_node_computational_variable));
+        const Real spectral_radius =
+            (Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
+                 quadrature_node_computational_variable) -
+             quadrature_node_rotation_velocity)
+                .norm() +
+            sound_speed;
+        max_spectral_radius = std::max(max_spectral_radius, spectral_radius);
+        if constexpr (IsNS<SimulationControl::kEquationModel>) {
+          const Real density = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+              quadrature_node_computational_variable);
+          const Real temperature =
+              PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
+                  Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+                      quadrature_node_computational_variable));
+          const Real momentum_diffusivity =
+              4.0_r / 3.0_r *
+              PhysicalModel<SimulationControl, PhysicalModelData>::computeDynamicViscosity(temperature) / density;
+          // The energy variable uses e = c_v*T, so its thermal diffusion scale is kappa/(rho*c_v).
+          const Real thermal_diffusivity =
+              PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) /
+              (density * ThermodynamicModel<PhysicalModelData,
+                                            SimulationControl::kThermodynamicModel>::kSpecificHeatConstantVolume);
+          max_diffusivity = std::max({max_diffusivity, momentum_diffusivity, thermal_diffusivity});
+        }
+      }
+      // Kloeckner et al., arXiv:1102.3190, Eq. (2.1): dt ~ 1/(lambda*N^2/h + nu*N^4/h^2), N = p.
+      const Real inverse_delta_time = max_spectral_radius * inverse_convective_scale +
+                                      max_diffusivity * inverse_convective_scale * inverse_convective_scale;
+      delta_time_combinable.local() =
+          std::min(delta_time_combinable.local(), courant_friedrichs_lewy_number / inverse_delta_time);
+    }
+  });
+  delta_time =
+      std::min(delta_time, delta_time_combinable.combine([](const Real a, const Real b) { return std::min(a, b); }));
+}
+
+template <typename SimulationControl, TimeIntegrationEnum TimeIntegrationType>
+inline void TimeIntegration<SimulationControl, TimeIntegrationType>::computeDeltaTime(
+    const Mesh<SimulationControl>& mesh, Solver<SimulationControl>& solver) {
+  this->delta_time_ = kRealMax;
+  if constexpr (SimulationControl::kDimension == 1) {
+    solver.line_.computeVolumeElementDeltaTime(mesh.line_, this->courant_friedrichs_lewy_number_, this->delta_time_);
+  } else if constexpr (SimulationControl::kDimension == 2) {
+    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
+      solver.triangle_.computeVolumeElementDeltaTime(mesh.triangle_, this->courant_friedrichs_lewy_number_,
+                                                     this->delta_time_);
+    }
+    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
+      solver.quadrangle_.computeVolumeElementDeltaTime(mesh.quadrangle_, this->courant_friedrichs_lewy_number_,
+                                                       this->delta_time_);
+    }
+  } else if constexpr (SimulationControl::kDimension == 3) {
+    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
+      solver.tetrahedron_.computeVolumeElementDeltaTime(mesh.tetrahedron_, this->courant_friedrichs_lewy_number_,
+                                                        this->delta_time_);
+    }
+    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
+      solver.pyramid_.computeVolumeElementDeltaTime(mesh.pyramid_, this->courant_friedrichs_lewy_number_,
+                                                    this->delta_time_);
+    }
+    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
+      solver.hexahedron_.computeVolumeElementDeltaTime(mesh.hexahedron_, this->courant_friedrichs_lewy_number_,
+                                                       this->delta_time_);
+    }
+  }
+}
 
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::copyVolumeElementBasisFunctionCoefficient() {
@@ -147,109 +273,6 @@ inline void SolverDevice<SimulationControl>::copyBasisFunctionCoefficient() {
     }
   }
   queue.wait();
-}
-
-template <typename VolumeElementTrait, typename SimulationControl>
-inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeVolumeElementDeltaTime(
-    const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh, const Real courant_friedrichs_lewy_number,
-    Real& delta_time) {
-  tbb::combinable<Real> delta_time_combinable(kRealMax);
-  tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
-    for (Isize i = range.begin(); i != range.end(); i++) {
-      const Real inverse_convective_scale = (SimulationControl::kPolynomialOrder + 1) *
-                                            (SimulationControl::kPolynomialOrder + 1) /
-                                            volume_element_mesh.characteristic_length_(i);
-      Real max_spectral_radius = 0.0_r;
-      Real max_diffusivity = 0.0_r;
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_conserved_variable;
-      Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> quadrature_node_computational_variable;
-      Eigen::Vector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
-      for (Isize j = 0; j < VolumeElementTrait::kQuadratureNumber; j++) {
-        VolumeElementVariable<VolumeElementTrait, SimulationControl>::getRotationVelocity(
-            volume_element_mesh, *this, quadrature_node_rotation_velocity, i, j);
-        VolumeElementVariable<VolumeElementTrait, SimulationControl>::get(volume_element_mesh, *this,
-                                                                          quadrature_node_conserved_variable, i, j);
-        Variable<SimulationControl>::convertComputationalFromConserved(quadrature_node_conserved_variable,
-                                                                       quadrature_node_computational_variable);
-        const Real sound_speed =
-            PhysicalModel<SimulationControl, PhysicalModelData>::computeSoundSpeedFromDensityPressure(
-                Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                    quadrature_node_computational_variable),
-                Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-                    quadrature_node_computational_variable));
-        const Real spectral_radius =
-            (Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-                 quadrature_node_computational_variable) -
-             quadrature_node_rotation_velocity)
-                .norm() +
-            sound_speed;
-        max_spectral_radius = std::max(max_spectral_radius, spectral_radius);
-        if constexpr (IsNS<SimulationControl::kEquationModel>) {
-          const Real density = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-              quadrature_node_computational_variable);
-          const Real temperature =
-              PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
-                  Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                      quadrature_node_computational_variable));
-          const Real momentum_diffusivity =
-              4.0_r / 3.0_r *
-              PhysicalModel<SimulationControl, PhysicalModelData>::computeDynamicViscosity(temperature) / density;
-          // The energy variable uses e = c_v*T, so its thermal diffusion scale is kappa/(rho*c_v).
-          const Real thermal_diffusivity =
-              PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) /
-              (density * ThermodynamicModel<PhysicalModelData,
-                                            SimulationControl::kThermodynamicModel>::kSpecificHeatConstantVolume);
-          max_diffusivity = std::max({max_diffusivity, momentum_diffusivity, thermal_diffusivity});
-        }
-      }
-      // Kloeckner et al., arXiv:1102.3190, Eq. (2.1): dt ~ 1/(lambda*N^2/h + nu*N^4/h^2), N = p.
-      const Real inverse_delta_time = max_spectral_radius * inverse_convective_scale +
-                                      max_diffusivity * inverse_convective_scale * inverse_convective_scale;
-      delta_time_combinable.local() =
-          std::min(delta_time_combinable.local(), courant_friedrichs_lewy_number / inverse_delta_time);
-    }
-  });
-  delta_time =
-      std::min(delta_time, delta_time_combinable.combine([](const Real a, const Real b) { return std::min(a, b); }));
-}
-
-template <typename SimulationControl>
-inline void Solver<SimulationControl>::computeDeltaTime(const Mesh<SimulationControl>& mesh,
-                                                        TimeIntegration<SimulationControl>& time_integration) {
-  if constexpr (SimulationControl::kInitialCondition == InitialConditionEnum::LastStep) {
-    this->raw_binary_ss_.seekg(0, std::ios::beg);
-    this->raw_binary_ss_.read(reinterpret_cast<char*>(&time_integration.delta_time_),
-                              static_cast<std::streamsize>(sizeof(Real)));
-    time_integration.delta_time_ /= static_cast<Real>(time_integration.iteration_start_);
-  } else {
-    time_integration.delta_time_ = kRealMax;
-    if constexpr (SimulationControl::kDimension == 1) {
-      this->line_.computeVolumeElementDeltaTime(mesh.line_, time_integration.courant_friedrichs_lewy_number_,
-                                                time_integration.delta_time_);
-    } else if constexpr (SimulationControl::kDimension == 2) {
-      if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-        this->triangle_.computeVolumeElementDeltaTime(mesh.triangle_, time_integration.courant_friedrichs_lewy_number_,
-                                                      time_integration.delta_time_);
-      }
-      if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-        this->quadrangle_.computeVolumeElementDeltaTime(
-            mesh.quadrangle_, time_integration.courant_friedrichs_lewy_number_, time_integration.delta_time_);
-      }
-    } else if constexpr (SimulationControl::kDimension == 3) {
-      if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-        this->tetrahedron_.computeVolumeElementDeltaTime(
-            mesh.tetrahedron_, time_integration.courant_friedrichs_lewy_number_, time_integration.delta_time_);
-      }
-      if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-        this->pyramid_.computeVolumeElementDeltaTime(mesh.pyramid_, time_integration.courant_friedrichs_lewy_number_,
-                                                     time_integration.delta_time_);
-      }
-      if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-        this->hexahedron_.computeVolumeElementDeltaTime(
-            mesh.hexahedron_, time_integration.courant_friedrichs_lewy_number_, time_integration.delta_time_);
-      }
-    }
-  }
 }
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -961,23 +984,16 @@ inline void SolverDevice<SimulationControl>::transferCoefficientToHost(Solver<Si
 }
 
 template <typename SimulationControl>
-[[nodiscard]] inline Real getStageTime(const TimeIntegration<SimulationControl>& time_integration, const int rk_step) {
-  return (static_cast<Real>(time_integration.iteration_) +
-          TimeIntegration<SimulationControl>::kButcherCoefficients[static_cast<Usize>(rk_step)]) *
-         time_integration.delta_time_;
-}
-
-template <typename SimulationControl>
 inline void Solver<SimulationControl>::stepSolver(Mesh<SimulationControl>& mesh,
                                                   const SourceTerm<SimulationControl>& source_term,
                                                   const TimeIntegration<SimulationControl>& time_integration) {
   this->copyBasisFunctionCoefficient();
   for (int i = 0; i < TimeIntegration<SimulationControl>::kStep; i++) {
-    const Real stage_time = getStageTime(time_integration, i);
+    const Real stage_time = time_integration.getStageTime(i);
+    this->rotateMesh(mesh, stage_time);
     if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::TimeVarying) {
       this->updateBoundaryVariable(mesh, stage_time);
     }
-    this->rotateMesh(mesh, stage_time);
     this->updateInterfaceVariable(mesh);
     this->computeVolumeGradientQuadrature(mesh);
     this->computeAdjacencyGradientQuadrature(mesh);
@@ -997,8 +1013,11 @@ inline void SolverDevice<SimulationControl>::stepSolver(MeshDevice<SimulationCon
                                                         const TimeIntegration<SimulationControl>& time_integration) {
   this->copyBasisFunctionCoefficient();
   for (int i = 0; i < TimeIntegration<SimulationControl>::kStep; i++) {
-    const Real stage_time = getStageTime(time_integration, i);
+    const Real stage_time = time_integration.getStageTime(i);
     this->rotateMesh(mesh, stage_time);
+    if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::TimeVarying) {
+      this->updateBoundaryVariable(mesh, stage_time);
+    }
     this->updateInterfaceVariable(mesh);
     this->computeVolumeGradientQuadrature(mesh);
     this->computeAdjacencyGradientQuadrature(mesh);

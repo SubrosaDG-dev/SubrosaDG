@@ -70,6 +70,8 @@
 
 using namespace SubrosaDG::Literals;
 
+void generateGeometry();
+
 void generateMesh(const std::filesystem::path& mesh_file_path);
 
 #endif  // SUBROSA_DG_CPP_

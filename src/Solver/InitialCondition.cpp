@@ -190,33 +190,6 @@ inline void AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::in
     this->interface_right_conserved_variable_gradient_.resize(2 * this->interface_number_);
   }
   this->boundary_dummy_right_computational_variable_.resize(this->boundary_number_);
-  tbb::parallel_for(
-      tbb::blocked_range<Isize>(0, adjacency_element_mesh.boundary_number_),
-      [&](const tbb::blocked_range<Isize>& range) -> void {
-        for (Isize i = range.begin(); i != range.end(); i++) {
-          const Isize gmsh_physical_index =
-              adjacency_element_mesh.gmsh_physical_index_(i + adjacency_element_mesh.interior_number_);
-          Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber> boundary_dummy_right_primitive_variable;
-          Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>
-              boundary_dummy_right_computational_variable;
-          for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
-            if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::Steady) {
-              BoundaryCondition<SimulationControl>::computePrimitiveFromCoordinate(
-                  adjacency_element_mesh.quadrature_node_coordinate_(i + adjacency_element_mesh.interior_number_)
-                      .col(j),
-                  boundary_dummy_right_primitive_variable, gmsh_physical_index);
-            } else if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::TimeVarying) {
-              BoundaryCondition<SimulationControl>::computePrimitiveFromCoordinate(
-                  adjacency_element_mesh.quadrature_node_coordinate_(i + adjacency_element_mesh.interior_number_)
-                      .col(j),
-                  boundary_dummy_right_primitive_variable, 0.0_r, gmsh_physical_index);
-            }
-            Variable<SimulationControl>::convertComputationalFromPrimitive(boundary_dummy_right_primitive_variable,
-                                                                           boundary_dummy_right_computational_variable);
-            this->boundary_dummy_right_computational_variable_(i).col(j) = boundary_dummy_right_computational_variable;
-          }
-        }
-      });
 }
 
 template <typename AdjacencyElementTrait, typename SimulationControl>
@@ -239,10 +212,12 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::transfer
     this->interface_right_conserved_variable_gradient_.resize(2 * this->interface_number_);
   }
   this->boundary_dummy_right_computational_variable_.resize(this->boundary_number_);
-  Utils::transferToDevice<Real, SimulationControl::kComputationalVariableNumber,
-                          AdjacencyElementTrait::kQuadratureNumber>(
-      adjacency_element_solver.boundary_dummy_right_computational_variable_,
-      this->boundary_dummy_right_computational_variable_);
+  if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::Steady) {
+    Utils::transferToDevice<Real, SimulationControl::kComputationalVariableNumber,
+                            AdjacencyElementTrait::kQuadratureNumber>(
+        adjacency_element_solver.boundary_dummy_right_computational_variable_,
+        this->boundary_dummy_right_computational_variable_);
+  }
 }
 
 template <typename SimulationControl>
@@ -279,7 +254,7 @@ inline void Solver<SimulationControl>::initializeSolver(const Mesh<SimulationCon
 
 template <typename SimulationControl>
 inline void Solver<SimulationControl>::initializeBasisFunctionCoefficient(const Mesh<SimulationControl>& mesh) {
-  this->raw_binary_ss_.seekg(kRealSize, std::ios::beg);
+  this->raw_binary_ss_.seekg(2 * kRealSize, std::ios::beg);
   if constexpr (SimulationControl::kDimension == 1) {
     InitialCondition<SimulationControl>::getVariableBasisFunctionCoefficient(
         mesh.line_, this->line_.variable_basis_function_coefficient_, this->raw_binary_ss_);

@@ -583,6 +583,7 @@ struct CommandLineTui {
 
   ResidualHistory<kVariableNumber> history_;
   Real delta_time_{0.0_r};
+  Real time_start_{0.0_r};
   Real cfl_{0.0_r};
   Clock::time_point phase_start_{Clock::now()};
   Clock::time_point last_render_;
@@ -741,12 +742,14 @@ struct CommandLineTui {
   }
 
   void initializeSolver(const int iteration_start, const int iteration_end, const Real delta_time,
-                        const int error_output_interval, const std::filesystem::path& output_directory,
-                        const Clock::time_point phase_start, const Real cfl = 0.0_r) {
+                        const Real time_start, const int error_output_interval,
+                        const std::filesystem::path& output_directory, const Clock::time_point phase_start,
+                        const Real cfl = 0.0_r) {
     this->iteration_start_ = iteration_start;
     this->iteration_end_ = iteration_end;
     this->current_step_ = iteration_start;
     this->delta_time_ = delta_time;
+    this->time_start_ = time_start;
     this->cfl_ = cfl;
     this->error_output_interval_ = std::max(error_output_interval, 1);
     this->solver_output_directory_ = output_directory;
@@ -1285,7 +1288,8 @@ struct CommandLineTui {
     }
 
     if (this->phase_ == PhaseEnum::Solver || this->phase_ == PhaseEnum::SolverFinished) {
-      const Real sim_time = static_cast<Real>(this->current_step_) * this->delta_time_;
+      const Real sim_time =
+          this->time_start_ + static_cast<Real>(this->current_step_ - this->iteration_start_) * this->delta_time_;
       const std::string rate_text = (frame.cur_rate_ > 0.0) ? std::format("{:.1f} st/s", frame.cur_rate_) : "-- st/s";
 
       line.appendText("Step ", TerminalPalette::kMutedFg);
@@ -2061,7 +2065,8 @@ struct CommandLineTui {
       } else if (this->solver_completed_) {
         status = "completed";
       }
-      const Real sim_time = static_cast<Real>(this->current_step_) * this->delta_time_;
+      const Real sim_time =
+          this->time_start_ + static_cast<Real>(this->current_step_ - this->iteration_start_) * this->delta_time_;
       std::format_to(std::back_inserter(summary), "Solver: {} | Step {}/{} (t={:.3e}, dt={:.2e}) | Wall {} | out: {}\n",
                      status, this->current_step_, this->iteration_end_, sim_time, this->delta_time_,
                      TuiFormat::formatDuration(this->solver_elapsed_s_),
@@ -2101,6 +2106,7 @@ struct CommandLine {
 
   CommandLineEnum command_line_type_;
   Real delta_time_{0.0_r};
+  Real time_start_{0.0_r};
 
   Clock::time_point run_start_{Clock::now()};
   Clock::time_point phase_start_{run_start_};
@@ -2184,7 +2190,7 @@ struct CommandLine {
     nlohmann::ordered_json event_json = nlohmann::ordered_json::object({
         {"step", step},
         {"step_end", this->iteration_end_},
-        {"time", static_cast<Real>(step) * this->delta_time_},
+        {"time", this->time_start_ + static_cast<Real>(step - this->iteration_start_) * this->delta_time_},
         {"phase_elapsed_s", CommandLine::getElapsedSeconds(this->phase_start_)},
     });
     if (this->residual_step_ < 0) {
@@ -2253,10 +2259,12 @@ struct CommandLine {
   void initializeSolver(const TimeIntegration<SimulationControl>& time_integration, std::fstream& error_finout,
                         const int error_output_interval, const std::filesystem::path& output_directory = {}) {
     this->delta_time_ = time_integration.delta_time_;
+    this->time_start_ = time_integration.time_start_;
     if constexpr (SimulationControl::kInitialCondition != InitialConditionEnum::LastStep) {
       error_finout << CommandLine::getResidualHeader() << '\n'
                    << CommandLine::getResidualLine(
-                          Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>::Zero(), 0.0_r)
+                          Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>::Zero(),
+                          time_integration.time_start_)
                    << '\n';
     }
     this->phase_start_ = Clock::now();
@@ -2268,8 +2276,9 @@ struct CommandLine {
     if (this->command_line_type_ == CommandLineEnum::Tui) {
       this->tui_->enterAlternateScreen();
       this->tui_->initializeSolver(time_integration.iteration_start_, time_integration.iteration_end_,
-                                   time_integration.delta_time_, error_output_interval, output_directory,
-                                   this->phase_start_, time_integration.courant_friedrichs_lewy_number_);
+                                   time_integration.delta_time_, time_integration.time_start_, error_output_interval,
+                                   output_directory, this->phase_start_,
+                                   time_integration.courant_friedrichs_lewy_number_);
       this->tui_->render(this->latest_residual_, this->residual_step_, this->phase_start_, true);
     } else if (this->command_line_type_ == CommandLineEnum::Agent) {
       this->emitEvent("solver_started", nlohmann::ordered_json::object({
@@ -2285,7 +2294,7 @@ struct CommandLine {
 
   void updateSolver(const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& residual,
                     std::fstream& error_finout, const int step) {
-    const Real time_value = static_cast<Real>(step) * this->delta_time_;
+    const Real time_value = this->time_start_ + static_cast<Real>(step - this->iteration_start_) * this->delta_time_;
     error_finout << CommandLine::getResidualLine(residual, time_value) << '\n';
     if (this->command_line_type_ == CommandLineEnum::Tui) {
       this->latest_residual_ = residual;

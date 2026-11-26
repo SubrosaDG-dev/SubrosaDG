@@ -13,6 +13,8 @@
 #ifndef SUBROSA_DG_SYSTEM_CONTROL_CPP_
 #define SUBROSA_DG_SYSTEM_CONTROL_CPP_
 
+#include <gmsh.h>
+
 #include <Eigen/Core>
 #include <cmath>
 #include <cstdlib>
@@ -54,17 +56,31 @@ struct System {
   SolverDevice<SimulationControl> solver_device_;
 #endif  // SUBROSA_DG_GPU
 
-  void setMesh(const std::filesystem::path& mesh_file_path) {
+  void setMesh(const std::filesystem::path& mesh_file_path,
+               const std::function<void(const std::filesystem::path& mesh_file_path)>& generate_mesh_function)
+    requires(SimulationControl::kInitialCondition == InitialConditionEnum::Function ||
+             SimulationControl::kInitialCondition == InitialConditionEnum::LastStep)
+  {
     this->command_line_.initializeMesh(mesh_file_path);
+    if constexpr (SimulationControl::kInitialCondition == InitialConditionEnum::Function) {
+      generate_mesh_function(mesh_file_path);
+    }
     this->mesh_.initializeMesh(mesh_file_path);
   }
 
-  void setMesh(const std::filesystem::path& mesh_file_path,
-               const std::function<void(const std::filesystem::path& mesh_file_path)>& generate_mesh_function) {
+  void setMesh(const std::filesystem::path& previous_mesh_file_path, const std::filesystem::path& mesh_file_path,
+               const std::function<void()>& generate_geometry_function)
+    requires(SimulationControl::kInitialCondition == InitialConditionEnum::LowOrder &&
+             SimulationControl::kPolynomialOrder > 1)
+  {
     this->command_line_.initializeMesh(mesh_file_path);
-    if constexpr (SimulationControl::kInitialCondition != InitialConditionEnum::LastStep) {
-      generate_mesh_function(mesh_file_path);
-    }
+    generate_geometry_function();
+    // Merging the source MSH restores its physical groups on the reconstructed entities.
+    gmsh::model::removePhysicalGroups();
+    gmsh::merge(previous_mesh_file_path);
+    gmsh::model::mesh::setOrder(SimulationControl::kPolynomialOrder);
+    gmsh::model::mesh::optimize("HighOrder");
+    gmsh::write(mesh_file_path);
     this->mesh_.initializeMesh(mesh_file_path);
   }
 
@@ -172,20 +188,29 @@ struct System {
   void solve(const bool delete_dir = true) {
     bool diverged = false;
     this->solver_.initializeSolver(this->mesh_);
+    if constexpr (SimulationControl::kInitialCondition == InitialConditionEnum::LastStep ||
+                  SimulationControl::kInitialCondition == InitialConditionEnum::LowOrder) {
+      this->time_integration_.readTime(this->solver_);
+    }
     this->solver_.initializeBasisFunctionCoefficient(this->mesh_);
-    this->view_.initializeSolverFinout(this->solver_.error_finout_, delete_dir);
+    const Real initial_time = this->time_integration_.getStageTime(0);
+    this->solver_.rotateMesh(this->mesh_, initial_time);
+    if (this->time_integration_.delta_time_ == 0.0_r) {
+      this->time_integration_.computeDeltaTime(this->mesh_, this->solver_);
+    }
+    if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::Steady) {
+      this->solver_.updateBoundaryVariable(this->mesh_, initial_time);
+    }
 #ifdef SUBROSA_DG_GPU
     this->solver_device_.transferSolverToDevice(this->solver_);
 #endif  // SUBROSA_DG_GPU
-    if (this->time_integration_.delta_time_ == 0.0_r) {
-      this->solver_.rotateMesh(this->mesh_, 0.0_r);
-      this->solver_.computeDeltaTime(this->mesh_, this->time_integration_);
-    }
+    this->view_.initializeSolverFinout(this->solver_.error_finout_, delete_dir);
     this->solver_.raw_binary_ss_.str("");
     this->solver_.write_raw_binary_future_ = std::async(std::launch::async, [] {});
     if constexpr (SimulationControl::kInitialCondition != InitialConditionEnum::LastStep) {
       this->solver_.writeRawBinary(
-          this->view_.output_directory_ / std::format("raw/{}_{}.zst", this->view_.output_file_name_prefix_, 0), 0.0_r);
+          this->view_.output_directory_ / std::format("raw/{}_{}.zst", this->view_.output_file_name_prefix_, 0),
+          this->time_integration_.time_start_, this->time_integration_.delta_time_);
     }
     this->command_line_.initializeSolver(this->time_integration_, this->solver_.error_finout_,
                                          this->solver_.error_output_interval_, this->view_.output_directory_);
@@ -214,10 +239,10 @@ struct System {
 #ifdef SUBROSA_DG_GPU
         this->solver_device_.transferCoefficientToHost(this->solver_);
 #endif  // SUBROSA_DG_GPU
-        const Real time = static_cast<Real>(i) * this->time_integration_.delta_time_;
+        const Real time = this->time_integration_.getTime(i);
         this->solver_.writeRawBinary(
             this->view_.output_directory_ / std::format("raw/{}_{}.zst", this->view_.output_file_name_prefix_, i),
-            time);
+            time, this->time_integration_.delta_time_);
       }
     }
     this->solver_.write_raw_binary_future_.get();
