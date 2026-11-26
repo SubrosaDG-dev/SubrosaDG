@@ -1354,8 +1354,7 @@ inline void Solver<SimulationControl>::updateBoundaryVariable(const Mesh<Simulat
 template <typename AdjacencyElementTrait, typename SimulationControl>
 inline void
 AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAdjacencyElementBoundaryVariable(
-    const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh,
-    [[maybe_unused]] const Real time) {
+    const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh, [[maybe_unused]] const Real time) {
   if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::TimeVarying) {
     if (this->boundary_number_ == 0) {
       return;
