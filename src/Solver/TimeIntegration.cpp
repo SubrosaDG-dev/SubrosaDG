@@ -77,10 +77,9 @@ struct TimeIntegration : TimeIntegrationData<SimulationControl, TimeIntegrationT
   }
 
   [[nodiscard]] Real getStageTime(const int rk_step) const {
-    return this->time_start_ +
-           (static_cast<Real>(this->iteration_ - this->iteration_start_) +
-            TimeIntegration<SimulationControl>::kButcherCoefficients[static_cast<Usize>(rk_step)]) *
-               this->delta_time_;
+    return this->time_start_ + (static_cast<Real>(this->iteration_ - this->iteration_start_) +
+                                TimeIntegration<SimulationControl>::kButcherCoefficients[static_cast<Usize>(rk_step)]) *
+                                   this->delta_time_;
   }
 
   inline void readTime(Solver<SimulationControl>& solver);

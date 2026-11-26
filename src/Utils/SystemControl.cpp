@@ -23,6 +23,7 @@
 #include <functional>
 #include <future>
 #include <iostream>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -241,8 +242,8 @@ struct System {
 #endif  // SUBROSA_DG_GPU
         const Real time = this->time_integration_.getTime(i);
         this->solver_.writeRawBinary(
-            this->view_.output_directory_ / std::format("raw/{}_{}.zst", this->view_.output_file_name_prefix_, i),
-            time, this->time_integration_.delta_time_);
+            this->view_.output_directory_ / std::format("raw/{}_{}.zst", this->view_.output_file_name_prefix_, i), time,
+            this->time_integration_.delta_time_);
       }
     }
     this->solver_.write_raw_binary_future_.get();

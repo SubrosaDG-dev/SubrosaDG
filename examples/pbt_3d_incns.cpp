@@ -312,7 +312,18 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   const Eigen::Vector<double, 4> core_coordinate{-kCoreHalfWidth, -kCoreHalfWidth / 3.0, kCoreHalfWidth / 3.0,
                                                  kCoreHalfWidth};
   constexpr std::array<std::array<int, 2>, kCircumferentialBlocks> kCorePerimeterIndex{{
-      {3, 0}, {3, 1}, {3, 2}, {3, 3}, {2, 3}, {1, 3}, {0, 3}, {0, 2}, {0, 1}, {0, 0}, {1, 0}, {2, 0},
+      {3, 0},
+      {3, 1},
+      {3, 2},
+      {3, 3},
+      {2, 3},
+      {1, 3},
+      {0, 3},
+      {0, 2},
+      {0, 1},
+      {0, 0},
+      {1, 0},
+      {2, 0},
   }};
   Eigen::Tensor<int, 3> core_point_tag(4, 4, 2);
   Eigen::Tensor<int, 3> core_x_line_tag(3, 4, 2);
@@ -405,9 +416,9 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   }
   for (int u = 0; u < 3; u++) {
     for (int v = 0; v < 4; v++) {
-      const int curve_loop_tag = gmsh::model::geo::addCurveLoop(
-          {core_x_line_tag(u, v, 0), core_axial_line_tag(u + 1, v), -core_x_line_tag(u, v, 1),
-           -core_axial_line_tag(u, v)});
+      const int curve_loop_tag =
+          gmsh::model::geo::addCurveLoop({core_x_line_tag(u, v, 0), core_axial_line_tag(u + 1, v),
+                                          -core_x_line_tag(u, v, 1), -core_axial_line_tag(u, v)});
       core_x_vertical_surface_tag(u, v) = gmsh::model::geo::addPlaneSurface({curve_loop_tag});
       gmsh::model::geo::mesh::setTransfiniteSurface(core_x_vertical_surface_tag(u, v));
       gmsh::model::geo::mesh::setRecombine(2, core_x_vertical_surface_tag(u, v));
@@ -415,9 +426,9 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   }
   for (int u = 0; u < 4; u++) {
     for (int v = 0; v < 3; v++) {
-      const int curve_loop_tag = gmsh::model::geo::addCurveLoop(
-          {core_y_line_tag(u, v, 0), core_axial_line_tag(u, v + 1), -core_y_line_tag(u, v, 1),
-           -core_axial_line_tag(u, v)});
+      const int curve_loop_tag =
+          gmsh::model::geo::addCurveLoop({core_y_line_tag(u, v, 0), core_axial_line_tag(u, v + 1),
+                                          -core_y_line_tag(u, v, 1), -core_axial_line_tag(u, v)});
       core_y_vertical_surface_tag(u, v) = gmsh::model::geo::addPlaneSurface({curve_loop_tag});
       gmsh::model::geo::mesh::setTransfiniteSurface(core_y_vertical_surface_tag(u, v));
       gmsh::model::geo::mesh::setRecombine(2, core_y_vertical_surface_tag(u, v));
@@ -425,19 +436,19 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   }
   for (int i = 0; i < kCircumferentialBlocks; i++) {
     const auto [u_i, v_i] = kCorePerimeterIndex[static_cast<std::size_t>(i)];
-    const int curve_loop_tag = gmsh::model::geo::addCurveLoop(
-        {core_ring_radial_line_tag(i, 0), stator_axial_line_tag(i, 0, 0), -core_ring_radial_line_tag(i, 1),
-         -core_axial_line_tag(u_i, v_i)});
+    const int curve_loop_tag =
+        gmsh::model::geo::addCurveLoop({core_ring_radial_line_tag(i, 0), stator_axial_line_tag(i, 0, 0),
+                                        -core_ring_radial_line_tag(i, 1), -core_axial_line_tag(u_i, v_i)});
     core_ring_radial_surface_tag(i) = gmsh::model::geo::addPlaneSurface({curve_loop_tag});
     gmsh::model::geo::mesh::setTransfiniteSurface(core_ring_radial_surface_tag(i));
     gmsh::model::geo::mesh::setRecombine(2, core_ring_radial_surface_tag(i));
   }
   for (int u = 0; u < 3; u++) {
     for (int v = 0; v < 3; v++) {
-      const int surface_loop_tag = gmsh::model::geo::addSurfaceLoop(
-          {core_plane_surface_tag(u, v, 0), core_plane_surface_tag(u, v, 1), core_x_vertical_surface_tag(u, v),
-           core_y_vertical_surface_tag(u + 1, v), core_x_vertical_surface_tag(u, v + 1),
-           core_y_vertical_surface_tag(u, v)});
+      const int surface_loop_tag =
+          gmsh::model::geo::addSurfaceLoop({core_plane_surface_tag(u, v, 0), core_plane_surface_tag(u, v, 1),
+                                            core_x_vertical_surface_tag(u, v), core_y_vertical_surface_tag(u + 1, v),
+                                            core_x_vertical_surface_tag(u, v + 1), core_y_vertical_surface_tag(u, v)});
       const int volume_tag = gmsh::model::geo::addVolume({surface_loop_tag});
       gmsh::model::geo::mesh::setTransfiniteVolume(volume_tag);
       physical_group_tag[3].emplace_back(volume_tag);
@@ -447,10 +458,10 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   }
   for (int i = 0; i < kCircumferentialBlocks; i++) {
     const int next = (i + 1) % kCircumferentialBlocks;
-    const int surface_loop_tag = gmsh::model::geo::addSurfaceLoop(
-        {core_ring_plane_surface_tag(i, 0), core_ring_plane_surface_tag(i, 1), core_ring_radial_surface_tag(i),
-         stator_circumferential_surface_tag(i, 0, 0), core_ring_radial_surface_tag(next),
-         get_core_perimeter_vertical_surface(i)});
+    const int surface_loop_tag =
+        gmsh::model::geo::addSurfaceLoop({core_ring_plane_surface_tag(i, 0), core_ring_plane_surface_tag(i, 1),
+                                          core_ring_radial_surface_tag(i), stator_circumferential_surface_tag(i, 0, 0),
+                                          core_ring_radial_surface_tag(next), get_core_perimeter_vertical_surface(i)});
     const int volume_tag = gmsh::model::geo::addVolume({surface_loop_tag});
     gmsh::model::geo::mesh::setTransfiniteVolume(volume_tag);
     physical_group_tag[3].emplace_back(volume_tag);
@@ -851,10 +862,9 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
         center += node_position[current_node] / 4.0;
         shortest_edge = std::min(shortest_edge, (node_position[current_node] - node_position[next_node]).norm());
       }
-      const Eigen::Vector3d inward =
-          surface_index < static_cast<std::size_t>(kCircumferentialBlocks)
-              ? -Eigen::Vector3d{center.x(), center.y(), 0.0}.normalized()
-              : Eigen::Vector3d{0.0, 0.0, 1.0};
+      const Eigen::Vector3d inward = surface_index < static_cast<std::size_t>(kCircumferentialBlocks)
+                                         ? -Eigen::Vector3d{center.x(), center.y(), 0.0}.normalized()
+                                         : Eigen::Vector3d{0.0, 0.0, 1.0};
       const Eigen::Vector3d apex = center + kPyramidHeightRatio * shortest_edge * inward;
       const std::size_t apex_tag = ++max_node_tag;
       apex_node_tag.emplace_back(apex_tag);
