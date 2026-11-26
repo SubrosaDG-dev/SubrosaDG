@@ -81,7 +81,7 @@ int main(int argc, char* argv[]) {
   return EXIT_SUCCESS;
 }
 
-void generateMesh(const std::filesystem::path& mesh_file_path) {
+void generateGeometry() {
   const double x = std::numbers::sqrt3_v<double> / 6.0;
   Eigen::Vector<double, 4> farfield_point_coordinate;
   Eigen::Vector<double, 2> sphere_point_coordinate;
@@ -387,6 +387,10 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   gmsh::model::addPhysicalGroup(2, physical_group_tag[0], 1, "bc-1");
   gmsh::model::addPhysicalGroup(2, physical_group_tag[1], 2, "bc-2");
   gmsh::model::addPhysicalGroup(3, physical_group_tag[2], 3, "vc-1");
+}
+
+void generateMesh(const std::filesystem::path& mesh_file_path) {
+  generateGeometry();
   gmsh::model::mesh::generate(SimulationControl::kDimension);
   gmsh::model::mesh::setOrder(SimulationControl::kPolynomialOrder);
   gmsh::model::mesh::optimize("HighOrder");

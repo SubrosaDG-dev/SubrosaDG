@@ -43,6 +43,16 @@ inline constexpr double kBladeHeight = 1.02;
 inline constexpr double kBladeThicknessRatio = 0.15;
 inline constexpr double kBladePitch = 6.0 * std::numbers::pi_v<double> / 180.0;
 inline constexpr double kInterfaceRadius = 1.5 * kRotorRadius;
+// The cylinder height and support dimensions are not dimensioned in the journal paper.
+inline constexpr double kInterfaceHeight = kBladeHeight;
+inline constexpr double kMountingChordFraction = 0.25;
+inline constexpr double kShaftRadius = 0.04;
+inline constexpr double kShaftHeight = 0.6;
+inline constexpr double kArmSpan = 0.35;
+inline constexpr double kArmWidth = 0.04;
+inline constexpr double kArmThickness = 0.02;
+inline constexpr double kBladeSize = 0.0125;
+inline constexpr double kSupportSize = 0.023;
 // The thesis confirms 7 m/s; the journal's isolated 10 m/s statement is inconsistent with TSR = 2.29.
 inline constexpr SubrosaDG::Real kInflowVelocity = 7.0_r;
 inline constexpr SubrosaDG::Real kTipSpeedRatio = 2.29_r;
@@ -102,7 +112,7 @@ int main(int argc, char* argv[]) {
   return EXIT_SUCCESS;
 }
 
-void generateMesh(const std::filesystem::path& mesh_file_path) {
+void generateGeometry() {
   // Elsakka et al. (2021), IJRER 11(1), pp. 276-293, Figures 1, 2, 14 and 15.
   // Upper half of the rotor; z = 0 is the mid-span symmetry plane. Lengths are in metres.
   constexpr double kRotorDiameter = 2.0 * kRotorRadius;
@@ -110,23 +120,10 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   constexpr double kOutletDistance = 5.0 * kRotorDiameter;
   constexpr double kFarfieldHalfWidth = 3.0 * kRotorDiameter;
   constexpr double kFarfieldHeight = 3.0 * kRotorDiameter;
-  // The cylinder height and support dimensions are not dimensioned in the journal paper.
-  constexpr double kInterfaceHeight = kBladeHeight;
   constexpr double kCoreHalfWidth = 0.6;
-  constexpr double kRotorBulkSize = 0.22;
-  constexpr double kBladeSize = 0.0125;
-  constexpr double kSupportSize = 0.023;
-  constexpr double kSizeGrowth = 0.35;
-  constexpr double kMountingChordFraction = 0.25;
-  constexpr double kShaftRadius = 0.04;
-  constexpr double kShaftHeight = 0.6;
-  constexpr double kArmSpan = 0.35;
-  constexpr double kArmWidth = 0.04;
-  constexpr double kArmThickness = 0.02;
   constexpr int kProfileSamples = 90;
   constexpr int kBladeSideCells = 40;
   constexpr double kProfileBump = 0.4;
-  constexpr double kPyramidHeightRatio = 0.15;
   // Block counts control the structured mesh independently of the body-size callback.
   constexpr int kCircumferentialCells = 12;  // Per quadrant.
   constexpr int kCoreRadialCells = 4;
@@ -511,6 +508,28 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   }
   gmsh::model::addPhysicalGroup(3, physical_group_tag[3], 4, "vc-1");
   gmsh::model::addPhysicalGroup(3, physical_group_tag[4], 5, "rc-1");
+}
+
+void generateMesh(const std::filesystem::path& mesh_file_path) {
+  generateGeometry();
+  constexpr double kRotorBulkSize = 0.22;
+  constexpr double kSizeGrowth = 0.35;
+  constexpr double kPyramidHeightRatio = 0.15;
+  const double blade_pitch_cosine = std::cos(kBladePitch);
+  const double blade_pitch_sine = std::sin(kBladePitch);
+  std::vector<int> rotor_volume_tags;
+  gmsh::model::getEntitiesForPhysicalGroup(3, 5, rotor_volume_tags);
+  const int rotor_volume_tag = rotor_volume_tags[0];
+  gmsh::vectorpair rotor_boundary;
+  gmsh::model::getBoundary({{3, rotor_volume_tag}}, rotor_boundary, false, false, false);
+  std::vector<int> interface_surface_tag;
+  for (const std::pair<int, int>& entity : rotor_boundary) {
+    std::vector<int> physical_tags;
+    gmsh::model::getPhysicalGroupsForEntity(entity.first, entity.second, physical_tags);
+    if (physical_tags.empty()) {
+      interface_surface_tag.emplace_back(entity.second);
+    }
+  }
 
   gmsh::model::mesh::setSizeCallback([=]([[maybe_unused]] const int dimension, [[maybe_unused]] const int tag,
                                          const double x, const double y, const double z,
@@ -595,8 +614,9 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
         center += node_position[current_node] / 4.0;
         shortest_edge = std::min(shortest_edge, (node_position[current_node] - node_position[next_node]).norm());
       }
-      const Eigen::Vector3d inward = surface_index < 5 ? Eigen::Vector3d{0.0, 0.0, -1.0}
-                                                       : Eigen::Vector3d{-center.x(), -center.y(), 0.0}.normalized();
+      const Eigen::Vector3d inward = std::abs(center.z() - kInterfaceHeight) < 1.0e-6
+                                         ? Eigen::Vector3d{0.0, 0.0, -1.0}
+                                         : Eigen::Vector3d{-center.x(), -center.y(), 0.0}.normalized();
       const Eigen::Vector3d apex = center + kPyramidHeightRatio * shortest_edge * inward;
       const std::size_t apex_tag = ++max_node_tag;
       apex_node_tag.emplace_back(apex_tag);
