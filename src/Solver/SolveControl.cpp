@@ -601,6 +601,9 @@ struct AdjacencyElementSolverDevice : AdjacencyElementSolverDataDevice<Adjacency
   inline void transferAdjacencyElementSolverToDevice(
       const AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver);
 
+  inline void updateAdjacencyElementBoundaryVariable(
+      const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh, /*const*/ Real time);
+
   inline void updateAdjacencyElementInterfaceVariable(MeshDevice<SimulationControl>& mesh,
                                                       const SolverDevice<SimulationControl>& solver);
 
@@ -791,9 +794,6 @@ struct Solver : SolverData<SimulationControl> {
 
   inline void copyBasisFunctionCoefficient();
 
-  inline void computeDeltaTime(const Mesh<SimulationControl>& mesh,
-                               TimeIntegration<SimulationControl>& time_integration);
-
   inline void rotateMesh(Mesh<SimulationControl>& mesh, /*const*/ Real time);
 
   inline void computeVolumeQuadrature(const Mesh<SimulationControl>& mesh,
@@ -821,7 +821,8 @@ struct Solver : SolverData<SimulationControl> {
 
   inline void readRawBinary(const std::filesystem::path& raw_binary_path, Real& time);
 
-  inline void writeRawBinary(const std::filesystem::path& raw_binary_path, /*const*/ Real time);
+  inline void writeRawBinary(const std::filesystem::path& raw_binary_path, /*const*/ Real time,
+                             /*const*/ Real delta_time);
 };
 
 template <typename SimulationControl>
@@ -871,6 +872,8 @@ struct SolverDevice : SolverDataDevice<SimulationControl> {
   }
 
   inline void transferSolverToDevice(const Solver<SimulationControl>& solver);
+
+  inline void updateBoundaryVariable(const MeshDevice<SimulationControl>& mesh, /*const*/ Real time);
 
   inline void updateInterfaceVariable(MeshDevice<SimulationControl>& mesh);
 

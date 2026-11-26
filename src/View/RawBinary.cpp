@@ -74,7 +74,9 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::readVolu
 template <typename SimulationControl>
 inline void Solver<SimulationControl>::readRawBinary(const std::filesystem::path& raw_binary_path, Real& time) {
   RawBinaryCompress::read(raw_binary_path, this->raw_binary_ss_);
+  this->raw_binary_ss_.seekg(0, std::ios::beg);
   this->raw_binary_ss_.read(reinterpret_cast<char*>(&time), kRealSize);
+  this->raw_binary_ss_.seekg(2 * kRealSize, std::ios::beg);
   if constexpr (SimulationControl::kDimension == 1) {
     this->line_.readVolumeElementRawBinary(this->raw_binary_ss_);
   } else if constexpr (SimulationControl::kDimension == 2) {
@@ -108,12 +110,14 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::writeVol
 }
 
 template <typename SimulationControl>
-inline void Solver<SimulationControl>::writeRawBinary(const std::filesystem::path& raw_binary_path, const Real time) {
+inline void Solver<SimulationControl>::writeRawBinary(const std::filesystem::path& raw_binary_path, const Real time,
+                                                      const Real delta_time) {
   this->write_raw_binary_future_.get();
   this->raw_binary_ss_.clear();
   // The mesh and polynomial order fix the payload size for every frame in this solve.
   this->raw_binary_ss_.seekp(0, std::ios::beg);
   this->raw_binary_ss_.write(reinterpret_cast<const char*>(&time), kRealSize);
+  this->raw_binary_ss_.write(reinterpret_cast<const char*>(&delta_time), kRealSize);
   if constexpr (SimulationControl::kDimension == 1) {
     this->line_.writeVolumeElementRawBinary(this->raw_binary_ss_);
   } else if constexpr (SimulationControl::kDimension == 2) {

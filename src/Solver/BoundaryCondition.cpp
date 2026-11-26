@@ -1176,6 +1176,12 @@ struct BoundaryCondition {
 
 template <typename SimulationControl>
 struct BoundaryConditionDevice {
+  inline static void computePrimitiveFromCoordinate(
+      const Device::StaticVector<Real, SimulationControl::kDimension>& coordinate,
+      Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber>& boundary_primitive_variable,
+      /*const*/ Real time,
+      /*const*/ Isize gmsh_physical_index);
+
   static void computeBoundaryVariable(
       const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
@@ -1342,6 +1348,71 @@ inline void Solver<SimulationControl>::updateBoundaryVariable(const Mesh<Simulat
     if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
       this->quadrangle_.updateAdjacencyElementBoundaryVariable(mesh.quadrangle_, time);
     }
+  }
+}
+
+template <typename AdjacencyElementTrait, typename SimulationControl>
+inline void
+AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAdjacencyElementBoundaryVariable(
+    const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh,
+    [[maybe_unused]] const Real time) {
+  if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::TimeVarying) {
+    if (this->boundary_number_ == 0) {
+      return;
+    }
+    queue.submit([&](sycl::handler& cgh) -> void {
+      cgh.parallel_for(getNdRange(this->boundary_number_), [=, this](sycl::nd_item<1> index) -> void {
+        const auto i = static_cast<Isize>(index.get_global_id(0));
+        if (i >= this->boundary_number_) {
+          return;
+        }
+        const Isize element_index = i + this->interior_number_;
+        const Isize gmsh_physical_index = adjacency_element_mesh.gmsh_physical_index_(element_index);
+        const Device::View<
+            const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>>
+            quadrature_node_coordinate =
+                adjacency_element_mesh.quadrature_node_coordinate_.view(element_index, this->number_);
+        Device::View<Device::Matrix<Real, SimulationControl::kComputationalVariableNumber,
+                                    AdjacencyElementTrait::kQuadratureNumber>>
+            boundary_dummy_right_computational_variable =
+                this->boundary_dummy_right_computational_variable_.view(i, this->boundary_number_);
+        Device::StaticVector<Real, SimulationControl::kDimension> coordinate;
+        Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber> boundary_primitive_variable;
+        Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber> boundary_computational_variable;
+        for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
+          for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+            coordinate(m) = quadrature_node_coordinate(m, j);
+          }
+          BoundaryConditionDevice<SimulationControl>::computePrimitiveFromCoordinate(
+              coordinate, boundary_primitive_variable, time, gmsh_physical_index);
+          VariableDevice<SimulationControl>::convertComputationalFromPrimitive(boundary_primitive_variable,
+                                                                               boundary_computational_variable);
+          for (Isize m = 0; m < SimulationControl::kComputationalVariableNumber; m++) {
+            boundary_dummy_right_computational_variable(m, j) = boundary_computational_variable(m);
+          }
+        }
+      });
+    });
+  }
+}
+
+template <typename SimulationControl>
+inline void SolverDevice<SimulationControl>::updateBoundaryVariable(const MeshDevice<SimulationControl>& mesh,
+                                                                    const Real time) {
+  if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::TimeVarying) {
+    if constexpr (SimulationControl::kDimension == 1) {
+      this->point_.updateAdjacencyElementBoundaryVariable(mesh.point_, time);
+    } else if constexpr (SimulationControl::kDimension == 2) {
+      this->line_.updateAdjacencyElementBoundaryVariable(mesh.line_, time);
+    } else if constexpr (SimulationControl::kDimension == 3) {
+      if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
+        this->triangle_.updateAdjacencyElementBoundaryVariable(mesh.triangle_, time);
+      }
+      if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
+        this->quadrangle_.updateAdjacencyElementBoundaryVariable(mesh.quadrangle_, time);
+      }
+    }
+    queue.wait();
   }
 }
 
