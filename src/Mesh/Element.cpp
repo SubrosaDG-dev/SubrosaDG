@@ -510,12 +510,6 @@ inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
     const auto gmsh_physical_index = static_cast<Usize>(
         physical.gmsh_tag_to_element_physical_information_.at(this->gmsh_tag_(i)).gmsh_physical_index_);
     this->gmsh_physical_index_(i) = static_cast<Isize>(gmsh_physical_index);
-    physical.information_[gmsh_physical_index - 1].element_number_++;
-    physical.information_[gmsh_physical_index - 1].vtk_element_number_ += VolumeElementTrait::kVtkElementNumber;
-    physical.information_[gmsh_physical_index - 1].element_gmsh_type_.emplace_back(VolumeElementTrait::kGmshTypeNumber);
-    physical.information_[gmsh_physical_index - 1].element_gmsh_tag_.emplace_back(this->gmsh_tag_(i));
-    physical.information_[gmsh_physical_index - 1].node_number_ += VolumeElementTrait::kAllNodeNumber;
-    physical.information_[gmsh_physical_index - 1].vtk_node_number_ += VolumeElementTrait::kVtkAllNodeNumber;
     physical.gmsh_tag_to_element_physical_information_[this->gmsh_tag_(i)].element_index_ = i;
     for (Isize j = 0; j < VolumeElementTrait::kAllNodeNumber; j++) {
       const auto node_tag = static_cast<Isize>(
@@ -563,7 +557,6 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementInte
       interior_node_tag[static_cast<Usize>(i * AdjacencyElementTrait::kAllNodeNumber + j)] =
           static_cast<std::size_t>(adjacency_element_information.node_tag_[static_cast<Usize>(j)]);
     }
-    physical.gmsh_tag_to_element_physical_information_[this->gmsh_tag_(element_index)].element_index_ = element_index;
     this->adjacency_right_rotation_(element_index) = adjacency_element_information.right_rotation_;
     this->left_parent_index_each_type_(element_index) =
         physical.gmsh_tag_to_element_physical_information_.at(adjacency_element_information.parent_gmsh_tag_[0])
@@ -633,14 +626,11 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementBoun
     this->gmsh_physical_index_(element_index) = static_cast<Isize>(gmsh_physical_index);
     this->boundary_condition_type_(element_index) =
         physical.information_[gmsh_physical_index - 1].boundary_condition_type_;
-    physical.information_[gmsh_physical_index - 1].element_number_++;
-    physical.information_[gmsh_physical_index - 1].vtk_element_number_ += AdjacencyElementTrait::kVtkElementNumber;
-    physical.information_[gmsh_physical_index - 1].element_gmsh_type_.emplace_back(
-        AdjacencyElementTrait::kGmshTypeNumber);
-    physical.information_[gmsh_physical_index - 1].element_gmsh_tag_.emplace_back(this->gmsh_tag_(element_index));
-    physical.information_[gmsh_physical_index - 1].node_number_ += AdjacencyElementTrait::kAllNodeNumber;
-    physical.information_[gmsh_physical_index - 1].vtk_node_number_ += AdjacencyElementTrait::kVtkAllNodeNumber;
-    physical.gmsh_tag_to_element_physical_information_[this->gmsh_tag_(element_index)].element_index_ = element_index;
+    if constexpr (AdjacencyElementTrait::kDimension >= 1) {
+      physical.information_[gmsh_physical_index - 1]
+          .template getBoundaryIndex<AdjacencyElementTrait::kElementType>()
+          .emplace_back(i);
+    }
     this->left_parent_index_each_type_(element_index) =
         physical.gmsh_tag_to_element_physical_information_.at(adjacency_element_information.parent_gmsh_tag_[0])
             .element_index_;
@@ -674,7 +664,6 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementInte
           static_cast<Isize>(max_tag) + i + 1 + static_cast<Isize>(parent) * this->interface_number_;
       interface_gmsh_tag[static_cast<Usize>(interface_local_index)] =
           static_cast<std::size_t>(this->gmsh_tag_(element_index));
-      physical.gmsh_tag_to_element_physical_information_[this->gmsh_tag_(element_index)].element_index_ = element_index;
       this->interior_condition_type_(element_index) = InteriorConditionEnum::Interface;
       this->boundary_condition_type_(element_index) =
           is_static ? BoundaryConditionEnum::InterfaceStatic : BoundaryConditionEnum::InterfaceRotate;

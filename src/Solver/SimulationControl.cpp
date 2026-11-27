@@ -14,8 +14,11 @@
 #define SUBROSA_DG_SIMULATION_CONTROL_CPP_
 
 #include <array>
+#include <cstdint>
 #include <magic_enum/magic_enum.hpp>
 #include <numeric>
+#include <string_view>
+#include <type_traits>
 
 #include "Utils/BasicDataType.cpp"
 #include "Utils/Enum.cpp"
@@ -1243,6 +1246,21 @@ getAdjacencyElementViewNodeSequenceInParent([[maybe_unused]] const int parent, c
         }
       }
     }
+  }
+}
+
+template <typename Scalar>
+consteval std::string_view getVtkTypeName() {
+  if constexpr (std::is_same_v<Scalar, std::int32_t>) {
+    return "Int32";
+  } else if constexpr (std::is_same_v<Scalar, std::int64_t>) {
+    return "Int64";
+  } else if constexpr (std::is_same_v<Scalar, std::uint8_t>) {
+    return "UInt8";
+  } else if constexpr (std::is_same_v<Scalar, float>) {
+    return "Float32";
+  } else if constexpr (std::is_same_v<Scalar, double>) {
+    return "Float64";
   }
 }
 

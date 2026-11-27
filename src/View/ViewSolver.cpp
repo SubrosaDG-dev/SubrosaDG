@@ -13,6 +13,8 @@
 #ifndef SUBROSA_DG_VIEW_SOLVER_CPP_
 #define SUBROSA_DG_VIEW_SOLVER_CPP_
 
+#include <oneapi/tbb.h>
+
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <array>
@@ -240,17 +242,20 @@ struct ViewVariable {
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementViewSolver<VolumeElementTrait, SimulationControl>::computeVolumeElementViewVariable(
     const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver) {
-  for (Isize i = 0; i < volume_element_solver.number_; i++) {
-    this->view_variable_(i).convertComputationalFromConserved(
-        volume_element_solver.variable_basis_function_coefficient_(i));
-    if constexpr (IsEuler<SimulationControl::kEquationModel>) {
-      this->view_variable_(i).convertPrimitiveGradientFromConservedGradient(
-          volume_element_solver.variable_volume_gradient_basis_function_coefficient_(i));
-    } else if constexpr (IsNS<SimulationControl::kEquationModel>) {
-      this->view_variable_(i).convertPrimitiveGradientFromConservedGradient(
-          volume_element_solver.variable_gradient_basis_function_coefficient_(i));
-    }
-  }
+  tbb::parallel_for(tbb::blocked_range<Isize>(0, volume_element_solver.number_),
+                    [&](const tbb::blocked_range<Isize>& range) -> void {
+                      for (Isize i = range.begin(); i < range.end(); i++) {
+                        this->view_variable_(i).convertComputationalFromConserved(
+                            volume_element_solver.variable_basis_function_coefficient_(i));
+                        if constexpr (IsEuler<SimulationControl::kEquationModel>) {
+                          this->view_variable_(i).convertPrimitiveGradientFromConservedGradient(
+                              volume_element_solver.variable_volume_gradient_basis_function_coefficient_(i));
+                        } else if constexpr (IsNS<SimulationControl::kEquationModel>) {
+                          this->view_variable_(i).convertPrimitiveGradientFromConservedGradient(
+                              volume_element_solver.variable_gradient_basis_function_coefficient_(i));
+                        }
+                      }
+                    });
 }
 
 template <typename AdjacencyElementTrait, typename SimulationControl>
@@ -355,43 +360,46 @@ template <typename AdjacencyElementTrait, typename SimulationControl>
 inline void AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>::computeAdjacencyElementViewVariable(
     const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh,
     const Solver<SimulationControl>& solver) {
-  if constexpr (SimulationControl::kDimension >= 2) {
-    this->force_.resize(Eigen::NoChange, adjacency_element_mesh.boundary_number_);
-  }
-  for (Isize i = 0; i < adjacency_element_mesh.boundary_number_; i++) {
-    const Isize element_index = i + adjacency_element_mesh.interior_number_;
-    const Isize parent_gmsh_type_number = adjacency_element_mesh.left_parent_gmsh_type_number_(element_index);
-    if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
-      this->computeAdjacencyPerElementViewVariable<VolumeLineTrait<SimulationControl::kPolynomialOrder>>(
-          adjacency_element_mesh, solver, i);
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-      if (parent_gmsh_type_number == VolumeTriangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->computeAdjacencyPerElementViewVariable<VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>(
-            adjacency_element_mesh, solver, i);
-      } else if (parent_gmsh_type_number ==
-                 VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->computeAdjacencyPerElementViewVariable<VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
-            adjacency_element_mesh, solver, i);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
-      if (parent_gmsh_type_number == VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->computeAdjacencyPerElementViewVariable<VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>(
-            adjacency_element_mesh, solver, i);
-      } else if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->computeAdjacencyPerElementViewVariable<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            adjacency_element_mesh, solver, i);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-      if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->computeAdjacencyPerElementViewVariable<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            adjacency_element_mesh, solver, i);
-      } else if (parent_gmsh_type_number ==
-                 VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->computeAdjacencyPerElementViewVariable<VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>(
-            adjacency_element_mesh, solver, i);
-      }
-    }
-  }
+  tbb::parallel_for(
+      tbb::blocked_range<Isize>(0, adjacency_element_mesh.boundary_number_),
+      [&](const tbb::blocked_range<Isize>& range) -> void {
+        for (Isize i = range.begin(); i < range.end(); i++) {
+          const Isize element_index = i + adjacency_element_mesh.interior_number_;
+          const Isize parent_gmsh_type_number = adjacency_element_mesh.left_parent_gmsh_type_number_(element_index);
+          if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
+            this->computeAdjacencyPerElementViewVariable<VolumeLineTrait<SimulationControl::kPolynomialOrder>>(
+                adjacency_element_mesh, solver, i);
+          } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
+            if (parent_gmsh_type_number == VolumeTriangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
+              this->computeAdjacencyPerElementViewVariable<VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>(
+                  adjacency_element_mesh, solver, i);
+            } else if (parent_gmsh_type_number ==
+                       VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
+              this->computeAdjacencyPerElementViewVariable<VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
+                  adjacency_element_mesh, solver, i);
+            }
+          } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
+            if (parent_gmsh_type_number ==
+                VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
+              this->computeAdjacencyPerElementViewVariable<VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>(
+                  adjacency_element_mesh, solver, i);
+            } else if (parent_gmsh_type_number ==
+                       VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
+              this->computeAdjacencyPerElementViewVariable<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
+                  adjacency_element_mesh, solver, i);
+            }
+          } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+            if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
+              this->computeAdjacencyPerElementViewVariable<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
+                  adjacency_element_mesh, solver, i);
+            } else if (parent_gmsh_type_number ==
+                       VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
+              this->computeAdjacencyPerElementViewVariable<VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>(
+                  adjacency_element_mesh, solver, i);
+            }
+          }
+        }
+      });
 }
 
 template <typename SimulationControl>
