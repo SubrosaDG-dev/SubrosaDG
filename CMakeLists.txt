@@ -235,10 +235,6 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL Linux)
     list(APPEND SUBROSA_DG_LINK_LIBRARIES IntelSYCL::SYCL_CXX)
 endif()
 
-#find vtu11
-find_path(VTU11_DIR NAMES vtu11-cpp17.hpp PATHS ${PROJECT_SOURCE_DIR}/libs/vtu11)
-list(APPEND SUBROSA_DG_INCLUDE_SYSTEM_DIRS ${VTU11_DIR})
-
 # find eigen3
 find_package(Eigen3 CONFIG REQUIRED)
 list(APPEND SUBROSA_DG_LINK_LIBRARIES Eigen3::Eigen)
@@ -251,6 +247,10 @@ list(APPEND SUBROSA_DG_LINK_LIBRARIES fmt::fmt)
 find_package(gmsh CONFIG REQUIRED)
 list(APPEND SUBROSA_DG_LINK_LIBRARIES gmsh::lib)
 
+# find lz4
+find_package(lz4 CONFIG REQUIRED)
+list(APPEND SUBROSA_DG_LINK_LIBRARIES lz4::lz4)
+
 # find magic_enum
 find_package(magic_enum CONFIG REQUIRED)
 list(APPEND SUBROSA_DG_LINK_LIBRARIES magic_enum::magic_enum)
@@ -258,10 +258,6 @@ list(APPEND SUBROSA_DG_LINK_LIBRARIES magic_enum::magic_enum)
 # find nlohmann_json
 find_package(nlohmann_json CONFIG REQUIRED)
 list(APPEND SUBROSA_DG_LINK_LIBRARIES nlohmann_json::nlohmann_json)
-
-# find zlib
-find_package(ZLIB REQUIRED)
-list(APPEND SUBROSA_DG_LINK_LIBRARIES ZLIB::ZLIB)
 
 # find zstd
 find_package(zstd CONFIG REQUIRED)
