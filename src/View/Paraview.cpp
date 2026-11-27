@@ -13,17 +13,26 @@
 #ifndef SUBROSA_DG_PARAVIEW_CPP_
 #define SUBROSA_DG_PARAVIEW_CPP_
 
+#include <lz4.h>
+#include <oneapi/tbb.h>
+
 #include <Eigen/Core>
 #include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <magic_enum/magic_enum.hpp>
+#include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
+#include <type_traits>
 #include <utility>
 #include <vector>
-#include <vtu11-cpp17.hpp>
 
 #include "Mesh/ReadControl.cpp"
 #include "Solver/SimulationControl.cpp"
@@ -34,34 +43,180 @@
 
 namespace SubrosaDG {
 
+struct VtuLz4Writer {
+  static constexpr std::size_t kLz4BlockSize = 32768;
+
+  std::string xml_body_;
+  std::vector<std::vector<char>> appended_blocks_;
+  std::uint64_t current_offset_{0};
+
+  VtuLz4Writer() {
+    constexpr std::string_view kByteOrder = std::endian::native == std::endian::little ? "LittleEndian" : "BigEndian";
+    std::format_to(std::back_inserter(this->xml_body_),
+                   "<?xml version=\"1.0\"?>\n"
+                   "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" byte_order=\"{}\" header_type=\"UInt64\" "
+                   "compressor=\"vtkLZ4DataCompressor\">\n"
+                   "  <UnstructuredGrid>\n",
+                   kByteOrder);
+  }
+
+  [[nodiscard]] std::uint64_t appendCompressedBytes(const std::span<const std::byte> data) {
+    const std::uint64_t array_offset = this->current_offset_;
+    std::vector<char> block;
+    const std::size_t total_bytes = data.size();
+    if (total_bytes == 0) {
+      block.resize(3 * sizeof(std::uint64_t), '\0');
+    } else {
+      const std::size_t block_number = (total_bytes - 1) / kLz4BlockSize + 1;
+      const std::size_t last_block_size = total_bytes - (block_number - 1) * kLz4BlockSize;
+      if (block_number == 1) {
+        constexpr std::size_t kHeaderBytes = 4 * sizeof(std::uint64_t);
+        const int source_size = static_cast<int>(total_bytes);
+        const int destination_capacity = LZ4_compressBound(source_size);
+        block.resize(kHeaderBytes + static_cast<std::size_t>(destination_capacity));
+        const int compressed_size = LZ4_compress_default(
+            reinterpret_cast<const char*>(data.data()), block.data() + kHeaderBytes, source_size, destination_capacity);
+        const std::array<std::uint64_t, 4> header{1, static_cast<std::uint64_t>(kLz4BlockSize),
+                                                  static_cast<std::uint64_t>(last_block_size),
+                                                  static_cast<std::uint64_t>(compressed_size)};
+        std::memcpy(block.data(), header.data(), kHeaderBytes);
+        block.resize(kHeaderBytes + static_cast<std::size_t>(compressed_size));
+      } else {
+        const std::size_t header_bytes = (3 + block_number) * sizeof(std::uint64_t);
+        std::vector<std::uint64_t> header(3 + block_number);
+        header[0] = static_cast<std::uint64_t>(block_number);
+        header[1] = static_cast<std::uint64_t>(kLz4BlockSize);
+        header[2] = static_cast<std::uint64_t>(last_block_size);
+        const int max_compressed_block_size = LZ4_compressBound(static_cast<int>(kLz4BlockSize));
+        const std::size_t block_stride = static_cast<std::size_t>(max_compressed_block_size);
+        std::vector<char> staging(block_number * block_stride);
+        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, block_number),
+                          [&](const tbb::blocked_range<std::size_t>& range) -> void {
+                            for (std::size_t b = range.begin(); b < range.end(); b++) {
+                              const std::size_t source_offset = b * kLz4BlockSize;
+                              const int source_size =
+                                  static_cast<int>(b + 1 == block_number ? last_block_size : kLz4BlockSize);
+                              const int compressed_size = LZ4_compress_default(
+                                  reinterpret_cast<const char*>(data.data() + source_offset),
+                                  staging.data() + b * block_stride, source_size, max_compressed_block_size);
+                              header[3 + b] = static_cast<std::uint64_t>(compressed_size);
+                            }
+                          });
+        std::size_t total_compressed_bytes = 0;
+        for (std::size_t b = 0; b < block_number; b++) {
+          total_compressed_bytes += static_cast<std::size_t>(header[3 + b]);
+        }
+        block.resize(header_bytes + total_compressed_bytes);
+        std::memcpy(block.data(), header.data(), header_bytes);
+        std::size_t destination_offset = header_bytes;
+        for (std::size_t b = 0; b < block_number; b++) {
+          const std::size_t compressed_size = static_cast<std::size_t>(header[3 + b]);
+          std::memcpy(block.data() + destination_offset, staging.data() + b * block_stride, compressed_size);
+          destination_offset += compressed_size;
+        }
+      }
+    }
+    this->current_offset_ += static_cast<std::uint64_t>(block.size());
+    this->appended_blocks_.emplace_back(std::move(block));
+    return array_offset;
+  }
+
+  template <typename Scalar>
+    requires std::is_arithmetic_v<Scalar>
+  [[nodiscard]] std::uint64_t appendArray(const Scalar& value) {
+    return this->appendCompressedBytes(std::as_bytes(std::span<const Scalar, 1>{&value, 1}));
+  }
+
+  template <typename Derived>
+    requires std::is_arithmetic_v<typename Derived::Scalar>
+  [[nodiscard]] std::uint64_t appendArray(const Eigen::PlainObjectBase<Derived>& array) {
+    return this->appendCompressedBytes(
+        std::as_bytes(std::span<const typename Derived::Scalar>{array.data(), static_cast<Usize>(array.size())}));
+  }
+
+  void writeFieldData(const std::int32_t step, const Real time, const Eigen::Vector<Real, 3>& force) {
+    constexpr std::string_view kRealTypeName = getVtkTypeName<Real>();
+    const std::uint64_t step_offset = this->appendArray(step);
+    const std::uint64_t time_offset = this->appendArray(time);
+    const std::uint64_t force_offset = this->appendArray(force);
+    std::format_to(
+        std::back_inserter(this->xml_body_),
+        "    <FieldData>\n"
+        "      <DataArray type=\"Int32\" Name=\"TMSTEP\" NumberOfTuples=\"1\" format=\"appended\" offset=\"{}\"/>\n"
+        "      <DataArray type=\"{}\" Name=\"TimeValue\" NumberOfTuples=\"1\" format=\"appended\" offset=\"{}\"/>\n"
+        "      <DataArray type=\"{}\" Name=\"Force\" NumberOfComponents=\"3\" NumberOfTuples=\"1\" format=\"appended\" "
+        "offset=\"{}\"/>\n"
+        "    </FieldData>\n",
+        step_offset, kRealTypeName, time_offset, kRealTypeName, force_offset);
+  }
+
+  template <typename SimulationControl>
+  void writePiece(const std::int64_t point_number, const std::int64_t cell_number,
+                  const std::vector<ViewVariableEnum>& variable_type,
+                  const ViewPieceBuffer<SimulationControl>& piece_buffer) {
+    constexpr std::string_view kRealTypeName = getVtkTypeName<Real>();
+    std::format_to(std::back_inserter(this->xml_body_),
+                   "    <Piece NumberOfPoints=\"{}\" NumberOfCells=\"{}\">\n"
+                   "      <PointData>\n",
+                   point_number, cell_number);
+    for (Isize i = 0; std::cmp_less(i, variable_type.size()); i++) {
+      const ViewVariableEnum variable = variable_type[static_cast<Usize>(i)];
+      const std::uint64_t variable_offset = this->appendArray(piece_buffer.node_variable_(i));
+      if (isVectorViewVariable<SimulationControl>(variable)) {
+        std::format_to(
+            std::back_inserter(this->xml_body_),
+            "        <DataArray type=\"{}\" Name=\"{}\" NumberOfComponents=\"3\" format=\"appended\" offset=\"{}\"/>\n",
+            kRealTypeName, magic_enum::enum_name(variable), variable_offset);
+      } else {
+        std::format_to(std::back_inserter(this->xml_body_),
+                       "        <DataArray type=\"{}\" Name=\"{}\" format=\"appended\" offset=\"{}\"/>\n",
+                       kRealTypeName, magic_enum::enum_name(variable), variable_offset);
+      }
+    }
+    const std::uint64_t points_offset = this->appendArray(piece_buffer.node_coordinate_);
+    const std::uint64_t connectivity_offset = this->appendArray(piece_buffer.element_connectivity_);
+    const std::uint64_t offsets_offset = this->appendArray(piece_buffer.element_offset_);
+    const std::uint64_t types_offset = this->appendArray(piece_buffer.element_type_);
+    std::format_to(std::back_inserter(this->xml_body_),
+                   "      </PointData>\n"
+                   "      <Points>\n"
+                   "        <DataArray type=\"{}\" NumberOfComponents=\"3\" format=\"appended\" offset=\"{}\"/>\n"
+                   "      </Points>\n"
+                   "      <Cells>\n"
+                   "        <DataArray type=\"Int64\" Name=\"connectivity\" format=\"appended\" offset=\"{}\"/>\n"
+                   "        <DataArray type=\"Int64\" Name=\"offsets\" format=\"appended\" offset=\"{}\"/>\n"
+                   "        <DataArray type=\"UInt8\" Name=\"types\" format=\"appended\" offset=\"{}\"/>\n"
+                   "      </Cells>\n"
+                   "    </Piece>\n",
+                   kRealTypeName, points_offset, connectivity_offset, offsets_offset, types_offset);
+  }
+
+  void save(const std::filesystem::path& file_path) const {
+    std::ofstream fout(file_path, std::ios::binary | std::ios::trunc);
+    fout.exceptions(std::ios::failbit | std::ios::badbit);
+    fout.write(this->xml_body_.data(), static_cast<std::streamsize>(this->xml_body_.size()));
+    constexpr std::string_view kAppendedHeader = "  </UnstructuredGrid>\n  <AppendedData encoding=\"raw\">\n_";
+    fout.write(kAppendedHeader.data(), static_cast<std::streamsize>(kAppendedHeader.size()));
+    for (const std::vector<char>& block : this->appended_blocks_) {
+      fout.write(block.data(), static_cast<std::streamsize>(block.size()));
+    }
+    constexpr std::string_view kAppendedFooter = "\n  </AppendedData>\n</VTKFile>\n";
+    fout.write(kAppendedFooter.data(), static_cast<std::streamsize>(kAppendedFooter.size()));
+    fout.close();
+  }
+};
+
 template <typename SimulationControl>
-inline std::string View<SimulationControl>::getBaseName(const std::string_view physical_name, const int step) {
+inline std::string View<SimulationControl>::getBaseName(const std::string_view physical_name, const int step) const {
   return std::format("{}_{}_{:0{}d}.vtu", this->output_file_name_prefix_, physical_name, step, this->iteration_order_);
 }
 
 template <typename SimulationControl>
-inline void View<SimulationControl>::getDataSetInformation(std::vector<vtu11::DataSetInfo>& data_set_information) {
-  data_set_information.emplace_back("TMSTEP", vtu11::DataSetType::FieldData, 1, 1);
-  data_set_information.emplace_back("TimeValue", vtu11::DataSetType::FieldData, 1, 1);
-  data_set_information.emplace_back("Force", vtu11::DataSetType::FieldData, 3, 1);
-  for (const auto variable : this->variable_type_) {
-    if ((SimulationControl::kDimension >= 2) &&
-        (variable == ViewVariableEnum::Velocity || variable == ViewVariableEnum::MachNumber ||
-         variable == ViewVariableEnum::HeatFlux ||
-         (variable == ViewVariableEnum::Vorticity && SimulationControl::kDimension == 3))) {
-      data_set_information.emplace_back(magic_enum::enum_name(variable), vtu11::DataSetType::PointData, 3, 0);
-    } else {
-      data_set_information.emplace_back(magic_enum::enum_name(variable), vtu11::DataSetType::PointData, 1, 0);
-    }
-  }
-}
-
-template <typename SimulationControl>
-template <typename VolumeElementTrait>
+template <typename ElementTrait>
 inline void View<SimulationControl>::accumulateNodeVariable(
-    const ViewVariable<VolumeElementTrait, SimulationControl>& view_variable,
+    const ViewVariable<ElementTrait, SimulationControl>& view_variable,
     Eigen::Array<Eigen::Vector<Real, Eigen::Dynamic>, Eigen::Dynamic, 1>& node_variable, const Isize node_index,
-    const Isize column) {
+    const Isize column) const {
   auto handle_variable = [&](const Isize i, const ViewVariableEnum variable_x, const ViewVariableEnum variable_y,
                              const ViewVariableEnum variable_z) -> void {
     if constexpr (SimulationControl::kDimension == 1) {
@@ -77,186 +232,217 @@ inline void View<SimulationControl>::accumulateNodeVariable(
     }
   };
   for (Isize i = 0; std::cmp_less(i, this->variable_type_.size()); i++) {
-    if (this->variable_type_[static_cast<Usize>(i)] == ViewVariableEnum::Velocity) {
+    const ViewVariableEnum variable = this->variable_type_[static_cast<Usize>(i)];
+    if (variable == ViewVariableEnum::Velocity) {
       handle_variable(i, ViewVariableEnum::VelocityX, ViewVariableEnum::VelocityY, ViewVariableEnum::VelocityZ);
-    } else if (this->variable_type_[static_cast<Usize>(i)] == ViewVariableEnum::MachNumber) {
+    } else if (variable == ViewVariableEnum::MachNumber) {
       handle_variable(i, ViewVariableEnum::MachNumberX, ViewVariableEnum::MachNumberY, ViewVariableEnum::MachNumberZ);
-    } else if (this->variable_type_[static_cast<Usize>(i)] == ViewVariableEnum::Vorticity &&
-               SimulationControl::kDimension == 3) {
+    } else if (variable == ViewVariableEnum::Vorticity && SimulationControl::kDimension == 3) {
       handle_variable(i, ViewVariableEnum::VorticityX, ViewVariableEnum::VorticityY, ViewVariableEnum::VorticityZ);
-    } else if (this->variable_type_[static_cast<Usize>(i)] == ViewVariableEnum::HeatFlux) {
+    } else if (variable == ViewVariableEnum::HeatFlux) {
       handle_variable(i, ViewVariableEnum::HeatFluxX, ViewVariableEnum::HeatFluxY, ViewVariableEnum::HeatFluxZ);
     } else {
-      node_variable(i)(node_index) = view_variable.get(this->variable_type_[static_cast<Usize>(i)], column);
+      node_variable(i)(node_index) = view_variable.get(variable, column);
     }
   }
 }
 
 template <typename SimulationControl>
 template <typename VolumeElementTrait>
-inline void View<SimulationControl>::writeVolumeElement(
-    const MeshPhysical& mesh_physical, const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
-    const ViewSolver<SimulationControl>& view_solver, ViewSupplemental<SimulationControl>& view_supplemental,
-    const Isize physical_index, const Isize element_index) {
-  const VolumeElementViewSolver<VolumeElementTrait, SimulationControl>& volume_element_view_solver =
-      view_solver.*ViewSolver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+inline void View<SimulationControl>::writeVolumePiece(
+    const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
+    const VolumeElementViewSolver<VolumeElementTrait, SimulationControl>& volume_element_view_solver,
+    VtuLz4Writer& writer) const {
+  if (volume_element_mesh.number_ == 0) {
+    return;
+  }
   constexpr std::array<int, VolumeElementTrait::kVtkElementNumber> kVtkTypeNumber{
       getElementVtkTypeNumber<VolumeElementTrait::kElementType>()};
   constexpr std::array<int, VolumeElementTrait::kVtkElementNumber> kVtkPerNodeNumber{
       getElementVtkPerNodeNumber<VolumeElementTrait::kElementType, VolumeElementTrait::kPolynomialOrder>()};
   constexpr std::array<int, VolumeElementTrait::kVtkAllNodeNumber> kVtkConnectivity{
       getElementVTKConnectivity<VolumeElementTrait::kElementType, VolumeElementTrait::kPolynomialOrder>()};
-  const Isize element_gmsh_tag = mesh_physical.information_[static_cast<Usize>(physical_index)]
-                                     .element_gmsh_tag_[static_cast<Usize>(element_index)];
-  const Isize element_index_per_type =
-      mesh_physical.gmsh_tag_to_element_physical_information_.at(element_gmsh_tag).element_index_;
-  for (Isize i = 0; i < VolumeElementTrait::kAllNodeNumber; i++) {
-    view_supplemental.node_coordinate_(Eigen::seqN(Eigen::fix<0>, Eigen::fix<SimulationControl::kDimension>),
-                                       view_supplemental.node_index_ + i) =
-        volume_element_mesh.node_coordinate_(element_index_per_type).col(i);
-    this->accumulateNodeVariable(volume_element_view_solver.view_variable_(element_index_per_type),
-                                 view_supplemental.node_variable_, view_supplemental.node_index_ + i, i);
-  }
-  for (Isize i = 0; i < VolumeElementTrait::kVtkAllNodeNumber; i++) {
-    view_supplemental.element_connectivity_(view_supplemental.vtk_node_index_ + i) =
-        kVtkConnectivity[static_cast<Usize>(i)] + view_supplemental.node_index_;
-  }
-  for (Isize i = 0; i < VolumeElementTrait::kVtkElementNumber; i++) {
-    view_supplemental.vtk_node_index_ += kVtkPerNodeNumber[static_cast<Usize>(i)];
-    view_supplemental.element_offset_(view_supplemental.vtk_element_index_) = view_supplemental.vtk_node_index_;
-    view_supplemental.element_type_(view_supplemental.vtk_element_index_++) =
-        static_cast<vtu11::VtkCellType>(kVtkTypeNumber[static_cast<Usize>(i)]);
-  }
-  view_supplemental.node_index_ += VolumeElementTrait::kAllNodeNumber;
+  ViewPieceBuffer<SimulationControl> piece_buffer;
+  piece_buffer.template resize<VolumeElementTrait>(volume_element_mesh.number_, this->variable_type_);
+  tbb::parallel_for(
+      tbb::blocked_range<Isize>(0, volume_element_mesh.number_), [&](const tbb::blocked_range<Isize>& range) -> void {
+        for (Isize i = range.begin(); i < range.end(); i++) {
+          const std::int64_t node_base = static_cast<std::int64_t>(i) * VolumeElementTrait::kAllNodeNumber;
+          const std::int64_t connectivity_base = static_cast<std::int64_t>(i) * VolumeElementTrait::kVtkAllNodeNumber;
+          const std::int64_t cell_base = static_cast<std::int64_t>(i) * VolumeElementTrait::kVtkElementNumber;
+          for (Isize j = 0; j < VolumeElementTrait::kAllNodeNumber; j++) {
+            const Isize node_index = static_cast<Isize>(node_base + j);
+            piece_buffer.node_coordinate_(Eigen::seqN(Eigen::fix<0>, Eigen::fix<SimulationControl::kDimension>),
+                                          node_index) = volume_element_mesh.node_coordinate_(i).col(j);
+            this->accumulateNodeVariable(volume_element_view_solver.view_variable_(i), piece_buffer.node_variable_,
+                                         node_index, j);
+          }
+          for (Isize j = 0; j < VolumeElementTrait::kVtkAllNodeNumber; j++) {
+            piece_buffer.element_connectivity_(static_cast<Isize>(connectivity_base + j)) =
+                node_base + static_cast<std::int64_t>(kVtkConnectivity[static_cast<Usize>(j)]);
+          }
+          std::int64_t running_offset = connectivity_base;
+          for (Isize j = 0; j < VolumeElementTrait::kVtkElementNumber; j++) {
+            running_offset += static_cast<std::int64_t>(kVtkPerNodeNumber[static_cast<Usize>(j)]);
+            piece_buffer.element_offset_(static_cast<Isize>(cell_base + j)) = running_offset;
+            piece_buffer.element_type_(static_cast<Isize>(cell_base + j)) =
+                static_cast<std::uint8_t>(kVtkTypeNumber[static_cast<Usize>(j)]);
+          }
+        }
+      });
+  writer.writePiece(static_cast<std::int64_t>(volume_element_mesh.number_) * VolumeElementTrait::kAllNodeNumber,
+                    static_cast<std::int64_t>(volume_element_mesh.number_) * VolumeElementTrait::kVtkElementNumber,
+                    this->variable_type_, piece_buffer);
 }
 
 template <typename SimulationControl>
 template <typename AdjacencyElementTrait>
-inline void View<SimulationControl>::writeAdjacencyElement(
-    const MeshPhysical& mesh_physical, const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh,
-    const ViewSolver<SimulationControl>& view_solver, ViewSupplemental<SimulationControl>& view_supplemental,
-    const Isize physical_index, const Isize element_index) {
-  const AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_view_solver =
-      view_solver.*ViewSolver<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+inline void View<SimulationControl>::writeAdjacencyPiece(
+    const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh,
+    const AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_view_solver,
+    const std::vector<Isize>& boundary_indices, VtuLz4Writer& writer) const {
+  if (boundary_indices.empty()) {
+    return;
+  }
+  const Isize element_number = static_cast<Isize>(boundary_indices.size());
   constexpr std::array<int, AdjacencyElementTrait::kVtkElementNumber> kVtkTypeNumber{
       getElementVtkTypeNumber<AdjacencyElementTrait::kElementType>()};
   constexpr std::array<int, AdjacencyElementTrait::kVtkElementNumber> kVtkPerNodeNumber{
       getElementVtkPerNodeNumber<AdjacencyElementTrait::kElementType, AdjacencyElementTrait::kPolynomialOrder>()};
-  constexpr std::array<int, AdjacencyElementTrait::kAllNodeNumber> kVtkConnectivity{
+  constexpr std::array<int, AdjacencyElementTrait::kVtkAllNodeNumber> kVtkConnectivity{
       getElementVTKConnectivity<AdjacencyElementTrait::kElementType, AdjacencyElementTrait::kPolynomialOrder>()};
-  const Isize element_gmsh_tag = mesh_physical.information_[static_cast<Usize>(physical_index)]
-                                     .element_gmsh_tag_[static_cast<Usize>(element_index)];
-  const Isize element_index_per_type =
-      mesh_physical.gmsh_tag_to_element_physical_information_.at(element_gmsh_tag).element_index_;
-  for (Isize i = 0; i < AdjacencyElementTrait::kAllNodeNumber; i++) {
-    view_supplemental.node_coordinate_(Eigen::seqN(Eigen::fix<0>, Eigen::fix<SimulationControl::kDimension>),
-                                       view_supplemental.node_index_ + i) =
-        adjacency_element_mesh.node_coordinate_(element_index_per_type).col(i);
-    this->accumulateNodeVariable(
-        adjacency_element_view_solver.view_variable_(element_index_per_type - adjacency_element_mesh.interior_number_),
-        view_supplemental.node_variable_, view_supplemental.node_index_ + i, i);
-  }
-  view_supplemental.force_ +=
-      adjacency_element_view_solver.force_.col(element_index_per_type - adjacency_element_mesh.interior_number_);
-  for (Isize i = 0; i < AdjacencyElementTrait::kVtkAllNodeNumber; i++) {
-    view_supplemental.element_connectivity_(view_supplemental.vtk_node_index_ + i) =
-        kVtkConnectivity[static_cast<Usize>(i)] + view_supplemental.node_index_;
-  }
-  for (Usize i = 0; i < AdjacencyElementTrait::kVtkElementNumber; i++) {
-    view_supplemental.vtk_node_index_ += kVtkPerNodeNumber[i];
-    view_supplemental.element_offset_(view_supplemental.vtk_element_index_) = view_supplemental.vtk_node_index_;
-    view_supplemental.element_type_(view_supplemental.vtk_element_index_++) =
-        static_cast<vtu11::VtkCellType>(kVtkTypeNumber[i]);
-  }
-  view_supplemental.node_index_ += AdjacencyElementTrait::kAllNodeNumber;
-}
-
-template <typename SimulationControl>
-template <int Dimension, TopologyEnum TopologyType>
-inline void View<SimulationControl>::writeField(const Mesh<SimulationControl>& mesh,
-                                                const ViewSolver<SimulationControl>& view_solver,
-                                                ViewSupplemental<SimulationControl>& view_supplemental,
-                                                const Isize physical_index) {
-  const PhysicalInformation& physical_information = mesh.physical_.information_[static_cast<Usize>(physical_index)];
-  for (Isize i = 0; i < physical_information.element_number_; i++) {
-    const Isize element_gmsh_type = physical_information.element_gmsh_type_[static_cast<Usize>(i)];
-    if constexpr (Dimension == 1) {
-      if constexpr (TopologyType == TopologyEnum::Volume) {
-        this->writeVolumeElement<VolumeLineTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.physical_, mesh.line_, view_solver, view_supplemental, physical_index, i);
-      } else if constexpr (TopologyType == TopologyEnum::Adjacency) {
-        this->writeAdjacencyElement<AdjacencyLineTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.physical_, mesh.line_, view_solver, view_supplemental, physical_index, i);
+  ViewPieceBuffer<SimulationControl> piece_buffer;
+  piece_buffer.template resize<AdjacencyElementTrait>(element_number, this->variable_type_);
+  tbb::parallel_for(tbb::blocked_range<Isize>(0, element_number), [&](const tbb::blocked_range<Isize>& range) -> void {
+    for (Isize i = range.begin(); i < range.end(); i++) {
+      const Isize boundary_local_index = boundary_indices[static_cast<Usize>(i)];
+      const Isize element_index = adjacency_element_mesh.interior_number_ + boundary_local_index;
+      const std::int64_t node_base = static_cast<std::int64_t>(i) * AdjacencyElementTrait::kAllNodeNumber;
+      const std::int64_t connectivity_base = static_cast<std::int64_t>(i) * AdjacencyElementTrait::kVtkAllNodeNumber;
+      const std::int64_t cell_base = static_cast<std::int64_t>(i) * AdjacencyElementTrait::kVtkElementNumber;
+      for (Isize j = 0; j < AdjacencyElementTrait::kAllNodeNumber; j++) {
+        const Isize node_index = static_cast<Isize>(node_base + j);
+        piece_buffer.node_coordinate_(Eigen::seqN(Eigen::fix<0>, Eigen::fix<SimulationControl::kDimension>),
+                                      node_index) = adjacency_element_mesh.node_coordinate_(element_index).col(j);
+        this->accumulateNodeVariable(adjacency_element_view_solver.view_variable_(boundary_local_index),
+                                     piece_buffer.node_variable_, node_index, j);
       }
-    } else if constexpr (Dimension == 2) {
-      if constexpr (TopologyType == TopologyEnum::Volume) {
-        if (element_gmsh_type == VolumeTriangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-          this->writeVolumeElement<VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>(
-              mesh.physical_, mesh.triangle_, view_solver, view_supplemental, physical_index, i);
-        } else if (element_gmsh_type == VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-          this->writeVolumeElement<VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
-              mesh.physical_, mesh.quadrangle_, view_solver, view_supplemental, physical_index, i);
-        }
-      } else if constexpr (TopologyType == TopologyEnum::Adjacency) {
-        if (element_gmsh_type == AdjacencyTriangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-          this->writeAdjacencyElement<AdjacencyTriangleTrait<SimulationControl::kPolynomialOrder>>(
-              mesh.physical_, mesh.triangle_, view_solver, view_supplemental, physical_index, i);
-        } else if (element_gmsh_type ==
-                   AdjacencyQuadrangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-          this->writeAdjacencyElement<AdjacencyQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
-              mesh.physical_, mesh.quadrangle_, view_solver, view_supplemental, physical_index, i);
-        }
+      for (Isize j = 0; j < AdjacencyElementTrait::kVtkAllNodeNumber; j++) {
+        piece_buffer.element_connectivity_(static_cast<Isize>(connectivity_base + j)) =
+            node_base + static_cast<std::int64_t>(kVtkConnectivity[static_cast<Usize>(j)]);
       }
-    } else if constexpr (Dimension == 3) {
-      if (element_gmsh_type == VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->writeVolumeElement<VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.physical_, mesh.tetrahedron_, view_solver, view_supplemental, physical_index, i);
-      } else if (element_gmsh_type == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->writeVolumeElement<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.physical_, mesh.pyramid_, view_solver, view_supplemental, physical_index, i);
-      } else if (element_gmsh_type == VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->writeVolumeElement<VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.physical_, mesh.hexahedron_, view_solver, view_supplemental, physical_index, i);
+      std::int64_t running_offset = connectivity_base;
+      for (Isize j = 0; j < AdjacencyElementTrait::kVtkElementNumber; j++) {
+        running_offset += static_cast<std::int64_t>(kVtkPerNodeNumber[static_cast<Usize>(j)]);
+        piece_buffer.element_offset_(static_cast<Isize>(cell_base + j)) = running_offset;
+        piece_buffer.element_type_(static_cast<Isize>(cell_base + j)) =
+            static_cast<std::uint8_t>(kVtkTypeNumber[static_cast<Usize>(j)]);
       }
     }
-  }
+  });
+  writer.writePiece(static_cast<std::int64_t>(element_number) * AdjacencyElementTrait::kAllNodeNumber,
+                    static_cast<std::int64_t>(element_number) * AdjacencyElementTrait::kVtkElementNumber,
+                    this->variable_type_, piece_buffer);
 }
 
 template <typename SimulationControl>
-template <int Dimension, TopologyEnum TopologyType>
-inline void View<SimulationControl>::writeView(const Mesh<SimulationControl>& mesh,
-                                               const ViewSolver<SimulationControl>& view_solver,
-                                               const std::vector<Isize>& physical_indices, const std::string& base_name,
-                                               const int step) {
-  ViewSupplemental<SimulationControl> view_supplemental(mesh, this->variable_type_, physical_indices);
-  this->getDataSetInformation(view_supplemental.data_set_information_);
-  // Keep element-local DG nodes while continuing output offsets across physical groups.
-  for (const Isize physical_index : physical_indices) {
-    this->writeField<Dimension, TopologyType>(mesh, view_solver, view_supplemental, physical_index);
+template <typename AdjacencyElementTrait>
+inline Eigen::Vector<Real, SimulationControl::kDimension> View<SimulationControl>::computeBoundaryForce(
+    const AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_view_solver,
+    const std::vector<Isize>& boundary_indices) const {
+  const Eigen::Vector<Real, SimulationControl::kDimension> zero_force =
+      Eigen::Vector<Real, SimulationControl::kDimension>::Zero();
+  if (boundary_indices.empty()) {
+    return zero_force;
   }
-  vtu11::Vtu11UnstructuredMesh mesh_data{
-      {view_supplemental.node_coordinate_.data(),
-       view_supplemental.node_coordinate_.data() + view_supplemental.node_coordinate_.size()},
-      {view_supplemental.element_connectivity_.data(),
-       view_supplemental.element_connectivity_.data() + view_supplemental.element_connectivity_.size()},
-      {view_supplemental.element_offset_.data(),
-       view_supplemental.element_offset_.data() + view_supplemental.element_offset_.size()},
-      {view_supplemental.element_type_.data(),
-       view_supplemental.element_type_.data() + view_supplemental.element_type_.size()}};
-  view_supplemental.data_set_data_[0].emplace_back(step);
-  view_supplemental.data_set_data_[1].emplace_back(view_solver.time_);
+  return tbb::parallel_reduce(
+      tbb::blocked_range<Usize>(0, boundary_indices.size()), zero_force,
+      [&](const tbb::blocked_range<Usize>& range, Eigen::Vector<Real, SimulationControl::kDimension> sum)
+          -> Eigen::Vector<Real, SimulationControl::kDimension> {
+        for (Usize i = range.begin(); i < range.end(); i++) {
+          sum += adjacency_element_view_solver.force_.col(boundary_indices[i]);
+        }
+        return sum;
+      },
+      [](const Eigen::Vector<Real, SimulationControl::kDimension>& a,
+         const Eigen::Vector<Real, SimulationControl::kDimension>& b)
+          -> Eigen::Vector<Real, SimulationControl::kDimension> { return a + b; });
+}
+
+template <typename SimulationControl>
+inline void View<SimulationControl>::writeVolumeView(const Mesh<SimulationControl>& mesh,
+                                                     const ViewSolver<SimulationControl>& view_solver,
+                                                     const std::string& base_name, const int step) const {
+  VtuLz4Writer writer;
+  writer.writeFieldData(static_cast<std::int32_t>(step), view_solver.time_, Eigen::Vector<Real, 3>::Zero());
+  if constexpr (SimulationControl::kDimension == 1) {
+    this->writeVolumePiece<VolumeLineTrait<SimulationControl::kPolynomialOrder>>(mesh.line_, view_solver.line_, writer);
+  } else if constexpr (SimulationControl::kDimension == 2) {
+    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
+      this->writeVolumePiece<VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>(mesh.triangle_,
+                                                                                       view_solver.triangle_, writer);
+    }
+    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
+      this->writeVolumePiece<VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
+          mesh.quadrangle_, view_solver.quadrangle_, writer);
+    }
+  } else if constexpr (SimulationControl::kDimension == 3) {
+    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
+      this->writeVolumePiece<VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>(
+          mesh.tetrahedron_, view_solver.tetrahedron_, writer);
+    }
+    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
+      this->writeVolumePiece<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(mesh.pyramid_,
+                                                                                      view_solver.pyramid_, writer);
+    }
+    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
+      this->writeVolumePiece<VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>(
+          mesh.hexahedron_, view_solver.hexahedron_, writer);
+    }
+  }
+  writer.save(this->output_directory_ / "vtu" / base_name);
+}
+
+template <typename SimulationControl>
+inline void View<SimulationControl>::writeAdjacencyView(const Mesh<SimulationControl>& mesh,
+                                                        const ViewSolver<SimulationControl>& view_solver,
+                                                        const PhysicalInformation& physical_information,
+                                                        const std::string& base_name, const int step) const {
+  Eigen::Vector<Real, SimulationControl::kDimension> local_force{
+      Eigen::Vector<Real, SimulationControl::kDimension>::Zero()};
+  if constexpr (SimulationControl::kDimension == 2) {
+    local_force += this->computeBoundaryForce<AdjacencyLineTrait<SimulationControl::kPolynomialOrder>>(
+        view_solver.line_, physical_information.template getBoundaryIndex<ElementEnum::Line>());
+  } else if constexpr (SimulationControl::kDimension == 3) {
+    if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
+      local_force += this->computeBoundaryForce<AdjacencyTriangleTrait<SimulationControl::kPolynomialOrder>>(
+          view_solver.triangle_, physical_information.template getBoundaryIndex<ElementEnum::Triangle>());
+    }
+    if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
+      local_force += this->computeBoundaryForce<AdjacencyQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
+          view_solver.quadrangle_, physical_information.template getBoundaryIndex<ElementEnum::Quadrangle>());
+    }
+  }
   Eigen::Vector<Real, 3> force{Eigen::Vector<Real, 3>::Zero()};
-  force(Eigen::seqN(Eigen::fix<0>, Eigen::fix<SimulationControl::kDimension>)) = view_supplemental.force_;
-  for (Isize i = 0; i < 3; i++) {
-    view_supplemental.data_set_data_[2].emplace_back(force(i));
+  force(Eigen::seqN(Eigen::fix<0>, Eigen::fix<SimulationControl::kDimension>)) = local_force;
+  VtuLz4Writer writer;
+  writer.writeFieldData(static_cast<std::int32_t>(step), view_solver.time_, force);
+  if constexpr (SimulationControl::kDimension == 2) {
+    this->writeAdjacencyPiece<AdjacencyLineTrait<SimulationControl::kPolynomialOrder>>(
+        mesh.line_, view_solver.line_, physical_information.template getBoundaryIndex<ElementEnum::Line>(), writer);
+  } else if constexpr (SimulationControl::kDimension == 3) {
+    if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
+      this->writeAdjacencyPiece<AdjacencyTriangleTrait<SimulationControl::kPolynomialOrder>>(
+          mesh.triangle_, view_solver.triangle_,
+          physical_information.template getBoundaryIndex<ElementEnum::Triangle>(), writer);
+    }
+    if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
+      this->writeAdjacencyPiece<AdjacencyQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
+          mesh.quadrangle_, view_solver.quadrangle_,
+          physical_information.template getBoundaryIndex<ElementEnum::Quadrangle>(), writer);
+    }
   }
-  for (Isize i = 0; std::cmp_less(i, this->variable_type_.size()); i++) {
-    view_supplemental.data_set_data_[static_cast<Usize>(i) + 3].assign(
-        view_supplemental.node_variable_(i).data(),
-        view_supplemental.node_variable_(i).data() + view_supplemental.node_variable_(i).size());
-  }
-  vtu11::writeVtu((this->output_directory_ / "vtu" / base_name).string(), mesh_data,
-                  view_supplemental.data_set_information_, view_supplemental.data_set_data_, "rawbinarycompressed");
+  writer.save(this->output_directory_ / "vtu" / base_name);
 }
 
 template <typename SimulationControl>
@@ -264,26 +450,16 @@ inline void View<SimulationControl>::stepView(Mesh<SimulationControl>& mesh, Sol
                                               ViewSolver<SimulationControl>& view_solver, const int step) {
   solver.stepView(mesh, view_solver,
                   this->output_directory_ / std::format("raw/{}_{}.zst", this->output_file_name_prefix_, step));
-  std::vector<Isize> volume_physical_indices;
-  std::vector<Isize> adjacency_physical_indices;
-  for (Isize i = 0; i < mesh.physical_.number_; i++) {
-    if (mesh.physical_.information_[static_cast<Usize>(i)].dimension_ == SimulationControl::kDimension) {
-      volume_physical_indices.emplace_back(i);
-    }
-  }
-  if (!volume_physical_indices.empty()) {
-    this->writeView<SimulationControl::kDimension, TopologyEnum::Volume>(mesh, view_solver, volume_physical_indices,
-                                                                         this->getBaseName("vc-1", step), step);
+  if (mesh.volume_element_number_ > 0) {
+    this->writeVolumeView(mesh, view_solver, this->getBaseName("vc-1", step), step);
   }
   if constexpr (SimulationControl::kDimension >= 2) {
     for (Isize i = 0; i < mesh.physical_.number_; i++) {
       const PhysicalInformation& physical_information = mesh.physical_.information_[static_cast<Usize>(i)];
       if (physical_information.dimension_ == SimulationControl::kDimension - 1 &&
           isWall(physical_information.boundary_condition_type_)) {
-        adjacency_physical_indices.clear();
-        adjacency_physical_indices.emplace_back(i);
-        this->writeView<SimulationControl::kDimension - 1, TopologyEnum::Adjacency>(
-            mesh, view_solver, adjacency_physical_indices, this->getBaseName(physical_information.name_, step), step);
+        this->writeAdjacencyView(mesh, view_solver, physical_information,
+                                 this->getBaseName(physical_information.name_, step), step);
       }
     }
   }

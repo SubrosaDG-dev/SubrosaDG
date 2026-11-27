@@ -14,12 +14,13 @@
 #define SUBROSA_DG_IO_CONTROL_CPP_
 
 #include <Eigen/Core>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
-#include <vtu11-cpp17.hpp>
 
 #include "Mesh/ReadControl.cpp"
 #include "Solver/SimulationControl.cpp"
@@ -31,6 +32,8 @@ namespace SubrosaDG {
 
 template <typename ElementTrait, typename SimulationControl>
 struct ViewVariable;
+
+struct VtuLz4Writer;
 
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementViewSolver {
@@ -142,6 +145,8 @@ struct ViewSolver : ViewSolverData<SimulationControl, SimulationControl::kDimens
         this->quadrangle_.view_variable_.resize(mesh.quadrangle_.number_);
       }
       this->line_.view_variable_.resize(mesh.line_.boundary_number_);
+      this->line_.force_.resize(Eigen::NoChange, mesh.line_.boundary_number_);
+      this->line_.force_.setZero();
     } else if constexpr (SimulationControl::kDimension == 3) {
       if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
         this->tetrahedron_.view_variable_.resize(mesh.tetrahedron_.number_);
@@ -154,52 +159,47 @@ struct ViewSolver : ViewSolverData<SimulationControl, SimulationControl::kDimens
       }
       if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
         this->triangle_.view_variable_.resize(mesh.triangle_.boundary_number_);
+        this->triangle_.force_.resize(Eigen::NoChange, mesh.triangle_.boundary_number_);
+        this->triangle_.force_.setZero();
       }
       if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
         this->quadrangle_.view_variable_.resize(mesh.quadrangle_.boundary_number_);
+        this->quadrangle_.force_.resize(Eigen::NoChange, mesh.quadrangle_.boundary_number_);
+        this->quadrangle_.force_.setZero();
       }
     }
   }
 };
 
 template <typename SimulationControl>
-struct ViewSupplemental {
-  Isize node_index_{0};
-  Isize vtk_node_index_{0};
-  Isize vtk_element_index_{0};
-  std::vector<vtu11::DataSetInfo> data_set_information_;
-  std::vector<vtu11::DataSetData> data_set_data_;
+[[nodiscard]] constexpr bool isVectorViewVariable(const ViewVariableEnum variable) {
+  return (SimulationControl::kDimension >= 2) &&
+         (variable == ViewVariableEnum::Velocity || variable == ViewVariableEnum::MachNumber ||
+          variable == ViewVariableEnum::HeatFlux ||
+          (variable == ViewVariableEnum::Vorticity && SimulationControl::kDimension == 3));
+}
+
+template <typename SimulationControl>
+struct ViewPieceBuffer {
   Eigen::Matrix<Real, 3, Eigen::Dynamic> node_coordinate_;
   Eigen::Array<Eigen::Vector<Real, Eigen::Dynamic>, Eigen::Dynamic, 1> node_variable_;
-  Eigen::Vector<vtu11::VtkIndexType, Eigen::Dynamic> element_connectivity_;
-  Eigen::Vector<vtu11::VtkIndexType, Eigen::Dynamic> element_offset_;
-  Eigen::Vector<vtu11::VtkCellType, Eigen::Dynamic> element_type_;
-  Eigen::Vector<Real, SimulationControl::kDimension> force_{Eigen::Vector<Real, SimulationControl::kDimension>::Zero()};
+  Eigen::Vector<std::int64_t, Eigen::Dynamic> element_connectivity_;
+  Eigen::Vector<std::int64_t, Eigen::Dynamic> element_offset_;
+  Eigen::Vector<std::uint8_t, Eigen::Dynamic> element_type_;
 
-  ViewSupplemental(const Mesh<SimulationControl>& mesh, const std::vector<ViewVariableEnum>& variable_type,
-                   const std::vector<Isize>& physical_indices) {
-    Isize node_number = 0;
-    Isize vtk_node_number = 0;
-    Isize vtk_element_number = 0;
-    for (const Isize physical_index : physical_indices) {
-      const PhysicalInformation& physical_information = mesh.physical_.information_[static_cast<Usize>(physical_index)];
-      node_number += physical_information.node_number_;
-      vtk_node_number += physical_information.vtk_node_number_;
-      vtk_element_number += physical_information.vtk_element_number_;
-    }
-    this->data_set_data_.resize(variable_type.size() + 3);
+  template <typename ElementTrait>
+  void resize(const Isize element_number, const std::vector<ViewVariableEnum>& variable_type) {
+    const Isize node_number = element_number * ElementTrait::kAllNodeNumber;
+    const Isize vtk_node_number = element_number * ElementTrait::kVtkAllNodeNumber;
+    const Isize vtk_element_number = element_number * ElementTrait::kVtkElementNumber;
     this->node_coordinate_.resize(Eigen::NoChange, node_number);
-    this->node_coordinate_.setZero();
+    if constexpr (SimulationControl::kDimension < 3) {
+      this->node_coordinate_.setZero();
+    }
     this->node_variable_.resize(static_cast<Isize>(variable_type.size()));
-    for (Isize i = 0; const auto variable : variable_type) {
-      if ((SimulationControl::kDimension >= 2) &&
-          (variable == ViewVariableEnum::Velocity || variable == ViewVariableEnum::MachNumber ||
-           variable == ViewVariableEnum::HeatFlux ||
-           (variable == ViewVariableEnum::Vorticity && SimulationControl::kDimension == 3))) {
-        this->node_variable_(i++).resize(3 * node_number);
-      } else {
-        this->node_variable_(i++).resize(node_number);
-      }
+    for (Isize i = 0; std::cmp_less(i, variable_type.size()); i++) {
+      const ViewVariableEnum variable = variable_type[static_cast<Usize>(i)];
+      this->node_variable_(i).resize(isVectorViewVariable<SimulationControl>(variable) ? 3 * node_number : node_number);
     }
     this->element_connectivity_.resize(vtk_node_number);
     this->element_offset_.resize(vtk_element_number);
@@ -215,38 +215,37 @@ struct View {
   std::string output_file_name_prefix_;
   std::vector<ViewVariableEnum> variable_type_;
 
-  inline std::string getBaseName(std::string_view physical_name, /*const*/ int step);
+  [[nodiscard]] inline std::string getBaseName(std::string_view physical_name, /*const*/ int step) const;
 
-  inline void getDataSetInformation(std::vector<vtu11::DataSetInfo>& data_set_information);
-
-  template <typename VolumeElementTrait>
+  template <typename ElementTrait>
   inline void accumulateNodeVariable(
-      const ViewVariable<VolumeElementTrait, SimulationControl>& view_variable,
+      const ViewVariable<ElementTrait, SimulationControl>& view_variable,
       Eigen::Array<Eigen::Vector<Real, Eigen::Dynamic>, Eigen::Dynamic, 1>& node_variable,
-      /*const*/ Isize node_index, /*const*/ Isize column);
+      /*const*/ Isize node_index, /*const*/ Isize column) const;
 
   template <typename VolumeElementTrait>
-  inline void writeVolumeElement(const MeshPhysical& mesh_physical,
-                                 const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
-                                 const ViewSolver<SimulationControl>& view_solver,
-                                 ViewSupplemental<SimulationControl>& view_supplemental, /*const*/ Isize physical_index,
-                                 /*const*/ Isize element_index);
+  inline void writeVolumePiece(
+      const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
+      const VolumeElementViewSolver<VolumeElementTrait, SimulationControl>& volume_element_view_solver,
+      VtuLz4Writer& writer) const;
 
   template <typename AdjacencyElementTrait>
-  inline void writeAdjacencyElement(const MeshPhysical& mesh_physical,
-                                    const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh,
-                                    const ViewSolver<SimulationControl>& view_solver,
-                                    ViewSupplemental<SimulationControl>& view_supplemental,
-                                    /*const*/ Isize physical_index,
-                                    /*const*/ Isize element_index);
+  inline void writeAdjacencyPiece(
+      const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh,
+      const AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_view_solver,
+      const std::vector<Isize>& boundary_indices, VtuLz4Writer& writer) const;
 
-  template <int Dimension, TopologyEnum TopologyType>
-  inline void writeField(const Mesh<SimulationControl>& mesh, const ViewSolver<SimulationControl>& view_solver,
-                         ViewSupplemental<SimulationControl>& view_supplemental, /*const*/ Isize physical_index);
+  template <typename AdjacencyElementTrait>
+  [[nodiscard]] inline Eigen::Vector<Real, SimulationControl::kDimension> computeBoundaryForce(
+      const AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_view_solver,
+      const std::vector<Isize>& boundary_indices) const;
 
-  template <int Dimension, TopologyEnum TopologyType>
-  inline void writeView(const Mesh<SimulationControl>& mesh, const ViewSolver<SimulationControl>& view_solver,
-                        const std::vector<Isize>& physical_indices, const std::string& base_name, /*const*/ int step);
+  inline void writeVolumeView(const Mesh<SimulationControl>& mesh, const ViewSolver<SimulationControl>& view_solver,
+                              const std::string& base_name, /*const*/ int step) const;
+
+  inline void writeAdjacencyView(const Mesh<SimulationControl>& mesh, const ViewSolver<SimulationControl>& view_solver,
+                                 const PhysicalInformation& physical_information, const std::string& base_name,
+                                 /*const*/ int step) const;
 
   inline void stepView(Mesh<SimulationControl>& mesh, Solver<SimulationControl>& solver,
                        ViewSolver<SimulationControl>& view_solver,

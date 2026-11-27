@@ -100,64 +100,65 @@ template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeVolumeElementDeltaTime(
     const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh, const Real courant_friedrichs_lewy_number,
     Real& delta_time) {
-  tbb::combinable<Real> delta_time_combinable(kRealMax);
-  tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
-    for (Isize i = range.begin(); i != range.end(); i++) {
-      const Real inverse_convective_scale = (SimulationControl::kPolynomialOrder + 1) *
-                                            (SimulationControl::kPolynomialOrder + 1) /
-                                            volume_element_mesh.characteristic_length_(i);
-      Real max_spectral_radius = 0.0_r;
-      Real max_diffusivity = 0.0_r;
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_conserved_variable;
-      Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> quadrature_node_computational_variable;
-      Eigen::Vector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
-      for (Isize j = 0; j < VolumeElementTrait::kQuadratureNumber; j++) {
-        VolumeElementVariable<VolumeElementTrait, SimulationControl>::getRotationVelocity(
-            volume_element_mesh, *this, quadrature_node_rotation_velocity, i, j);
-        VolumeElementVariable<VolumeElementTrait, SimulationControl>::get(volume_element_mesh, *this,
-                                                                          quadrature_node_conserved_variable, i, j);
-        Variable<SimulationControl>::convertComputationalFromConserved(quadrature_node_conserved_variable,
-                                                                       quadrature_node_computational_variable);
-        const Real sound_speed =
-            PhysicalModel<SimulationControl, PhysicalModelData>::computeSoundSpeedFromDensityPressure(
-                Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                    quadrature_node_computational_variable),
-                Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-                    quadrature_node_computational_variable));
-        const Real spectral_radius =
-            (Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-                 quadrature_node_computational_variable) -
-             quadrature_node_rotation_velocity)
-                .norm() +
-            sound_speed;
-        max_spectral_radius = std::max(max_spectral_radius, spectral_radius);
-        if constexpr (IsNS<SimulationControl::kEquationModel>) {
-          const Real density = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-              quadrature_node_computational_variable);
-          const Real temperature =
-              PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
-                  Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                      quadrature_node_computational_variable));
-          const Real momentum_diffusivity =
-              4.0_r / 3.0_r *
-              PhysicalModel<SimulationControl, PhysicalModelData>::computeDynamicViscosity(temperature) / density;
-          // The energy variable uses e = c_v*T, so its thermal diffusion scale is kappa/(rho*c_v).
-          const Real thermal_diffusivity =
-              PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) /
-              (density * ThermodynamicModel<PhysicalModelData,
-                                            SimulationControl::kThermodynamicModel>::kSpecificHeatConstantVolume);
-          max_diffusivity = std::max({max_diffusivity, momentum_diffusivity, thermal_diffusivity});
+  const Real local_delta_time = tbb::parallel_reduce(
+      tbb::blocked_range<Isize>(0, this->number_), kRealMax,
+      [&](const tbb::blocked_range<Isize>& range, Real min_delta_time) -> Real {
+        for (Isize i = range.begin(); i != range.end(); i++) {
+          const Real inverse_convective_scale = (SimulationControl::kPolynomialOrder + 1) *
+                                                (SimulationControl::kPolynomialOrder + 1) /
+                                                volume_element_mesh.characteristic_length_(i);
+          Real max_spectral_radius = 0.0_r;
+          Real max_diffusivity = 0.0_r;
+          Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_conserved_variable;
+          Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> quadrature_node_computational_variable;
+          Eigen::Vector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
+          for (Isize j = 0; j < VolumeElementTrait::kQuadratureNumber; j++) {
+            VolumeElementVariable<VolumeElementTrait, SimulationControl>::getRotationVelocity(
+                volume_element_mesh, *this, quadrature_node_rotation_velocity, i, j);
+            VolumeElementVariable<VolumeElementTrait, SimulationControl>::get(volume_element_mesh, *this,
+                                                                              quadrature_node_conserved_variable, i, j);
+            Variable<SimulationControl>::convertComputationalFromConserved(quadrature_node_conserved_variable,
+                                                                           quadrature_node_computational_variable);
+            const Real sound_speed =
+                PhysicalModel<SimulationControl, PhysicalModelData>::computeSoundSpeedFromDensityPressure(
+                    Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+                        quadrature_node_computational_variable),
+                    Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+                        quadrature_node_computational_variable));
+            const Real spectral_radius =
+                (Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
+                     quadrature_node_computational_variable) -
+                 quadrature_node_rotation_velocity)
+                    .norm() +
+                sound_speed;
+            max_spectral_radius = std::max(max_spectral_radius, spectral_radius);
+            if constexpr (IsNS<SimulationControl::kEquationModel>) {
+              const Real density = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+                  quadrature_node_computational_variable);
+              const Real temperature =
+                  PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
+                      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+                          quadrature_node_computational_variable));
+              const Real momentum_diffusivity =
+                  4.0_r / 3.0_r *
+                  PhysicalModel<SimulationControl, PhysicalModelData>::computeDynamicViscosity(temperature) / density;
+              // The energy variable uses e = c_v*T, so its thermal diffusion scale is kappa/(rho*c_v).
+              const Real thermal_diffusivity =
+                  PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) /
+                  (density * ThermodynamicModel<PhysicalModelData,
+                                                SimulationControl::kThermodynamicModel>::kSpecificHeatConstantVolume);
+              max_diffusivity = std::max({max_diffusivity, momentum_diffusivity, thermal_diffusivity});
+            }
+          }
+          // Kloeckner et al., arXiv:1102.3190, Eq. (2.1): dt ~ 1/(lambda*N^2/h + nu*N^4/h^2), N = p.
+          const Real inverse_delta_time = max_spectral_radius * inverse_convective_scale +
+                                          max_diffusivity * inverse_convective_scale * inverse_convective_scale;
+          min_delta_time = std::min(min_delta_time, courant_friedrichs_lewy_number / inverse_delta_time);
         }
-      }
-      // Kloeckner et al., arXiv:1102.3190, Eq. (2.1): dt ~ 1/(lambda*N^2/h + nu*N^4/h^2), N = p.
-      const Real inverse_delta_time = max_spectral_radius * inverse_convective_scale +
-                                      max_diffusivity * inverse_convective_scale * inverse_convective_scale;
-      delta_time_combinable.local() =
-          std::min(delta_time_combinable.local(), courant_friedrichs_lewy_number / inverse_delta_time);
-    }
-  });
-  delta_time =
-      std::min(delta_time, delta_time_combinable.combine([](const Real a, const Real b) { return std::min(a, b); }));
+        return min_delta_time;
+      },
+      [](const Real a, const Real b) -> Real { return std::min(a, b); });
+  delta_time = std::min(delta_time, local_delta_time);
 }
 
 template <typename SimulationControl, TimeIntegrationEnum TimeIntegrationType>
@@ -803,23 +804,27 @@ template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeVolumeElementMeanAbsoluteResidual(
     const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
     Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& residual) {
-  tbb::combinable<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>> residual_combinable(
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>::Zero());
-  tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
-    for (Isize i = range.begin(); i != range.end(); i++) {
-      const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                          VolumeElementTrait::kAllBasisFunctionNumber>
-          derivative = this->variable_residual_(i) * volume_element_mesh.local_mass_matrix_inverse_(i);
-      const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kQuadratureNumber>
-          quadrature_node_residual = derivative * volume_element_mesh.nodal_basis_function_.transpose();
-      const Eigen::Vector<Real, VolumeElementTrait::kQuadratureNumber>& weights =
-          volume_element_mesh.jacobian_determinant_multiply_weight_(i);
-      residual_combinable.local().noalias() += (quadrature_node_residual.cwiseAbs() * weights) / weights.sum();
-    }
-  });
-  residual += residual_combinable.combine(
+  const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> zero_residual =
+      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>::Zero();
+  residual += tbb::parallel_reduce(
+      tbb::blocked_range<Isize>(0, this->number_), zero_residual,
+      [&](const tbb::blocked_range<Isize>& range, Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> sum)
+          -> Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> {
+        for (Isize i = range.begin(); i != range.end(); i++) {
+          const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber,
+                              VolumeElementTrait::kAllBasisFunctionNumber>
+              derivative = this->variable_residual_(i) * volume_element_mesh.local_mass_matrix_inverse_(i);
+          const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kQuadratureNumber>
+              quadrature_node_residual = derivative * volume_element_mesh.nodal_basis_function_.transpose();
+          const Eigen::Vector<Real, VolumeElementTrait::kQuadratureNumber>& weights =
+              volume_element_mesh.jacobian_determinant_multiply_weight_(i);
+          sum.noalias() += (quadrature_node_residual.cwiseAbs() * weights) / weights.sum();
+        }
+        return sum;
+      },
       [](const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& a,
-         const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& b) { return a + b; });
+         const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& b)
+          -> Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> { return a + b; });
 }
 
 template <typename SimulationControl>

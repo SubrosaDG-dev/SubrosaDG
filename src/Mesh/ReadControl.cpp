@@ -40,12 +40,31 @@ struct PhysicalInformation {
   InteriorConditionEnum interior_condition_type_;
   BoundaryConditionEnum boundary_condition_type_;
 
-  Isize element_number_{0};
-  Isize vtk_element_number_{0};
-  std::vector<int> element_gmsh_type_;
-  std::vector<Isize> element_gmsh_tag_;
-  Isize node_number_{0};
-  Isize vtk_node_number_{0};
+  std::vector<Isize> line_boundary_index_;
+  std::vector<Isize> triangle_boundary_index_;
+  std::vector<Isize> quadrangle_boundary_index_;
+
+  template <ElementEnum ElementType>
+  [[nodiscard]] constexpr std::vector<Isize>& getBoundaryIndex() {
+    if constexpr (ElementType == ElementEnum::Line) {
+      return this->line_boundary_index_;
+    } else if constexpr (ElementType == ElementEnum::Triangle) {
+      return this->triangle_boundary_index_;
+    } else if constexpr (ElementType == ElementEnum::Quadrangle) {
+      return this->quadrangle_boundary_index_;
+    }
+  }
+
+  template <ElementEnum ElementType>
+  [[nodiscard]] constexpr const std::vector<Isize>& getBoundaryIndex() const {
+    if constexpr (ElementType == ElementEnum::Line) {
+      return this->line_boundary_index_;
+    } else if constexpr (ElementType == ElementEnum::Triangle) {
+      return this->triangle_boundary_index_;
+    } else if constexpr (ElementType == ElementEnum::Quadrangle) {
+      return this->quadrangle_boundary_index_;
+    }
+  }
 };
 
 struct PerElementPhysicalInformation {
