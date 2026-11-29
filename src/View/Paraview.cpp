@@ -356,7 +356,7 @@ inline Eigen::Vector<Real, SimulationControl::kDimension> View<SimulationControl
     return zero_force;
   }
   return tbb::parallel_reduce(
-      tbb::blocked_range<Usize>(0, boundary_indices.size()), zero_force,
+      tbb::blocked_range<Usize>(0, static_cast<Usize>(boundary_indices.size())), zero_force,
       [&](const tbb::blocked_range<Usize>& range, Eigen::Vector<Real, SimulationControl::kDimension> sum)
           -> Eigen::Vector<Real, SimulationControl::kDimension> {
         for (Usize i = range.begin(); i < range.end(); i++) {
