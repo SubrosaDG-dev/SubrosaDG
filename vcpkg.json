@@ -15,11 +15,5 @@
         "magic-enum",
         "nlohmann-json",
         "zstd"
-    ],
-    "vcpkg-configuration": {
-        "overlay-ports": [
-            "cmake/vcpkg-ports/eigen3",
-            "cmake/vcpkg-ports/gmsh"
-        ]
-    }
+    ]
 }
