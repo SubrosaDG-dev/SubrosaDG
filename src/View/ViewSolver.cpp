@@ -199,18 +199,36 @@ struct ViewVariable {
              VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::VelocityX,
                                                                      VariableGradientEnum::Y>(
                  primitive_variable_gradient);
-    case ViewVariableEnum::HeatFluxX:
-      return VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
+    case ViewVariableEnum::HeatFluxX: {
+      const Real temperature =
+          PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
+              Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+                  computational_variable));
+      return -PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) *
+             VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
                                                                      VariableGradientEnum::X>(
-          primitive_variable_gradient);
-    case ViewVariableEnum::HeatFluxY:
-      return VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
+                 primitive_variable_gradient);
+    }
+    case ViewVariableEnum::HeatFluxY: {
+      const Real temperature =
+          PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
+              Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+                  computational_variable));
+      return -PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) *
+             VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
                                                                      VariableGradientEnum::Y>(
-          primitive_variable_gradient);
-    case ViewVariableEnum::HeatFluxZ:
-      return VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
+                 primitive_variable_gradient);
+    }
+    case ViewVariableEnum::HeatFluxZ: {
+      const Real temperature =
+          PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
+              Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+                  computational_variable));
+      return -PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) *
+             VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
                                                                      VariableGradientEnum::Z>(
-          primitive_variable_gradient);
+                 primitive_variable_gradient);
+    }
     case ViewVariableEnum::QCriterion: {
       const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& velocity_gradient =
           VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
@@ -228,7 +246,7 @@ struct ViewVariable {
         const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> antisymmetric_part =
             (velocity_gradient - velocity_gradient.transpose()) * 0.5_r;
         const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> eigenvalue_matrix =
-            symmetric_part * symmetric_part + antisymmetric_part.transpose() * antisymmetric_part;
+            symmetric_part * symmetric_part + antisymmetric_part * antisymmetric_part;
         Eigen::SelfAdjointEigenSolver<Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>>
             eigen_solver(eigenvalue_matrix, Eigen::EigenvaluesOnly);
         return eigen_solver.eigenvalues()(1);
