@@ -97,7 +97,7 @@ struct ViscousFlux {
   }
 
   static void minusVariableQuadratureRawFlux(
-      const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> quadrature_node_computational_variable,
+      const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>& quadrature_node_computational_variable,
       const Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           quadrature_node_primitive_variable_gradient,
       const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>&
