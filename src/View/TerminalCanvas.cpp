@@ -216,9 +216,6 @@ struct TerminalPalette {
 };
 
 struct TerminalScreen {
-  static_assert(std::atomic<bool>::is_always_lock_free,
-                "TerminalScreen signal recovery requires lock-free std::atomic<bool>.");
-
   struct Size {
     int width_{80};
     int height_{24};

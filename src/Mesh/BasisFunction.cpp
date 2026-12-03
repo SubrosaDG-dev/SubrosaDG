@@ -394,6 +394,9 @@ struct VolumeElementBasisFunctionDevice : ElementBasisFunctionDevice<VolumeEleme
   Device::Matrix<Real, VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber,
                  VolumeElementTrait::kAllBasisFunctionNumber>
       nodal_gradient_basis_function_;
+  Device::Matrix<Real, VolumeElementTrait::kAllBasisFunctionNumber,
+                 VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>
+      nodal_gradient_basis_function_transpose_;
   Device::Vector<Real, VolumeElementTrait::kAllAdjacencyBasisValueNumber> nodal_adjacency_basis_function_;
   Device::Matrix<Real, VolumeElementTrait::kAllBasisFunctionNumber, VolumeElementTrait::kAllBasisFunctionNumber>
       nodal_least_squares_inverse_;
@@ -407,6 +410,10 @@ struct VolumeElementBasisFunctionDevice : ElementBasisFunctionDevice<VolumeEleme
     Utils::transferToDevice<Real, VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber,
                             VolumeElementTrait::kAllBasisFunctionNumber>(
         volume_element_basis_function.nodal_gradient_basis_function_, this->nodal_gradient_basis_function_);
+    Utils::transferToDevice<Real, VolumeElementTrait::kAllBasisFunctionNumber,
+                            VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>(
+        volume_element_basis_function.nodal_gradient_basis_function_.transpose(),
+        this->nodal_gradient_basis_function_transpose_);
     Utils::transferToDevice(volume_element_basis_function.nodal_adjacency_basis_function_,
                             this->nodal_adjacency_basis_function_);
     Utils::transferToDevice<Real, VolumeElementTrait::kAllBasisFunctionNumber,

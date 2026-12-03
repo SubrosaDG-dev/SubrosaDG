@@ -112,7 +112,6 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::initiali
   // VolumeElementSolverBase
   this->variable_basis_function_coefficient_last_.resize(this->number_);
   this->variable_basis_function_coefficient_.resize(this->number_);
-  this->variable_quadrature_.resize(this->number_);
   this->variable_adjacency_quadrature_.resize(this->number_);
   this->variable_residual_.resize(this->number_);
   this->variable_rotation_velocity_coefficient_.resize(this->number_);
@@ -121,7 +120,7 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::initiali
   }
   // VolumeElementGradientSolver
   this->variable_volume_gradient_basis_function_coefficient_.resize(this->number_);
-  this->variable_volume_gradient_quadrature_.resize(this->number_);
+  this->variable_volume_gradient_residual_.resize(this->number_);
   this->variable_volume_gradient_adjacency_quadrature_.resize(this->number_);
   if constexpr (IsNS<SimulationControl::kEquationModel>) {
     this->variable_interface_gradient_basis_function_coefficient_.resize(this->number_);
@@ -145,7 +144,6 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::tr
   // VolumeElementSolverBase
   this->variable_basis_function_coefficient_last_.resize(this->number_);
   this->variable_basis_function_coefficient_.resize(this->number_);
-  this->variable_quadrature_.resize(this->number_);
   this->variable_adjacency_quadrature_.resize(this->number_);
   this->variable_residual_.resize(this->number_);
   this->variable_rotation_velocity_coefficient_.resize(this->number_);
@@ -154,7 +152,7 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::tr
   }
   // VolumeElementGradientSolver
   this->variable_volume_gradient_basis_function_coefficient_.resize(this->number_);
-  this->variable_volume_gradient_quadrature_.resize(this->number_);
+  this->variable_volume_gradient_residual_.resize(this->number_);
   this->variable_volume_gradient_adjacency_quadrature_.resize(this->number_);
   if constexpr (IsNS<SimulationControl::kEquationModel>) {
     this->variable_interface_gradient_basis_function_coefficient_.resize(this->number_);
@@ -222,97 +220,51 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::transfer
 
 template <typename SimulationControl>
 inline void Solver<SimulationControl>::initializeSolver(const Mesh<SimulationControl>& mesh) {
-  if constexpr (SimulationControl::kDimension == 1) {
-    this->line_.initializeVolumeElementSolver(mesh.line_);
-    this->point_.initializeAdjacencyElementSolver(mesh.point_);
-  } else if constexpr (SimulationControl::kDimension == 2) {
-    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.initializeVolumeElementSolver(mesh.triangle_);
-    }
-    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.initializeVolumeElementSolver(mesh.quadrangle_);
-    }
-    this->line_.initializeAdjacencyElementSolver(mesh.line_);
-  } else if constexpr (SimulationControl::kDimension == 3) {
-    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-      this->tetrahedron_.initializeVolumeElementSolver(mesh.tetrahedron_);
-    }
-    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-      this->pyramid_.initializeVolumeElementSolver(mesh.pyramid_);
-    }
-    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-      this->hexahedron_.initializeVolumeElementSolver(mesh.hexahedron_);
-    }
-    if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.initializeAdjacencyElementSolver(mesh.triangle_);
-    }
-    if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.initializeAdjacencyElementSolver(mesh.quadrangle_);
-    }
-  }
+  forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+    VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
+        this->*getVolumeElement<VolumeElementTrait>();
+    const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
+        mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+    volume_element_solver.initializeVolumeElementSolver(volume_element_mesh);
+  });
+  forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+    AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =
+        this->*getAdjacencyElement<AdjacencyElementTrait>();
+    const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
+        mesh.*Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+    adjacency_element_solver.initializeAdjacencyElementSolver(adjacency_element_mesh);
+  });
 }
 
 template <typename SimulationControl>
 inline void Solver<SimulationControl>::initializeBasisFunctionCoefficient(const Mesh<SimulationControl>& mesh) {
   this->raw_binary_ss_.seekg(2 * kRealSize, std::ios::beg);
-  if constexpr (SimulationControl::kDimension == 1) {
+  forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+    VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
+        this->*getVolumeElement<VolumeElementTrait>();
+    const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
+        mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
     InitialCondition<SimulationControl>::getVariableBasisFunctionCoefficient(
-        mesh.line_, this->line_.variable_basis_function_coefficient_, this->raw_binary_ss_);
-  } else if constexpr (SimulationControl::kDimension == 2) {
-    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-      InitialCondition<SimulationControl>::getVariableBasisFunctionCoefficient(
-          mesh.triangle_, this->triangle_.variable_basis_function_coefficient_, this->raw_binary_ss_);
-    }
-    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-      InitialCondition<SimulationControl>::getVariableBasisFunctionCoefficient(
-          mesh.quadrangle_, this->quadrangle_.variable_basis_function_coefficient_, this->raw_binary_ss_);
-    }
-  } else if constexpr (SimulationControl::kDimension == 3) {
-    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-      InitialCondition<SimulationControl>::getVariableBasisFunctionCoefficient(
-          mesh.tetrahedron_, this->tetrahedron_.variable_basis_function_coefficient_, this->raw_binary_ss_);
-    }
-    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-      InitialCondition<SimulationControl>::getVariableBasisFunctionCoefficient(
-          mesh.pyramid_, this->pyramid_.variable_basis_function_coefficient_, this->raw_binary_ss_);
-    }
-    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-      InitialCondition<SimulationControl>::getVariableBasisFunctionCoefficient(
-          mesh.hexahedron_, this->hexahedron_.variable_basis_function_coefficient_, this->raw_binary_ss_);
-    }
-  }
+        volume_element_mesh, volume_element_solver.variable_basis_function_coefficient_, this->raw_binary_ss_);
+  });
 }
 
 template <typename SimulationControl>
 inline void SolverDevice<SimulationControl>::transferSolverToDevice(const Solver<SimulationControl>& solver) {
-  if constexpr (SimulationControl::kDimension == 1) {
-    this->line_.transferVolumeElementSolverToDevice(solver.line_);
-    this->point_.transferAdjacencyElementSolverToDevice(solver.point_);
-  } else if constexpr (SimulationControl::kDimension == 2) {
-    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.transferVolumeElementSolverToDevice(solver.triangle_);
-    }
-    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.transferVolumeElementSolverToDevice(solver.quadrangle_);
-    }
-    this->line_.transferAdjacencyElementSolverToDevice(solver.line_);
-  } else if constexpr (SimulationControl::kDimension == 3) {
-    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-      this->tetrahedron_.transferVolumeElementSolverToDevice(solver.tetrahedron_);
-    }
-    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-      this->pyramid_.transferVolumeElementSolverToDevice(solver.pyramid_);
-    }
-    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-      this->hexahedron_.transferVolumeElementSolverToDevice(solver.hexahedron_);
-    }
-    if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.transferAdjacencyElementSolverToDevice(solver.triangle_);
-    }
-    if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.transferAdjacencyElementSolverToDevice(solver.quadrangle_);
-    }
-  }
+  forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+    VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>& volume_element_solver_device =
+        this->*getVolumeElement<VolumeElementTrait>();
+    const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
+        solver.*Solver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+    volume_element_solver_device.transferVolumeElementSolverToDevice(volume_element_solver);
+  });
+  forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+    AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver_device =
+        this->*getAdjacencyElement<AdjacencyElementTrait>();
+    const AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =
+        solver.*Solver<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+    adjacency_element_solver_device.transferAdjacencyElementSolverToDevice(adjacency_element_solver);
+  });
   Utils::transferToDevice<Real, SimulationControl::kDimension>(solver.rotation_center_, this->rotation_center_);
   Utils::transferToDevice<Real, 3>(solver.rotation_axis_, this->rotation_axis_);
   this->rotation_angular_velocity_ = solver.rotation_angular_velocity_;

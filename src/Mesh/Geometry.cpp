@@ -45,12 +45,15 @@ inline void VolumeElementMesh<VolumeElementTrait>::computeVolumeElementCharacter
   const auto add_boundary_measure = [&](const auto& adjacency_mesh) {
     for (Isize i = 0; i < adjacency_mesh.number_; i++) {
       const Real measure = adjacency_mesh.jacobian_determinant_multiply_weight_(i).sum();
-      if (adjacency_mesh.left_parent_gmsh_type_number_(i) == VolumeElementTrait::kGmshTypeNumber) {
-        this->characteristic_length_(adjacency_mesh.left_parent_index_each_type_(i)) += measure;
+      const AdjacencyParent& left_parent = adjacency_mesh.left_parent_(i);
+      if (left_parent.gmsh_type_ == VolumeElementTrait::kGmshTypeNumber) {
+        this->characteristic_length_(left_parent.index_) += measure;
       }
-      if (i < adjacency_mesh.interior_number_ &&
-          adjacency_mesh.right_parent_gmsh_type_number_(i) == VolumeElementTrait::kGmshTypeNumber) {
-        this->characteristic_length_(adjacency_mesh.right_parent_index_each_type_(i)) += measure;
+      if (i < adjacency_mesh.interior_number_) {
+        const AdjacencyParent& right_parent = adjacency_mesh.right_parent_(i);
+        if (right_parent.gmsh_type_ == VolumeElementTrait::kGmshTypeNumber) {
+          this->characteristic_length_(right_parent.index_) += measure;
+        }
       }
     }
   };
@@ -321,9 +324,10 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
         element_index = i + this->interior_static_number_ + this->boundary_static_number_ + this->interface_number_;
       }
       if constexpr (Is0dElement<AdjacencyElementTrait>) {
-        if (this->adjacency_sequence_in_left_parent_(element_index) == 0) {
+        const Isize adjacency_sequence = this->left_parent_(element_index).adjacency_sequence_;
+        if (adjacency_sequence == 0) {
           this->normal_vector_(element_index)(0, 0) = -1.0_r;
-        } else if (this->adjacency_sequence_in_left_parent_(element_index) == 1) {
+        } else if (adjacency_sequence == 1) {
           this->normal_vector_(element_index)(0, 0) = 1.0_r;
         }
       } else if constexpr (Is1dElement<AdjacencyElementTrait>) {
@@ -374,9 +378,10 @@ inline void AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyE
           Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>>
           normal_vector = this->normal_vector_.view(element_index, this->number_);
       if constexpr (Is0dElement<AdjacencyElementTrait>) {
-        if (this->adjacency_sequence_in_left_parent_(element_index) == 0) {
+        const Isize adjacency_sequence = this->left_parent_(element_index).adjacency_sequence_;
+        if (adjacency_sequence == 0) {
           normal_vector(0, 0) = -1.0_r;
-        } else if (this->adjacency_sequence_in_left_parent_(element_index) == 1) {
+        } else if (adjacency_sequence == 1) {
           normal_vector(0, 0) = 1.0_r;
         }
       } else if constexpr (Is1dElement<AdjacencyElementTrait>) {
@@ -696,9 +701,6 @@ template <typename AdjacencyElementTrait>
 inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElementInterfaceCandidateCache(
     [[maybe_unused]] const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
     [[maybe_unused]] const Eigen::Vector<Real, 3>& rotation_axis) {
-  if (this->interface_number_ == 0) {
-    return;
-  }
   this->interface_candidate_group_.resize(2 * this->interface_number_);
   if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
     const Isize interface_begin_index = this->interior_number_ + this->boundary_number_;
