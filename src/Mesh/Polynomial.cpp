@@ -61,8 +61,9 @@ struct Jacobi {
 
   static std::vector<Real> roots(const Isize degree, const int alpha, const int beta) {
     const Real tolerance = 4.0_r * kRealEpsilon;
-    const Usize n_points = (alpha == beta ? static_cast<Usize>(degree) / 2 : static_cast<Usize>(degree));
-    std::vector<Real> x(static_cast<Usize>(degree), 0.0_r);
+    const Usize root_number = static_cast<Usize>(degree);
+    const Usize n_points = alpha == beta ? root_number / 2 : root_number;
+    std::vector<Real> x(root_number, 0.0_r);
     for (Usize k = 0; k < n_points; k++) {
       Real r = -std::cos(static_cast<Real>(2 * k + 1) / (2 * degree) * kPi);
       if (k > 0) {
@@ -83,8 +84,8 @@ struct Jacobi {
       }
       x[k] = r;
     }
-    for (Usize k = n_points; k < static_cast<Usize>(degree); k++) {
-      x[k] = -x[static_cast<Usize>(degree) - k - 1];
+    for (Usize k = n_points; k < root_number; k++) {
+      x[k] = -x[root_number - k - 1];
     }
     return x;
   }

@@ -510,12 +510,6 @@ inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
     const auto gmsh_physical_index = static_cast<Usize>(
         physical.gmsh_tag_to_element_physical_information_.at(this->gmsh_tag_(i)).gmsh_physical_index_);
     this->gmsh_physical_index_(i) = static_cast<Isize>(gmsh_physical_index);
-    physical.information_[gmsh_physical_index - 1].element_number_++;
-    physical.information_[gmsh_physical_index - 1].vtk_element_number_ += VolumeElementTrait::kVtkElementNumber;
-    physical.information_[gmsh_physical_index - 1].element_gmsh_type_.emplace_back(VolumeElementTrait::kGmshTypeNumber);
-    physical.information_[gmsh_physical_index - 1].element_gmsh_tag_.emplace_back(this->gmsh_tag_(i));
-    physical.information_[gmsh_physical_index - 1].node_number_ += VolumeElementTrait::kAllNodeNumber;
-    physical.information_[gmsh_physical_index - 1].vtk_node_number_ += VolumeElementTrait::kVtkAllNodeNumber;
     physical.gmsh_tag_to_element_physical_information_[this->gmsh_tag_(i)].element_index_ = i;
     for (Isize j = 0; j < VolumeElementTrait::kAllNodeNumber; j++) {
       const auto node_tag = static_cast<Isize>(
@@ -541,15 +535,33 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementInte
   std::vector<std::size_t> interior_gmsh_tag(static_cast<Usize>(this->interior_number_));
   std::vector<std::size_t> interior_node_tag(
       static_cast<Usize>(this->interior_number_ * AdjacencyElementTrait::kAllNodeNumber));
+  const auto get_interior_sort_key = [&](const Isize tag) -> std::array<Isize, 4> {
+    const PerAdjacencyElementInformation<AdjacencyElementTrait>& adjacency_element_information =
+        adjacency_element_mesh_supplemental.information_map_.at(tag);
+    return {
+        adjacency_element_information.parent_gmsh_type_[0],
+        adjacency_element_information.adjacency_sequence_[0],
+        physical.gmsh_tag_to_element_physical_information_.at(adjacency_element_information.parent_gmsh_tag_[0])
+            .element_index_,
+        physical.gmsh_tag_to_element_physical_information_.at(adjacency_element_information.parent_gmsh_tag_[1])
+            .element_index_,
+    };
+  };
+  const auto compare_interior_tag = [&](const Isize left_tag, const Isize right_tag) -> bool {
+    return get_interior_sort_key(left_tag) < get_interior_sort_key(right_tag);
+  };
+  std::vector<Isize> sorted_interior_static_tag = adjacency_element_mesh_supplemental.interior_static_tag_;
+  std::vector<Isize> sorted_interior_rotate_tag = adjacency_element_mesh_supplemental.interior_rotate_tag_;
+  std::sort(sorted_interior_static_tag.begin(), sorted_interior_static_tag.end(), compare_interior_tag);
+  std::sort(sorted_interior_rotate_tag.begin(), sorted_interior_rotate_tag.end(), compare_interior_tag);
   Isize interior_tag;
   for (Isize i = 0; i < this->interior_number_; i++) {
     const Isize element_index = i;
     if (i < this->interior_static_number_) {
-      interior_tag = adjacency_element_mesh_supplemental.interior_static_tag_[static_cast<Usize>(i)];
+      interior_tag = sorted_interior_static_tag[static_cast<Usize>(i)];
       this->interior_condition_type_(element_index) = InteriorConditionEnum::Static;
     } else {
-      interior_tag = adjacency_element_mesh_supplemental
-                         .interior_rotate_tag_[static_cast<Usize>(i - this->interior_static_number_)];
+      interior_tag = sorted_interior_rotate_tag[static_cast<Usize>(i - this->interior_static_number_)];
       this->interior_condition_type_(element_index) = InteriorConditionEnum::Rotate;
     }
     this->gmsh_tag_(element_index) = static_cast<Isize>(max_tag) + i + 1;
@@ -563,18 +575,17 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementInte
       interior_node_tag[static_cast<Usize>(i * AdjacencyElementTrait::kAllNodeNumber + j)] =
           static_cast<std::size_t>(adjacency_element_information.node_tag_[static_cast<Usize>(j)]);
     }
-    physical.gmsh_tag_to_element_physical_information_[this->gmsh_tag_(element_index)].element_index_ = element_index;
     this->adjacency_right_rotation_(element_index) = adjacency_element_information.right_rotation_;
-    this->left_parent_index_each_type_(element_index) =
-        physical.gmsh_tag_to_element_physical_information_.at(adjacency_element_information.parent_gmsh_tag_[0])
-            .element_index_;
-    this->right_parent_index_each_type_(element_index) =
-        physical.gmsh_tag_to_element_physical_information_.at(adjacency_element_information.parent_gmsh_tag_[1])
-            .element_index_;
-    this->adjacency_sequence_in_left_parent_(element_index) = adjacency_element_information.adjacency_sequence_[0];
-    this->adjacency_sequence_in_right_parent_(element_index) = adjacency_element_information.adjacency_sequence_[1];
-    this->left_parent_gmsh_type_number_(element_index) = adjacency_element_information.parent_gmsh_type_[0];
-    this->right_parent_gmsh_type_number_(element_index) = adjacency_element_information.parent_gmsh_type_[1];
+    this->left_parent_(element_index) = {.index_ = physical.gmsh_tag_to_element_physical_information_
+                                                       .at(adjacency_element_information.parent_gmsh_tag_[0])
+                                                       .element_index_,
+                                         .adjacency_sequence_ = adjacency_element_information.adjacency_sequence_[0],
+                                         .gmsh_type_ = adjacency_element_information.parent_gmsh_type_[0]};
+    this->right_parent_(element_index) = {.index_ = physical.gmsh_tag_to_element_physical_information_
+                                                        .at(adjacency_element_information.parent_gmsh_tag_[1])
+                                                        .element_index_,
+                                          .adjacency_sequence_ = adjacency_element_information.adjacency_sequence_[1],
+                                          .gmsh_type_ = adjacency_element_information.parent_gmsh_type_[1]};
     this->node_coordinate_initial_(element_index) = this->node_coordinate_(element_index);
   }
   gmsh::model::mesh::addElementsByType(entity_tag, AdjacencyElementTrait::kGmshTypeNumber, interior_gmsh_tag,
@@ -590,13 +601,13 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementBoun
   std::vector<std::size_t> node_tags;
   gmsh::model::mesh::getElementsByType(AdjacencyElementTrait::kGmshTypeNumber, element_tags, node_tags);
   std::unordered_map<unordered_array<Isize, AdjacencyElementTrait::kBasicNodeNumber>, Isize> node_tag_element_map;
-  for (Isize i = 0; i < static_cast<Isize>(element_tags.size()); i++) {
+  for (std::size_t i = 0; i < element_tags.size(); i++) {
     unordered_array<Isize, AdjacencyElementTrait::kBasicNodeNumber> node_tag;
     for (Isize j = 0; j < AdjacencyElementTrait::kBasicNodeNumber; j++) {
       node_tag[static_cast<Usize>(j)] =
-          static_cast<Isize>(node_tags[static_cast<Usize>(i * AdjacencyElementTrait::kAllNodeNumber + j)]);
+          static_cast<Isize>(node_tags[i * AdjacencyElementTrait::kAllNodeNumber + static_cast<std::size_t>(j)]);
     }
-    node_tag_element_map[node_tag] = static_cast<Isize>(element_tags[static_cast<Usize>(i)]);
+    node_tag_element_map[node_tag] = static_cast<Isize>(element_tags[i]);
   }
   Isize boundary_tag;
   for (Isize i = 0; i < this->boundary_number_; i++) {
@@ -633,19 +644,16 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementBoun
     this->gmsh_physical_index_(element_index) = static_cast<Isize>(gmsh_physical_index);
     this->boundary_condition_type_(element_index) =
         physical.information_[gmsh_physical_index - 1].boundary_condition_type_;
-    physical.information_[gmsh_physical_index - 1].element_number_++;
-    physical.information_[gmsh_physical_index - 1].vtk_element_number_ += AdjacencyElementTrait::kVtkElementNumber;
-    physical.information_[gmsh_physical_index - 1].element_gmsh_type_.emplace_back(
-        AdjacencyElementTrait::kGmshTypeNumber);
-    physical.information_[gmsh_physical_index - 1].element_gmsh_tag_.emplace_back(this->gmsh_tag_(element_index));
-    physical.information_[gmsh_physical_index - 1].node_number_ += AdjacencyElementTrait::kAllNodeNumber;
-    physical.information_[gmsh_physical_index - 1].vtk_node_number_ += AdjacencyElementTrait::kVtkAllNodeNumber;
-    physical.gmsh_tag_to_element_physical_information_[this->gmsh_tag_(element_index)].element_index_ = element_index;
-    this->left_parent_index_each_type_(element_index) =
-        physical.gmsh_tag_to_element_physical_information_.at(adjacency_element_information.parent_gmsh_tag_[0])
-            .element_index_;
-    this->adjacency_sequence_in_left_parent_(element_index) = adjacency_element_information.adjacency_sequence_[0];
-    this->left_parent_gmsh_type_number_(element_index) = adjacency_element_information.parent_gmsh_type_[0];
+    if constexpr (AdjacencyElementTrait::kDimension >= 1) {
+      physical.information_[gmsh_physical_index - 1]
+          .template getBoundaryIndex<AdjacencyElementTrait::kElementType>()
+          .emplace_back(i);
+    }
+    this->left_parent_(element_index) = {.index_ = physical.gmsh_tag_to_element_physical_information_
+                                                       .at(adjacency_element_information.parent_gmsh_tag_[0])
+                                                       .element_index_,
+                                         .adjacency_sequence_ = adjacency_element_information.adjacency_sequence_[0],
+                                         .gmsh_type_ = adjacency_element_information.parent_gmsh_type_[0]};
     this->node_coordinate_initial_(element_index) = this->node_coordinate_(element_index);
   }
 }
@@ -674,7 +682,6 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementInte
           static_cast<Isize>(max_tag) + i + 1 + static_cast<Isize>(parent) * this->interface_number_;
       interface_gmsh_tag[static_cast<Usize>(interface_local_index)] =
           static_cast<std::size_t>(this->gmsh_tag_(element_index));
-      physical.gmsh_tag_to_element_physical_information_[this->gmsh_tag_(element_index)].element_index_ = element_index;
       this->interior_condition_type_(element_index) = InteriorConditionEnum::Interface;
       this->boundary_condition_type_(element_index) =
           is_static ? BoundaryConditionEnum::InterfaceStatic : BoundaryConditionEnum::InterfaceRotate;
@@ -687,12 +694,12 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementInte
         interface_node_tag[static_cast<Usize>(interface_local_index * AdjacencyElementTrait::kAllNodeNumber + j)] =
             static_cast<std::size_t>(node_tag);
       }
-      this->left_parent_index_each_type_(element_index) =
-          physical.gmsh_tag_to_element_physical_information_.at(adjacency_element_information.parent_gmsh_tag_[parent])
-              .element_index_;
-      this->adjacency_sequence_in_left_parent_(element_index) =
-          adjacency_element_information.adjacency_sequence_[parent];
-      this->left_parent_gmsh_type_number_(element_index) = adjacency_element_information.parent_gmsh_type_[parent];
+      this->left_parent_(element_index) = {
+          .index_ = physical.gmsh_tag_to_element_physical_information_
+                        .at(adjacency_element_information.parent_gmsh_tag_[parent])
+                        .element_index_,
+          .adjacency_sequence_ = adjacency_element_information.adjacency_sequence_[parent],
+          .gmsh_type_ = adjacency_element_information.parent_gmsh_type_[parent]};
       this->node_coordinate_initial_(element_index) = this->node_coordinate_(element_index);
     }
   }
@@ -726,12 +733,8 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementMesh
   this->quadrature_node_coordinate_.resize(this->number_);
   this->adjacency_right_rotation_.resize(this->number_);
   this->boundary_condition_type_.resize(this->number_);
-  this->left_parent_index_each_type_.resize(this->number_);
-  this->right_parent_index_each_type_.resize(this->number_);
-  this->adjacency_sequence_in_left_parent_.resize(this->number_);
-  this->adjacency_sequence_in_right_parent_.resize(this->number_);
-  this->left_parent_gmsh_type_number_.resize(this->number_);
-  this->right_parent_gmsh_type_number_.resize(this->number_);
+  this->left_parent_.resize(this->number_);
+  this->right_parent_.resize(this->number_);
   this->normal_vector_.resize(this->number_);
   this->node_coordinate_initial_.resize(this->number_);
   this->interface_opposite_element_index_.resize(2 * this->interface_number_);

@@ -97,7 +97,8 @@ struct ViscousFlux {
   }
 
   static void minusVariableQuadratureRawFlux(
-      const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> quadrature_node_computational_variable,
+      const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
+          quadrature_node_computational_variable,
       const Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           quadrature_node_primitive_variable_gradient,
       const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>&
@@ -139,7 +140,7 @@ struct ViscousFlux {
   static void minusVariableBoundaryAdjacencyQuadratureNormalFlux(
       const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
       Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>& left_quadrature_node_computational_variable,
-      const Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
+      Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           left_quadrature_node_primitive_variable_gradient,
       const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
           boundary_quadrature_node_computational_variable,
@@ -337,7 +338,7 @@ struct ViscousFluxDevice {
       const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
       Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           left_quadrature_node_computational_variable,
-      const Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
+      Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           left_quadrature_node_primitive_variable_gradient,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           boundary_quadrature_node_computational_variable,
@@ -367,17 +368,6 @@ struct ViscousFluxDevice {
 
 template <typename SimulationControl>
 struct GradientFlux {
-  static void computeVolumeGradientRawFlux(
-      const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
-      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
-      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& right_quadrature_node_conserved_variable,
-      Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber>&
-          gradient_raw_flux) {
-    gradient_raw_flux.noalias() =
-        normal_vector *
-        (left_quadrature_node_conserved_variable + right_quadrature_node_conserved_variable).transpose() / 2.0_r;
-  }
-
   static void computeInterfaceGradientRawFlux(
       const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
       const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
@@ -389,39 +379,14 @@ struct GradientFlux {
         (right_quadrature_node_conserved_variable - left_quadrature_node_conserved_variable).transpose() / 2.0_r;
   }
 
-  static void computeVariableVolumeGradientInteriorAdjacencyQuadratureNormalFlux(
+  static void computeVariableGradientAdjacencyQuadratureNormalFlux(
       const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
-      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
-      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& right_quadrature_node_conserved_variable,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
-          quadrature_node_variable_volume_gradient_adjacency_quadrature,
+      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& quadrature_node_gradient_variable,
+      Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
+          quadrature_node_variable_gradient_adjacency_quadrature,
       const Real jacobian_determinant_multiply_weight) {
-    Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber> gradient_raw_flux;
-    GradientFlux<SimulationControl>::computeVolumeGradientRawFlux(
-        normal_vector, left_quadrature_node_conserved_variable, right_quadrature_node_conserved_variable,
-        gradient_raw_flux);
-    quadrature_node_variable_volume_gradient_adjacency_quadrature.noalias() =
-        gradient_raw_flux.reshaped() * jacobian_determinant_multiply_weight;
-  }
-
-  static void computeVariableVolumeGradientBoundaryAdjacencyQuadratureNormalFlux(
-      const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
-      const Eigen::Vector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
-      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
-      const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
-          right_quadrature_node_computational_variable,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_interface_gradient_variable,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
-          quadrature_node_variable_volume_gradient_adjacency_quadrature,
-      const BoundaryConditionEnum boundary_condition_type, const Real jacobian_determinant_multiply_weight) {
-    Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> boundary_quadrature_node_volume_gradient_variable;
-    BoundaryCondition<SimulationControl>::computeBoundaryGradientVariable(
-        normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-        right_quadrature_node_computational_variable, boundary_quadrature_node_volume_gradient_variable,
-        boundary_quadrature_node_interface_gradient_variable, boundary_condition_type);
-    quadrature_node_variable_volume_gradient_adjacency_quadrature.noalias() =
-        (normal_vector * boundary_quadrature_node_volume_gradient_variable.transpose()).reshaped() *
+    quadrature_node_variable_gradient_adjacency_quadrature.noalias() =
+        (normal_vector * quadrature_node_gradient_variable.transpose()).reshaped() *
         jacobian_determinant_multiply_weight;
   }
 
@@ -429,49 +394,46 @@ struct GradientFlux {
       const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
       const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
       const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& right_quadrature_node_conserved_variable,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
-          quadrature_node_variable_interface_gradient_adjacency_quadrature,
+      Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
+          left_quadrature_node_variable_interface_gradient_adjacency_quadrature,
+      Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
+          right_quadrature_node_variable_interface_gradient_adjacency_quadrature,
       const Real jacobian_determinant_multiply_weight) {
     Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber> gradient_raw_flux;
     GradientFlux<SimulationControl>::computeInterfaceGradientRawFlux(
         normal_vector, left_quadrature_node_conserved_variable, right_quadrature_node_conserved_variable,
         gradient_raw_flux);
-    quadrature_node_variable_interface_gradient_adjacency_quadrature.noalias() =
+    // NOTE: Here h_int(u^-,u^+;n)=(u^+ - u^-)n/2, so the interface gradient flux on the left and right have the same
+    // sign.
+    left_quadrature_node_variable_interface_gradient_adjacency_quadrature.noalias() =
+        gradient_raw_flux.reshaped() * jacobian_determinant_multiply_weight;
+    right_quadrature_node_variable_interface_gradient_adjacency_quadrature.noalias() =
         gradient_raw_flux.reshaped() * jacobian_determinant_multiply_weight;
   }
 
   static void computeVariableInterfaceGradientBoundaryAdjacencyQuadratureNormalFlux(
       const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
-      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_interface_gradient_variable,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
+      const Eigen::Vector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
+      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
+      const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
+          right_quadrature_node_computational_variable,
+      Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
           quadrature_node_variable_interface_gradient_adjacency_quadrature,
-      const Real jacobian_determinant_multiply_weight) {
-    quadrature_node_variable_interface_gradient_adjacency_quadrature.noalias() =
-        (normal_vector * boundary_quadrature_node_interface_gradient_variable.transpose()).reshaped() *
-        jacobian_determinant_multiply_weight;
+      const BoundaryConditionEnum boundary_condition_type, const Real jacobian_determinant_multiply_weight) {
+    Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>
+        boundary_quadrature_node_interface_gradient_variable;
+    BoundaryCondition<SimulationControl>::computeBoundaryGradientVariable(
+        normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
+        right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable,
+        boundary_condition_type);
+    GradientFlux<SimulationControl>::computeVariableGradientAdjacencyQuadratureNormalFlux(
+        normal_vector, boundary_quadrature_node_interface_gradient_variable,
+        quadrature_node_variable_interface_gradient_adjacency_quadrature, jacobian_determinant_multiply_weight);
   }
 };
 
 template <typename SimulationControl>
 struct GradientFluxDevice {
-  static void computeVolumeGradientRawFlux(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
-      const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-          left_quadrature_node_conserved_variable,
-      const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-          right_quadrature_node_conserved_variable,
-      Device::StaticMatrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber>&
-          gradient_raw_flux) {
-    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-      for (Isize n = 0; n < SimulationControl::kConservedVariableNumber; n++) {
-        gradient_raw_flux(m, n) =
-            normal_vector(m) *
-            (left_quadrature_node_conserved_variable(n) + right_quadrature_node_conserved_variable(n)) / 2.0_r;
-      }
-    }
-  }
-
   static void computeInterfaceGradientRawFlux(
       const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
@@ -489,51 +451,16 @@ struct GradientFluxDevice {
     }
   }
 
-  static void computeVariableVolumeGradientInteriorAdjacencyQuadratureNormalFlux(
+  static void computeVariableGradientAdjacencyQuadratureNormalFlux(
       const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
-      const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-          left_quadrature_node_conserved_variable,
-      const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-          right_quadrature_node_conserved_variable,
-      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
-          quadrature_node_variable_volume_gradient_adjacency_quadrature,
+      const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& quadrature_node_gradient_variable,
+      Device::View<Device::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
+          quadrature_node_variable_gradient_adjacency_quadrature,
       const Real jacobian_determinant_multiply_weight) {
-    Device::StaticMatrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber>
-        gradient_raw_flux;
-    GradientFluxDevice<SimulationControl>::computeVolumeGradientRawFlux(
-        normal_vector, left_quadrature_node_conserved_variable, right_quadrature_node_conserved_variable,
-        gradient_raw_flux);
     for (Isize m = 0; m < SimulationControl::kDimension; m++) {
       for (Isize n = 0; n < SimulationControl::kConservedVariableNumber; n++) {
-        quadrature_node_variable_volume_gradient_adjacency_quadrature(m + n * SimulationControl::kDimension) =
-            gradient_raw_flux(m, n) * jacobian_determinant_multiply_weight;
-      }
-    }
-  }
-
-  static void computeVariableVolumeGradientBoundaryAdjacencyQuadratureNormalFlux(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
-      const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
-      const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-          left_quadrature_node_conserved_variable,
-      const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
-          right_quadrature_node_computational_variable,
-      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_interface_gradient_variable,
-      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
-          quadrature_node_variable_volume_gradient_adjacency_quadrature,
-      const BoundaryConditionEnum boundary_condition_type, const Real jacobian_determinant_multiply_weight) {
-    Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>
-        boundary_quadrature_node_volume_gradient_variable;
-    BoundaryConditionDevice<SimulationControl>::computeBoundaryGradientVariable(
-        normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-        right_quadrature_node_computational_variable, boundary_quadrature_node_volume_gradient_variable,
-        boundary_quadrature_node_interface_gradient_variable, boundary_condition_type);
-    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-      for (Isize n = 0; n < SimulationControl::kConservedVariableNumber; n++) {
-        quadrature_node_variable_volume_gradient_adjacency_quadrature(m + n * SimulationControl::kDimension) =
-            normal_vector(m) * boundary_quadrature_node_volume_gradient_variable(n) *
-            jacobian_determinant_multiply_weight;
+        quadrature_node_variable_gradient_adjacency_quadrature(m + n * SimulationControl::kDimension) =
+            normal_vector(m) * quadrature_node_gradient_variable(n) * jacobian_determinant_multiply_weight;
       }
     }
   }
@@ -544,36 +471,46 @@ struct GradientFluxDevice {
           left_quadrature_node_conserved_variable,
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           right_quadrature_node_conserved_variable,
-      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
-          quadrature_node_variable_interface_gradient_adjacency_quadrature,
+      Device::View<Device::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
+          left_quadrature_node_variable_interface_gradient_adjacency_quadrature,
+      Device::View<Device::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
+          right_quadrature_node_variable_interface_gradient_adjacency_quadrature,
       const Real jacobian_determinant_multiply_weight) {
     Device::StaticMatrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber>
         gradient_raw_flux;
     GradientFluxDevice<SimulationControl>::computeInterfaceGradientRawFlux(
         normal_vector, left_quadrature_node_conserved_variable, right_quadrature_node_conserved_variable,
         gradient_raw_flux);
+    // The jump and the outward normal both change sign on the right side.
     for (Isize m = 0; m < SimulationControl::kDimension; m++) {
       for (Isize n = 0; n < SimulationControl::kConservedVariableNumber; n++) {
-        quadrature_node_variable_interface_gradient_adjacency_quadrature(m + n * SimulationControl::kDimension) =
-            gradient_raw_flux(m, n) * jacobian_determinant_multiply_weight;
+        const Isize component_index = m + n * SimulationControl::kDimension;
+        const Real gradient_flux = gradient_raw_flux(m, n) * jacobian_determinant_multiply_weight;
+        left_quadrature_node_variable_interface_gradient_adjacency_quadrature(component_index) = gradient_flux;
+        right_quadrature_node_variable_interface_gradient_adjacency_quadrature(component_index) = gradient_flux;
       }
     }
   }
 
   static void computeVariableInterfaceGradientBoundaryAdjacencyQuadratureNormalFlux(
       const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_interface_gradient_variable,
-      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
+          left_quadrature_node_conserved_variable,
+      const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+          right_quadrature_node_computational_variable,
+      Device::View<Device::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
           quadrature_node_variable_interface_gradient_adjacency_quadrature,
-      const Real jacobian_determinant_multiply_weight) {
-    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-      for (Isize n = 0; n < SimulationControl::kConservedVariableNumber; n++) {
-        quadrature_node_variable_interface_gradient_adjacency_quadrature(m + n * SimulationControl::kDimension) =
-            normal_vector(m) * boundary_quadrature_node_interface_gradient_variable(n) *
-            jacobian_determinant_multiply_weight;
-      }
-    }
+      const BoundaryConditionEnum boundary_condition_type, const Real jacobian_determinant_multiply_weight) {
+    Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>
+        boundary_quadrature_node_interface_gradient_variable;
+    BoundaryConditionDevice<SimulationControl>::computeBoundaryGradientVariable(
+        normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
+        right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable,
+        boundary_condition_type);
+    GradientFluxDevice<SimulationControl>::computeVariableGradientAdjacencyQuadratureNormalFlux(
+        normal_vector, boundary_quadrature_node_interface_gradient_variable,
+        quadrature_node_variable_interface_gradient_adjacency_quadrature, jacobian_determinant_multiply_weight);
   }
 };
 

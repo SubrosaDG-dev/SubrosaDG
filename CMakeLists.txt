@@ -45,18 +45,6 @@ endif()
 option(SUBROSA_DG_BUILD_EXAMPLES "Build SubrosaDG example cases" OFF)
 option(SUBROSA_DG_BUILD_DOCS "Build SubrosaDG document" OFF)
 
-# set compiler
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL Linux)
-    set(COMPILER_PATH /opt/intel/oneapi/compiler/latest/bin/compiler)
-    set(CMAKE_CXX_COMPILER /opt/intel/oneapi/compiler/latest/bin/icpx)
-elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL Darwin)
-    set(COMPILER_PATH /opt/homebrew/opt/llvm/bin)
-    set(CMAKE_CXX_COMPILER /opt/homebrew/opt/llvm/bin/clang++)
-endif()
-
-# set project
-project(subrosa_dg LANGUAGES CXX VERSION ${SUBROSA_DG_VERSION} DESCRIPTION "SubrosaDG")
-
 # message error if not fedora
 cmake_host_system_information(RESULT DISTRO_ID QUERY DISTRIB_ID)
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL Linux AND NOT DISTRO_ID STREQUAL fedora)
@@ -64,28 +52,26 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL Linux AND NOT DISTRO_ID STREQUAL fedora)
 endif()
 
 # message error if build in source dir
-if(${PROJECT_SOURCE_DIR} STREQUAL ${PROJECT_BINARY_DIR})
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_CURRENT_BINARY_DIR)
     message(FATAL_ERROR "In-source builds not allowed. Please make a new directory (called a build directory) and run \
             CMake from there.")
 endif()
 
-# set vcpkg overlay ports path
-set(VCPKG_OVERLAY_PORTS ${CMAKE_CURRENT_LIST_DIR}/cmake/vcpkg-ports)
-
-# set vcpkg overlay triplets path
-set(VCPKG_OVERLAY_TRIPLETS ${CMAKE_CURRENT_LIST_DIR}/cmake/vcpkg-triplets)
-
-# set vcpkg triplet
+# set compiler and vcpkg triplets
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL Linux)
+    set(COMPILER_PATH /opt/intel/oneapi/compiler/latest/bin/compiler)
+    set(CMAKE_CXX_COMPILER /opt/intel/oneapi/compiler/latest/bin/icpx)
     set(VCPKG_HOST_TRIPLET x64-linux-static)
     set(VCPKG_TARGET_TRIPLET x64-linux-static)
 elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL Darwin)
+    set(COMPILER_PATH /opt/homebrew/opt/llvm/bin)
+    set(CMAKE_CXX_COMPILER /opt/homebrew/opt/llvm/bin/clang++)
     set(VCPKG_HOST_TRIPLET arm64-osx-static)
     set(VCPKG_TARGET_TRIPLET arm64-osx-static)
 endif()
 
-# add vcpkg cmake
-include($ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake)
+# set project
+project(subrosa_dg LANGUAGES CXX VERSION ${SUBROSA_DG_VERSION} DESCRIPTION "SubrosaDG")
 
 # message build version
 message(STATUS "Build SubrosaDG: ${SUBROSA_DG_VERSION_STRING}")
@@ -200,7 +186,7 @@ elseif(SUBROSA_DG_CUDA)
     set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=nvidia_gpu_sm_89 ")
 elseif(SUBROSA_DG_ROCM)
     set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=amd_gpu_gfx1010 \
-        --rocm-device-lib-path=/usr/lib64/rocm/llvm/lib/clang/19/amdgcn/bitcode ")
+        --rocm-device-lib-path=/usr/lib64/rocm/llvm/lib/clang/20/amdgcn/bitcode ")
 else()
     set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=spir64_x86_64 ")
 endif()
@@ -235,14 +221,6 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL Linux)
     list(APPEND SUBROSA_DG_LINK_LIBRARIES IntelSYCL::SYCL_CXX)
 endif()
 
-# find tqdm-cpp
-find_path(TQDM_DIR NAMES tqdm.hpp PATHS ${PROJECT_SOURCE_DIR}/libs/tqdm-cpp)
-list(APPEND SUBROSA_DG_INCLUDE_SYSTEM_DIRS ${TQDM_DIR})
-
-#find vtu11
-find_path(VTU11_DIR NAMES vtu11-cpp17.hpp PATHS ${PROJECT_SOURCE_DIR}/libs/vtu11)
-list(APPEND SUBROSA_DG_INCLUDE_SYSTEM_DIRS ${VTU11_DIR})
-
 # find eigen3
 find_package(Eigen3 CONFIG REQUIRED)
 list(APPEND SUBROSA_DG_LINK_LIBRARIES Eigen3::Eigen)
@@ -255,6 +233,10 @@ list(APPEND SUBROSA_DG_LINK_LIBRARIES fmt::fmt)
 find_package(gmsh CONFIG REQUIRED)
 list(APPEND SUBROSA_DG_LINK_LIBRARIES gmsh::lib)
 
+# find lz4
+find_package(lz4 CONFIG REQUIRED)
+list(APPEND SUBROSA_DG_LINK_LIBRARIES lz4::lz4)
+
 # find magic_enum
 find_package(magic_enum CONFIG REQUIRED)
 list(APPEND SUBROSA_DG_LINK_LIBRARIES magic_enum::magic_enum)
@@ -262,10 +244,6 @@ list(APPEND SUBROSA_DG_LINK_LIBRARIES magic_enum::magic_enum)
 # find nlohmann_json
 find_package(nlohmann_json CONFIG REQUIRED)
 list(APPEND SUBROSA_DG_LINK_LIBRARIES nlohmann_json::nlohmann_json)
-
-# find zlib
-find_package(ZLIB REQUIRED)
-list(APPEND SUBROSA_DG_LINK_LIBRARIES ZLIB::ZLIB)
 
 # find zstd
 find_package(zstd CONFIG REQUIRED)
@@ -321,20 +299,20 @@ endif()
 
 # build documents
 if(SUBROSA_DG_BUILD_DOCS)
-    find_package(Doxygen REQUIRED dot)
-    if(DOXYGEN_FOUND)
+    find_package(Doxygen QUIET COMPONENTS dot)
+    if(Doxygen_FOUND)
         include(cmake/Doxygen.cmake)
         message(STATUS "Found Doxygen: ${DOXYGEN_VERSION}")
         message(STATUS "Generating documents")
     else()
-        message(WARNING "Doxygen not found. Please install doxygen.")
+        message(WARNING "Doxygen or Graphviz dot not found. Skipping API documentation.")
     endif()
-    find_package(LATEX COMPONENTS XELATEX BIBTEX)
-    if(LATEX_XELATEX_FOUND)
+    find_package(LATEX QUIET COMPONENTS XELATEX BIBTEX)
+    if(LATEX_XELATEX_FOUND AND LATEX_BIBTEX_FOUND)
         add_subdirectory(docs)
         message_tool_version(XeLaTeX "${XELATEX_COMPILER}")
         message_tool_version(BibTeX "${BIBTEX_COMPILER}")
     else()
-        message(WARNING "XeLaTeX or BibTex not found. Please install texlive.")
+        message(WARNING "XeLaTeX or BibTeX not found. Skipping development notes.")
     endif()
 endif()

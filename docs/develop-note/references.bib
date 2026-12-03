@@ -148,7 +148,7 @@
   publisher = {{Society for Industrial and Applied Mathematics}},
   issn = {1064-8275},
   doi = {10.1137/S1064827593260140},
-  abstract = {The approximate Riemann solver of Harten--Lax--van Leer (HLL) and its variant HLLC (HLL with Contact restoration) solver are widely used as flux functions of finite volume Godunov-type methods for the solution of the gas dynamic Euler equations. However, the HLLC solver suffers from two significant difficulties: an accuracy problem at low-speed flows and shock instability at high-speed flows. To remedy such drawbacks, a novel low-Mach shock-stable HLLC-type scheme called HLLC+ is developed for all speeds. The antidissipation pressure fix is introduced first  to overcome the accuracy problem in low Mach number limits. Then, shear viscosity is identified and scaled into the original HLLC scheme to overcome shock instability. A new pressure-based factor function without switching coefficients is devised to prevent shear viscosity from smearing the  boundary layer. The new HLLC+ scheme involves no empirical parameters and is easy to implement. Asymptotic analysis and low Mach number test cases show the excellent behaviors of HLLC+ in low Mach number limits: no global cut-off problem, damping pressure checkerboard modes, having expected Ma2 scaling of pressure and density fluctuations, and satisfaction of divergence constraint. Furthermore, this work manifests that the accuracy problem is associated with the normal velocity jumps of the flux interface, while shock instability is related to the transverse velocity jumps. Numerical test cases across a wide range of Mach numbers demonstrate the superior performance and potentiality of HLLC+ to simulate all Mach number flows.},
+  langid = {english}
 }
 
 @article{bassiHighOrderAccurateDiscontinuous1997,
@@ -190,3 +190,189 @@
   urldate = {2023-12-27},
   keywords = {_emphasis,Compressible Flow,Discontinuous Galerkin Method,RANS Equation,SA Turbulent Model,Time Step Control},
 }
+
+@article{bergotHigherorderFiniteElements2010,
+  title = {Higher-Order {{Finite Elements}} for {{Hybrid Meshes Using New Nodal Pyramidal Elements}}},
+  author = {Bergot, Morgane and Cohen, Gary and Durufl{\'e}, Marc},
+  year = 2010,
+  month = mar,
+  journal = {Journal of Scientific Computing},
+  volume = {42},
+  number = {3},
+  pages = {345--381},
+  issn = {1573-7691},
+  doi = {10.1007/s10915-009-9334-9},
+  urldate = {2026-11-30},
+  abstract = {We provide a comprehensive study of arbitrarily high-order finite elements defined on pyramids. We propose a new family of high-order nodal pyramidal finite element which can be used in hybrid meshes which include hexahedra, tetrahedra, wedges and pyramids. Finite elements matrices can be evaluated through approximate integration, and we show that the order of convergence of the method is conserved. Numerical results demonstrate the efficiency of hybrid meshes compared to pure tetrahedral meshes or hexahedral meshes obtained by splitting tetrahedra into hexahedra.},
+  langid = {english},
+  keywords = {Conformal mesh,Continuous finite element,Discontinuous Galerkin method,Error estimates,Higher-order finite element,Hybrid mesh,Pyramidal element,Quadratureformula}
+}
+
+@article{klocknerViscousShockCapturing2011a,
+  title = {Viscous {{Shock Capturing}} in a {{Time-Explicit Discontinuous Galerkin Method}}},
+  author = {Kl{\"o}ckner, A. and Warburton, T. and Hesthaven, J. S.},
+  year = 2011,
+  journal = {Mathematical Modelling of Natural Phenomena},
+  volume = {6},
+  number = {3},
+  pages = {57--83},
+  publisher = {EDP Sciences},
+  issn = {0973-5348, 1760-6101},
+  doi = {10.1051/mmnp/20116303},
+  urldate = {2026-11-30},
+  abstract = {We present a novel, cell-local shock detector for use with discontinuous Galerkin (DG) methods. The output of this detector is a reliably scaled, element-wise smoothness estimate which is suited as a control input to a shock capture mechanism. Using an artificial viscosity in the latter role, we obtain a DG scheme for the numerical solution of nonlinear systems of conservation laws. Building on work by Persson and Peraire, we thoroughly justify the detector's design and analyze its performance on a number of benchmark problems. We further explain the scaling and smoothing steps necessary to turn the output of the detector into a local, artificial viscosity. We close by providing an extensive array of numerical tests of the detector in use.},
+  copyright = {\copyright{} EDP Sciences,~2011},
+  langid = {english}
+}
+
+@article{gottliebTotalVariationDiminishing1998,
+  title = {Total Variation Diminishing {{Runge-Kutta}} Schemes},
+  author = {Gottlieb, S. and Shu, C. W.},
+  year = 1998,
+  month = jan,
+  journal = {Mathematics of Computation},
+  volume = {67},
+  pages = {73--85},
+  issn = {0025-5718},
+  doi = {10.1090/S0025-5718-98-00913-2},
+  urldate = {2026-11-30},
+  abstract = {In this paper we further explore a class of high order TVD (total variation diminishing) Runge-Kutta time discretization initialized in a paper by Shu and Osher, suitable for solving hyperbolic conservation laws with stable spatial discretizations. We illustrate with numerical examples that non-TVD but linearly stable Runge-Kutta time discretization can generate oscillations even for TVD (total variation diminishing) spatial discretization, verifying the claim that TVD Runge-Kutta methods are important for such applications. We then explore the issue of optimal TVD Runge-Kutta methods ibr second, third and fourth order, and for low storage Runge-Kutta methods.},
+  keywords = {finite-element method,high-resolution schemes,hyperbolic conservation-laws},
+}
+
+@incollection{doneaArbitraryLagrangianEulerian2004,
+  title = {Arbitrary {{Lagrangian}}--{{Eulerian Methods}}},
+  booktitle = {Encyclopedia of {{Computational Mechanics}}},
+  author = {Donea, Jean and Huerta, Antonio and Ponthot, J.-Ph. and {Rodr{\'i}guez-Ferran}, A.},
+  year = 2004,
+  publisher = {John Wiley \& Sons, Ltd},
+  doi = {10.1002/0470091355.ecm009},
+  urldate = {2026-11-30},
+  abstract = {The aim of the present chapter is to provide an in-depth survey of arbitrary Lagrangian--Eulerian (ALE) methods, including both conceptual aspects of the mixed kinematical description and numerical implementation details. Applications are discussed in fluid dynamics, nonlinear solid mechanics and coupled problems describing fluid--structure interaction. The need for an adequate mesh-update strategy is underlined, and various automatic mesh-displacement prescription algorithms are reviewed. This includes mesh-regularization methods essentially based on geometrical concepts, as well as mesh-adaptation techniques aimed at optimizing the computational mesh according to some error indicator. Emphasis is then placed on particular issues related to the modeling of compressible and incompressible flow and nonlinear solid mechanics problems. This includes the treatment of convective terms in the conservation equations for mass, momentum, and energy, as well as a discussion of stress-update procedures for materials with history-dependent constitutive behavior.},
+  chapter = {14},
+  copyright = {Copyright \copyright{} 2004 John Wiley \& Sons, Ltd. All rights reserved.},
+  isbn = {978-0-470-09135-7},
+  langid = {english},
+  keywords = {ALE description,convective transport,finite elements,fluid dynamics,fluid-structure interaction,mesh regularization and adaptation,nonlinear solid mechanics,stabilization techniques,stress-update procedures}
+}
+
+@article{davisSimplifiedSecondOrderGodunovType1988,
+  title = {Simplified {{Second-Order Godunov-Type Methods}} \textbar{} {{SIAM Journal}} on {{Scientific Computing}}},
+  author = {Davis, S. F.},
+  year = 1988,
+  month = may,
+  journal = {SIAM Journal on Scientific and Statistical Computing},
+  volume = {9},
+  number = {3},
+  pages = {445--473},
+  doi = {10.1137/0909030},
+  urldate = {2026-11-30},
+  abstract = {Harten, Lax, and van Leer showed how to construct a simple approximate Riemann solution which contains only one intermediate step. This construction assumes that you have a priori bounds on the smallest and largest signal velocities in the exact Riemann solution. Here we propose a number of algorithms for obtaining these bounds. Heuristic arguments are presented to support our choice of bounds. We derive first-order schemes which use these approximate Riemann solutions and show their relationship to known finite difference schemes. Next, we use the approach of van Leer et al. [1] to construct second-order schemes based on these approximate Riemann solutions. Of particular interest is a central difference scheme requiring no upwind switches. This scheme is only slightly more complex than standard predictor--corrector finite difference schemes. Preliminary numerical results are presented which show that these schemes are nonoscillatory, have good shock resolution and produce results which are competitive with those produced by more complex second order Godunov-type schemes.},
+  langid = {english}
+}
+
+@article{einfeldtGodunovTypeMethodsGas1988,
+  title = {On {{Godunov-Type Methods}} for {{Gas Dynamics}}},
+  author = {Einfeldt, Bernd},
+  year = 1988,
+  journal = {SIAM Journal on Numerical Analysis},
+  volume = {25},
+  number = {2},
+  pages = {294--318},
+  doi = {10.1137/0725021},
+  urldate = {2026-12-01},
+  abstract = {In this paper we describe a new approximate Riemann solver for compressible gas flow. In contrast to previous Riemann solvers, where a numerical approximation for the pressure and the velocity at the contact discontinuity is computed, we derive a numerical approximation for the largest and smallest signal velocity in the Riemann problem. Having obtained the numerical signal velocities, we use theoretical results by Harten, Lax and van Leer to obtain the full approximation. A stability condition for the numerical signal velocities is derived. We also demonstrate a relation between the signal velocities and the dissipation contained in the corresponding Godunov-type method. The computation of signal velocities for a general (convex) equation of state is discussed. Numerical results for the one- and two-dimensional compressible gas dynamics equations are also given.},
+  langid = {english}
+}
+
+@article{roeApproximateRiemannSolvers1981,
+  title = {Approximate {{Riemann}} Solvers, Parameter Vectors, and Difference Schemes},
+  author = {Roe, P. L},
+  year = 1981,
+  month = oct,
+  journal = {Journal of Computational Physics},
+  volume = {43},
+  number = {2},
+  pages = {357--372},
+  issn = {0021-9991},
+  doi = {10.1016/0021-9991(81)90128-5},
+  abstract = {Several numerical schemes for the solution of hyperbolic conservation laws are based on exploiting the information obtained by considering a sequence of Riemann problems. It is argued that in existing schemes much of this information is degraded, and that only certain features of the exact solution are worth striving for. It is shown that these features can be obtained by constructing a matrix with a certain ``Property U.'' Matrices having this property are exhibited for the equations of steady and unsteady gasdynamics. In order to construct thems it is found helpful to introduce ``parameter vectors'' which notably simplify the structure of the conservation laws.},
+  langid = {english}
+}
+
+@article{sutherlandLIIViscosityGases1893,
+  title = {{{LII}}. {{The}} Viscosity of Gases and Molecular Force},
+  author = {Sutherland, William},
+  year = 1893,
+  month = dec,
+  journal = {The London, Edinburgh, and Dublin Philosophical Magazine and Journal of Science},
+  volume = {36},
+  number = {223},
+  pages = {507--531},
+  publisher = {Taylor \& Francis},
+  issn = {1941-5982},
+  doi = {10.1080/14786449308620508},
+  urldate = {2026-12-01}
+}
+
+@article{huntEddiesStreamsConvergence1988,
+  title = {Eddies, Streams, and Convergence Zones in Turbulent Flows},
+  author = {Hunt, J. C. R. and Wray, A. A. and Moin, P.},
+  year = 1988,
+  month = jan,
+  journal = {Studying Turbulence Using Numerical Simulation Databases, 2. Proceedings of the 1988 Summer Program},
+  urldate = {2026-12-01},
+  abstract = {Recent studies of turbulent shear flows have shown that many of their important kinematical and dynamical properties can be more clearly understood by describing the flows in terms of individual events or streamline patterns. These events or flow regions are studied because they are associated with relatively large contributions to certain average properties of the flow, for example kinetic energy, Reynolds stress, or to particular processes in the flow, such as mixing and chemical reactions, which may be concentrated at locations where streamlines converge for fast chemical reactions (referred to as convergence or C regions), or in recirculating eddying regions for slow chemical reactions. The aim of this project was to use the numerical simulations to develop suitable criteria for defining these eddying or vortical zones. The C and streaming (S) zones were defined in order to define the whole flow field. It is concluded that homogeneous and sheared turbulent flow fields are made up of characteristic flow zones: eddy, C, and S zones. A set of objective criteria were found which describe regions in which the streamlines circulate, converge or diverge, and form high streams of high velocity flow.},
+  langid = {english}
+}
+
+@article{jeongIdentificationVortex1995,
+  title = {On the Identification of a Vortex},
+  author = {Jeong, Jinhee and Hussain, Fazle},
+  year = 1995,
+  month = feb,
+  journal = {Journal of Fluid Mechanics},
+  volume = {285},
+  pages = {69--94},
+  issn = {1469-7645, 0022-1120},
+  doi = {10.1017/S0022112095000462},
+  urldate = {2026-12-01},
+  abstract = {Considerable confusion surrounds the longstanding question of whatconstitutes a vortex, especially in a turbulent flow. This question,frequently misunderstood as academic, has recently acquiredparticular significance since coherent structures (CS) in turbulentflows are now commonly regarded as vortices. An objective definitionof a vortex should permit the use of vortex dynamics concepts toeduce CS, to explain formation and evolutionary dynamics of CS, toexplore the role of CS in turbulence phenomena, and to developviable turbulence models and control strategies for turbulencephenomena. We propose a definition of a vortex in an incompressibleflow in terms of the eigenvalues of the symmetric tensor\$\textbraceleft\textbackslash bm \textbraceleft\textbackslash cal S\textbraceright\textbraceright\textasciicircum 2 + \textbraceleft\textbackslash bm\textbackslash Omega\textbraceright\textasciicircum 2\$; here \$\textbraceleft\textbackslash bm \textbraceleft\textbackslash cal S\textbraceright\textbraceright\$ and \$\textbraceleft\textbackslash bm \textbackslash Omega\textbraceright\$ are respectively the symmetricand antisymmetric parts of the velocity gradient tensor\$\textbraceleft\textbackslash bm \textbackslash Delta\textbraceright\textbraceleft\textbackslash bmu\textbraceright\$. This definition captures the pressure minimumin a plane perpendicular to the vortex axis at high Reynoldsnumbers, and also accurately defines vortex cores at low Reynoldsnumbers, unlike a pressure-minimum criterion. We compare ourdefinition with prior schemes/definitions using exact and numericalsolutions of the Euler and Navier--Stokes equations for a variety oflaminar and turbulent flows. In contrast to definitions based on thepositive second invariant of \$\textbraceleft\textbackslash bm\textbackslash Delta\textbraceright\textbraceleft\textbackslash bm u\textbraceright\$ or the complex eigenvalues of\$\textbraceleft\textbackslash bm \textbackslash Delta\textbraceright\textbraceleft\textbackslash bmu\textbraceright\$, our definition accurately identifies thevortex core in flows where the vortex geometry is intuitivelyclear.},
+  langid = {english}
+}
+
+@article{geuzaineGmsh3DFinite2009,
+  title = {Gmsh: {{A}} 3-{{D}} Finite Element Mesh Generator with Built-in Pre- and Post-Processing Facilities},
+  shorttitle = {Gmsh},
+  author = {Geuzaine, Christophe and Remacle, Jean-Fran{\c c}ois},
+  year = 2009,
+  journal = {International Journal for Numerical Methods in Engineering},
+  volume = {79},
+  number = {11},
+  pages = {1309--1331},
+  issn = {1097-0207},
+  doi = {10.1002/nme.2579},
+  urldate = {2026-12-01},
+  abstract = {Gmsh is an open-source 3-D finite element grid generator with a build-in CAD engine and post-processor. Its design goal is to provide a fast, light and user-friendly meshing tool with parametric input and advanced visualization capabilities. This paper presents the overall philosophy, the main design choices and some of the original algorithms implemented in Gmsh. Copyright \copyright{} 2009 John Wiley \& Sons, Ltd.},
+  copyright = {Copyright \copyright{} 2009 John Wiley \& Sons, Ltd.},
+  langid = {english},
+  keywords = {computer-aided design,finite element method,mesh generation,open-source software,post-processing}
+}
+
+@article{faroukiBernsteinPolynomialBasis2012,
+  title = {The {{Bernstein}} Polynomial Basis: {{A}} Centennial Retrospective},
+  shorttitle = {The {{Bernstein}} Polynomial Basis},
+  author = {Farouki, Rida T.},
+  year = 2012,
+  month = aug,
+  journal = {Computer Aided Geometric Design},
+  volume = {29},
+  number = {6},
+  pages = {379--419},
+  issn = {0167-8396},
+  doi = {10.1016/j.cagd.2012.03.001},
+  urldate = {2026-12-01},
+  abstract = {One hundred years after the introduction of the Bernstein polynomial basis, we survey the historical development and current state of theory, algorithms, and applications associated with this remarkable method of representing polynomials over finite domains. Originally introduced by Sergei Natanovich Bernstein to facilitate a constructive proof of the Weierstrass approximation theorem, the leisurely convergence rate of Bernstein polynomial approximations to continuous functions caused them to languish in obscurity, pending the advent of digital computers. With the desire to exploit the power of computers for geometric design applications, however, the Bernstein form began to enjoy widespread use as a versatile means of intuitively constructing and manipulating geometric shapes, spurring further development of basic theory, simple and efficient recursive algorithms, recognition of its excellent numerical stability properties, and an increasing diversification of its repertoire of applications. This survey provides a brief historical perspective on the evolution of the Bernstein polynomial basis, and a synopsis of the current state of associated algorithms and applications.},
+  keywords = {Bernstein basis,Bezier curves and surfaces,Numerical stability,Polynomial algorithms,Polynomial approximation,Weierstrass theorem}
+}
+

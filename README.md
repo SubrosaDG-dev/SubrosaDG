@@ -15,10 +15,10 @@ SubrosaDG is a CFD project that uses the high-order discontinuous Galerkin (dG) 
 - [x] Add more convective flux schemes(Roe scheme and HLLC scheme)
 - [x] Non-reflecting farfield boundary condition(use Riemann invariant)
 - [x] Periodic boundary condition(change mesh topology)
-- [x] Binary VTU output(use vtu11)
-- [x] Terminal tui residual visualization(use tqdm-cpp)
+- [x] Binary VTU output(native multi-piece LZ4)
+- [x] Terminal UI residual visualization (ANSI/Braille full-screen plot)
 - [x] Add Agent command-line mode(report progress and residuals as JSON Lines)
-- [ ] Plot residual history in the terminal
+- [x] Plot residual history in the terminal
 - [x] Add DG method discretization documentation
 - [ ] Documentation for variable storage
 - [x] Curvilinear mesh support(Isoparametric element mapping)

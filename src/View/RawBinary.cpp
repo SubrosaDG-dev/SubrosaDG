@@ -74,27 +74,14 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::readVolu
 template <typename SimulationControl>
 inline void Solver<SimulationControl>::readRawBinary(const std::filesystem::path& raw_binary_path, Real& time) {
   RawBinaryCompress::read(raw_binary_path, this->raw_binary_ss_);
+  this->raw_binary_ss_.seekg(0, std::ios::beg);
   this->raw_binary_ss_.read(reinterpret_cast<char*>(&time), kRealSize);
-  if constexpr (SimulationControl::kDimension == 1) {
-    this->line_.readVolumeElementRawBinary(this->raw_binary_ss_);
-  } else if constexpr (SimulationControl::kDimension == 2) {
-    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.readVolumeElementRawBinary(this->raw_binary_ss_);
-    }
-    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.readVolumeElementRawBinary(this->raw_binary_ss_);
-    }
-  } else if constexpr (SimulationControl::kDimension == 3) {
-    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-      this->tetrahedron_.readVolumeElementRawBinary(this->raw_binary_ss_);
-    }
-    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-      this->pyramid_.readVolumeElementRawBinary(this->raw_binary_ss_);
-    }
-    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-      this->hexahedron_.readVolumeElementRawBinary(this->raw_binary_ss_);
-    }
-  }
+  this->raw_binary_ss_.seekg(2 * kRealSize, std::ios::beg);
+  forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+    VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
+        this->*getVolumeElement<VolumeElementTrait>();
+    volume_element_solver.readVolumeElementRawBinary(this->raw_binary_ss_);
+  });
 }
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -108,32 +95,19 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::writeVol
 }
 
 template <typename SimulationControl>
-inline void Solver<SimulationControl>::writeRawBinary(const std::filesystem::path& raw_binary_path, const Real time) {
+inline void Solver<SimulationControl>::writeRawBinary(const std::filesystem::path& raw_binary_path, const Real time,
+                                                      const Real delta_time) {
   this->write_raw_binary_future_.get();
   this->raw_binary_ss_.clear();
   // The mesh and polynomial order fix the payload size for every frame in this solve.
   this->raw_binary_ss_.seekp(0, std::ios::beg);
   this->raw_binary_ss_.write(reinterpret_cast<const char*>(&time), kRealSize);
-  if constexpr (SimulationControl::kDimension == 1) {
-    this->line_.writeVolumeElementRawBinary(this->raw_binary_ss_);
-  } else if constexpr (SimulationControl::kDimension == 2) {
-    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.writeVolumeElementRawBinary(this->raw_binary_ss_);
-    }
-    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.writeVolumeElementRawBinary(this->raw_binary_ss_);
-    }
-  } else if constexpr (SimulationControl::kDimension == 3) {
-    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-      this->tetrahedron_.writeVolumeElementRawBinary(this->raw_binary_ss_);
-    }
-    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-      this->pyramid_.writeVolumeElementRawBinary(this->raw_binary_ss_);
-    }
-    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-      this->hexahedron_.writeVolumeElementRawBinary(this->raw_binary_ss_);
-    }
-  }
+  this->raw_binary_ss_.write(reinterpret_cast<const char*>(&delta_time), kRealSize);
+  forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+    const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
+        this->*getVolumeElement<VolumeElementTrait>();
+    volume_element_solver.writeVolumeElementRawBinary(this->raw_binary_ss_);
+  });
   this->write_raw_binary_future_ =
       std::async(std::launch::async, RawBinaryCompress::write, raw_binary_path, std::ref(this->raw_binary_ss_));
 }
