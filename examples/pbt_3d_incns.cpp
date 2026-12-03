@@ -56,7 +56,7 @@ inline constexpr SubrosaDG::Real kAngularVelocity =
 
 using SimulationControl = SubrosaDG::SimulationControl<
     SubrosaDG::SolveControl<SubrosaDG::DimensionEnum::D3, SubrosaDG::PolynomialOrderEnum::P1,
-                            SubrosaDG::BoundaryTimeEnum::TimeVarying, SubrosaDG::SourceTermEnum::None>,
+                            SubrosaDG::BoundaryTimeEnum::Steady, SubrosaDG::SourceTermEnum::None>,
     SubrosaDG::NumericalControl<SubrosaDG::MeshModelEnum::TetrahedronPyramidHexahedron,
                                 SubrosaDG::InitialConditionEnum::Function, SubrosaDG::TimeIntegrationEnum::SSPRK3>,
     SubrosaDG::IncompressibleNSVariable<SubrosaDG::ThermodynamicModelEnum::Constant,
@@ -73,16 +73,10 @@ inline void SubrosaDG::InitialCondition<SimulationControl>::computePrimitiveFrom
 
 template <typename SimulationControl>
 inline void SubrosaDG::BoundaryCondition<SimulationControl>::computePrimitiveFromCoordinate(
-    const Eigen::Vector<SubrosaDG::Real, SimulationControl::kDimension>& coordinate,
+    [[maybe_unused]] const Eigen::Vector<SubrosaDG::Real, SimulationControl::kDimension>& coordinate,
     Eigen::Vector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber>& boundary_primitive_variable,
-    [[maybe_unused]] const SubrosaDG::Real time, const SubrosaDG::Isize gmsh_physical_index) {
+    [[maybe_unused]] const SubrosaDG::Isize gmsh_physical_index) {
   boundary_primitive_variable = {1.0_r, 0.0_r, 0.0_r, 0.0_r, 1.0_r};
-  if (gmsh_physical_index == 1 && coordinate.template head<2>().squaredNorm() < kInterfaceRadius * kInterfaceRadius) {
-    // The full-height rotating grid touches the stationary bottom. Cancel the
-    // mesh velocity there; zero relative velocity on group 3 moves the impeller.
-    boundary_primitive_variable(1) = kAngularVelocity * coordinate.y();
-    boundary_primitive_variable(2) = -kAngularVelocity * coordinate.x();
-  }
 }
 
 int main(int argc, char* argv[]) {
@@ -277,7 +271,7 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
         const int volume_tag = gmsh::model::geo::addVolume({surface_loop_tag});
         gmsh::model::geo::mesh::setTransfiniteVolume(volume_tag);
         physical_group_tag[3].emplace_back(volume_tag);
-        if (ring == 0) {
+        if (ring == 0 && layer == 1) {
           interface_surface_tag.emplace_back(stator_circumferential_surface_tag(i, ring, layer));
         }
         if (ring == 2) {
@@ -308,6 +302,171 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
         }
       }
     }
+  }
+
+  // Fill the bottom disk (0 <= z <= kBaffleClearance, r <= kInterfaceRadius) with a structured
+  // 3x3-square O-grid of hexahedra so the stationary tank bottom stays entirely in the static
+  // zone and the rotating cylinder sits on a planar quadrilateral sliding endcap at z = kBaffleClearance.
+  constexpr double kCoreHalfWidth = 0.45 * kInterfaceRadius;
+  constexpr int kCoreRadialCells = 4;
+  const Eigen::Vector<double, 4> core_coordinate{-kCoreHalfWidth, -kCoreHalfWidth / 3.0, kCoreHalfWidth / 3.0,
+                                                 kCoreHalfWidth};
+  constexpr std::array<std::array<int, 2>, kCircumferentialBlocks> kCorePerimeterIndex{{
+      {3, 0},
+      {3, 1},
+      {3, 2},
+      {3, 3},
+      {2, 3},
+      {1, 3},
+      {0, 3},
+      {0, 2},
+      {0, 1},
+      {0, 0},
+      {1, 0},
+      {2, 0},
+  }};
+  Eigen::Tensor<int, 3> core_point_tag(4, 4, 2);
+  Eigen::Tensor<int, 3> core_x_line_tag(3, 4, 2);
+  Eigen::Tensor<int, 3> core_y_line_tag(4, 3, 2);
+  Eigen::Tensor<int, 3> core_plane_surface_tag(3, 3, 2);
+  Eigen::Array<int, kCircumferentialBlocks, 2> core_ring_radial_line_tag;
+  Eigen::Array<int, kCircumferentialBlocks, 2> core_ring_plane_surface_tag;
+  Eigen::Array<int, 4, 4> core_axial_line_tag;
+  Eigen::Array<int, 3, 4> core_x_vertical_surface_tag;
+  Eigen::Array<int, 4, 3> core_y_vertical_surface_tag;
+  Eigen::Array<int, kCircumferentialBlocks, 1> core_ring_radial_surface_tag;
+
+  const auto get_core_perimeter_line = [&](const int i, const int layer) -> int {
+    if (i < 3) {
+      return core_y_line_tag(3, i, layer);
+    }
+    if (i < 6) {
+      return -core_x_line_tag(5 - i, 3, layer);
+    }
+    if (i < 9) {
+      return -core_y_line_tag(0, 8 - i, layer);
+    }
+    return core_x_line_tag(i - 9, 0, layer);
+  };
+  const auto get_core_perimeter_vertical_surface = [&](const int i) -> int {
+    if (i < 3) {
+      return core_y_vertical_surface_tag(3, i);
+    }
+    if (i < 6) {
+      return core_x_vertical_surface_tag(5 - i, 3);
+    }
+    if (i < 9) {
+      return core_y_vertical_surface_tag(0, 8 - i);
+    }
+    return core_x_vertical_surface_tag(i - 9, 0);
+  };
+
+  for (int layer = 0; layer < 2; layer++) {
+    for (int u = 0; u < 4; u++) {
+      for (int v = 0; v < 4; v++) {
+        core_point_tag(u, v, layer) =
+            gmsh::model::geo::addPoint(core_coordinate(u), core_coordinate(v), stator_height(layer));
+      }
+    }
+    for (int u = 0; u < 3; u++) {
+      for (int v = 0; v < 4; v++) {
+        core_x_line_tag(u, v, layer) =
+            gmsh::model::geo::addLine(core_point_tag(u, v, layer), core_point_tag(u + 1, v, layer));
+        gmsh::model::geo::mesh::setTransfiniteCurve(core_x_line_tag(u, v, layer), kCircumferentialCellsPerBlock + 1);
+      }
+    }
+    for (int u = 0; u < 4; u++) {
+      for (int v = 0; v < 3; v++) {
+        core_y_line_tag(u, v, layer) =
+            gmsh::model::geo::addLine(core_point_tag(u, v, layer), core_point_tag(u, v + 1, layer));
+        gmsh::model::geo::mesh::setTransfiniteCurve(core_y_line_tag(u, v, layer), kCircumferentialCellsPerBlock + 1);
+      }
+    }
+    for (int u = 0; u < 3; u++) {
+      for (int v = 0; v < 3; v++) {
+        const int curve_loop_tag =
+            gmsh::model::geo::addCurveLoop({core_x_line_tag(u, v, layer), core_y_line_tag(u + 1, v, layer),
+                                            -core_x_line_tag(u, v + 1, layer), -core_y_line_tag(u, v, layer)});
+        core_plane_surface_tag(u, v, layer) = gmsh::model::geo::addPlaneSurface({curve_loop_tag});
+        gmsh::model::geo::mesh::setTransfiniteSurface(core_plane_surface_tag(u, v, layer));
+        gmsh::model::geo::mesh::setRecombine(2, core_plane_surface_tag(u, v, layer));
+      }
+    }
+    for (int i = 0; i < kCircumferentialBlocks; i++) {
+      const auto [u_i, v_i] = kCorePerimeterIndex[static_cast<std::size_t>(i)];
+      core_ring_radial_line_tag(i, layer) =
+          gmsh::model::geo::addLine(core_point_tag(u_i, v_i, layer), stator_point_tag(i, 0, layer));
+      gmsh::model::geo::mesh::setTransfiniteCurve(core_ring_radial_line_tag(i, layer), kCoreRadialCells + 1);
+    }
+    for (int i = 0; i < kCircumferentialBlocks; i++) {
+      const int next = (i + 1) % kCircumferentialBlocks;
+      const int curve_loop_tag = gmsh::model::geo::addCurveLoop(
+          {core_ring_radial_line_tag(i, layer), stator_circumferential_line_tag(i, 0, layer),
+           -core_ring_radial_line_tag(next, layer), -get_core_perimeter_line(i, layer)});
+      core_ring_plane_surface_tag(i, layer) = gmsh::model::geo::addPlaneSurface({curve_loop_tag});
+      gmsh::model::geo::mesh::setTransfiniteSurface(core_ring_plane_surface_tag(i, layer));
+      gmsh::model::geo::mesh::setRecombine(2, core_ring_plane_surface_tag(i, layer));
+    }
+  }
+  for (int u = 0; u < 4; u++) {
+    for (int v = 0; v < 4; v++) {
+      core_axial_line_tag(u, v) = gmsh::model::geo::addLine(core_point_tag(u, v, 0), core_point_tag(u, v, 1));
+      gmsh::model::geo::mesh::setTransfiniteCurve(core_axial_line_tag(u, v), kBottomAxialCells + 1);
+    }
+  }
+  for (int u = 0; u < 3; u++) {
+    for (int v = 0; v < 4; v++) {
+      const int curve_loop_tag =
+          gmsh::model::geo::addCurveLoop({core_x_line_tag(u, v, 0), core_axial_line_tag(u + 1, v),
+                                          -core_x_line_tag(u, v, 1), -core_axial_line_tag(u, v)});
+      core_x_vertical_surface_tag(u, v) = gmsh::model::geo::addPlaneSurface({curve_loop_tag});
+      gmsh::model::geo::mesh::setTransfiniteSurface(core_x_vertical_surface_tag(u, v));
+      gmsh::model::geo::mesh::setRecombine(2, core_x_vertical_surface_tag(u, v));
+    }
+  }
+  for (int u = 0; u < 4; u++) {
+    for (int v = 0; v < 3; v++) {
+      const int curve_loop_tag =
+          gmsh::model::geo::addCurveLoop({core_y_line_tag(u, v, 0), core_axial_line_tag(u, v + 1),
+                                          -core_y_line_tag(u, v, 1), -core_axial_line_tag(u, v)});
+      core_y_vertical_surface_tag(u, v) = gmsh::model::geo::addPlaneSurface({curve_loop_tag});
+      gmsh::model::geo::mesh::setTransfiniteSurface(core_y_vertical_surface_tag(u, v));
+      gmsh::model::geo::mesh::setRecombine(2, core_y_vertical_surface_tag(u, v));
+    }
+  }
+  for (int i = 0; i < kCircumferentialBlocks; i++) {
+    const auto [u_i, v_i] = kCorePerimeterIndex[static_cast<std::size_t>(i)];
+    const int curve_loop_tag =
+        gmsh::model::geo::addCurveLoop({core_ring_radial_line_tag(i, 0), stator_axial_line_tag(i, 0, 0),
+                                        -core_ring_radial_line_tag(i, 1), -core_axial_line_tag(u_i, v_i)});
+    core_ring_radial_surface_tag(i) = gmsh::model::geo::addPlaneSurface({curve_loop_tag});
+    gmsh::model::geo::mesh::setTransfiniteSurface(core_ring_radial_surface_tag(i));
+    gmsh::model::geo::mesh::setRecombine(2, core_ring_radial_surface_tag(i));
+  }
+  for (int u = 0; u < 3; u++) {
+    for (int v = 0; v < 3; v++) {
+      const int surface_loop_tag =
+          gmsh::model::geo::addSurfaceLoop({core_plane_surface_tag(u, v, 0), core_plane_surface_tag(u, v, 1),
+                                            core_x_vertical_surface_tag(u, v), core_y_vertical_surface_tag(u + 1, v),
+                                            core_x_vertical_surface_tag(u, v + 1), core_y_vertical_surface_tag(u, v)});
+      const int volume_tag = gmsh::model::geo::addVolume({surface_loop_tag});
+      gmsh::model::geo::mesh::setTransfiniteVolume(volume_tag);
+      physical_group_tag[3].emplace_back(volume_tag);
+      physical_group_tag[0].emplace_back(core_plane_surface_tag(u, v, 0));
+      interface_surface_tag.emplace_back(core_plane_surface_tag(u, v, 1));
+    }
+  }
+  for (int i = 0; i < kCircumferentialBlocks; i++) {
+    const int next = (i + 1) % kCircumferentialBlocks;
+    const int surface_loop_tag =
+        gmsh::model::geo::addSurfaceLoop({core_ring_plane_surface_tag(i, 0), core_ring_plane_surface_tag(i, 1),
+                                          core_ring_radial_surface_tag(i), stator_circumferential_surface_tag(i, 0, 0),
+                                          core_ring_radial_surface_tag(next), get_core_perimeter_vertical_surface(i)});
+    const int volume_tag = gmsh::model::geo::addVolume({surface_loop_tag});
+    gmsh::model::geo::mesh::setTransfiniteVolume(volume_tag);
+    physical_group_tag[3].emplace_back(volume_tag);
+    physical_group_tag[0].emplace_back(core_ring_plane_surface_tag(i, 0));
+    interface_surface_tag.emplace_back(core_ring_plane_surface_tag(i, 1));
   }
 
   // Build the cylindrical shaft, hub endcaps and four pitched blades.
@@ -448,17 +607,12 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
     physical_group_tag[2].emplace_back(gmsh::model::geo::addPlaneSurface({tip_curve_loop_tag}));
   }
 
-  std::vector<int> rotor_bottom_curve_tag;
   std::vector<int> rotor_top_curve_tag;
-  rotor_bottom_curve_tag.reserve(kCircumferentialBlocks);
   rotor_top_curve_tag.reserve(kCircumferentialBlocks);
   for (int i = 0; i < kCircumferentialBlocks; i++) {
-    rotor_bottom_curve_tag.emplace_back(stator_circumferential_line_tag(i, 0, 0));
     rotor_top_curve_tag.emplace_back(stator_circumferential_line_tag(i, 0, 2));
   }
-  const int rotor_bottom_loop_tag = gmsh::model::geo::addCurveLoop(rotor_bottom_curve_tag);
   const int rotor_top_loop_tag = gmsh::model::geo::addCurveLoop(rotor_top_curve_tag);
-  const int rotor_bottom_surface_tag = gmsh::model::geo::addPlaneSurface({rotor_bottom_loop_tag});
   const int rotor_top_surface_tag = gmsh::model::geo::addPlaneSurface({rotor_top_loop_tag, shaft_top_loop_tag});
   gmsh::model::geo::synchronize();
 
@@ -470,12 +624,10 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   const int hub_surface_tag = gmsh::model::addDiscreteEntity(2, -1, hub_boundary_curve_tag);
   physical_group_tag[2].emplace_back(hub_surface_tag);
   std::vector<int> rotor_surface_tag = physical_group_tag[2];
-  rotor_surface_tag.emplace_back(rotor_bottom_surface_tag);
   rotor_surface_tag.emplace_back(rotor_top_surface_tag);
   rotor_surface_tag.insert(rotor_surface_tag.end(), interface_surface_tag.begin(), interface_surface_tag.end());
   const int rotor_surface_loop_tag = gmsh::model::geo::addSurfaceLoop(rotor_surface_tag);
   const int rotor_volume_tag = gmsh::model::geo::addVolume({rotor_surface_loop_tag});
-  physical_group_tag[0].emplace_back(rotor_bottom_surface_tag);
   physical_group_tag[1].emplace_back(rotor_top_surface_tag);
   physical_group_tag[4].emplace_back(rotor_volume_tag);
   gmsh::model::geo::synchronize();
@@ -710,7 +862,9 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
         center += node_position[current_node] / 4.0;
         shortest_edge = std::min(shortest_edge, (node_position[current_node] - node_position[next_node]).norm());
       }
-      const Eigen::Vector3d inward = -Eigen::Vector3d{center.x(), center.y(), 0.0}.normalized();
+      const Eigen::Vector3d inward = surface_index < static_cast<std::size_t>(kCircumferentialBlocks)
+                                         ? -Eigen::Vector3d{center.x(), center.y(), 0.0}.normalized()
+                                         : Eigen::Vector3d{0.0, 0.0, 1.0};
       const Eigen::Vector3d apex = center + kPyramidHeightRatio * shortest_edge * inward;
       const std::size_t apex_tag = ++max_node_tag;
       apex_node_tag.emplace_back(apex_tag);

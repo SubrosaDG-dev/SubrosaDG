@@ -11,15 +11,9 @@
         "eigen3",
         "fmt",
         "gmsh",
+        "lz4",
         "magic-enum",
         "nlohmann-json",
-        "zlib",
         "zstd"
-    ],
-    "vcpkg-configuration": {
-        "overlay-ports": [
-            "cmake/vcpkg-ports/eigen3",
-            "cmake/vcpkg-ports/gmsh"
-        ]
-    }
+    ]
 }

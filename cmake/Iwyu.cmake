@@ -15,7 +15,7 @@ set(IWYU_REPORT ${CMAKE_BINARY_DIR}/iwyu.txt)
 
 add_custom_target(iwyu-search
     COMMENT "Running IWYU to check header includes"
-    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/utils/iwyu_compile_commands.py
+    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/utils/include-what-you-use/iwyu_compile_commands.py
     ${CMAKE_BINARY_DIR}/compile_commands.json ${IWYU_COMPILE_DATABASE}
     COMMAND ${CMAKE_COMMAND} -E env "IWYU_BINARY=${IWYU}" ${IWYU_TOOL}
     -v

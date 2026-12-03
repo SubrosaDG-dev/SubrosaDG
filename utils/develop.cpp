@@ -74,7 +74,7 @@ int main(int argc, char* argv[]) {
   return EXIT_SUCCESS;
 }
 
-void generateMesh(const std::filesystem::path& mesh_file_path) {
+void generateGeometry() {
   gmsh::model::add("develop");
   gmsh::model::geo::addPoint(0, 0, 0, 1, 1);
   gmsh::model::geo::addPoint(1, 0, 0, 1, 2);
@@ -92,6 +92,10 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   gmsh::model::addPhysicalGroup(2, {1}, 3, "vc-1");
   gmsh::model::mesh::setTransfiniteAutomatic();
   gmsh::model::mesh::setRecombine(2, 1);
+}
+
+void generateMesh(const std::filesystem::path& mesh_file_path) {
+  generateGeometry();
   gmsh::model::mesh::generate(SimulationControl::kDimension);
   gmsh::model::mesh::setOrder(SimulationControl::kPolynomialOrder);
   gmsh::model::mesh::optimize("HighOrder");

@@ -214,14 +214,12 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::RiemannFa
   static void computeBoundaryGradientVariable(
       [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
       [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
-      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
+      [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
+          left_quadrature_node_conserved_variable,
       [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_volume_gradient_variable,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable) {
-    boundary_quadrature_node_volume_gradient_variable = left_quadrature_node_conserved_variable;
     boundary_quadrature_node_interface_gradient_variable.setZero();
   }
 };
@@ -436,16 +434,13 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Rie
       [[maybe_unused]] const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
       [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kDimension>&
           quadrature_node_rotation_velocity,
-      const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
+      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           left_quadrature_node_conserved_variable,
       [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_volume_gradient_variable,
-      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable) {
     for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-      boundary_quadrature_node_volume_gradient_variable(m) = left_quadrature_node_conserved_variable(m);
       boundary_quadrature_node_interface_gradient_variable(m) = 0.0_r;
     }
   }
@@ -496,14 +491,12 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::VelocityI
   static void computeBoundaryGradientVariable(
       [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
       [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
-      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
+      [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
+          left_quadrature_node_conserved_variable,
       [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_volume_gradient_variable,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable) {
-    boundary_quadrature_node_volume_gradient_variable = left_quadrature_node_conserved_variable;
     boundary_quadrature_node_interface_gradient_variable.setZero();
   }
 };
@@ -553,14 +546,12 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::PressureO
   static void computeBoundaryGradientVariable(
       [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
       [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
-      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
+      [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
+          left_quadrature_node_conserved_variable,
       [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_volume_gradient_variable,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable) {
-    boundary_quadrature_node_volume_gradient_variable = left_quadrature_node_conserved_variable;
     boundary_quadrature_node_interface_gradient_variable.setZero();
   }
 };
@@ -589,17 +580,17 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::Adiabatic
 
   static void modifyBoundaryVariableForViscousFlux(
       Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>& left_quadrature_node_computational_variable,
-      const Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
+      Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           left_quadrature_node_primitive_variable_gradient,
       const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
           boundary_quadrature_node_computational_variable,
       Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           boundary_quadrature_node_primitive_variable_gradient) {
     left_quadrature_node_computational_variable = boundary_quadrature_node_computational_variable;
-    boundary_quadrature_node_primitive_variable_gradient = left_quadrature_node_primitive_variable_gradient;
     VariableGradient<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
-        boundary_quadrature_node_primitive_variable_gradient) =
-        Eigen::Vector<Real, SimulationControl::kDimension>::Zero();
+        left_quadrature_node_primitive_variable_gradient)
+        .setZero();
+    boundary_quadrature_node_primitive_variable_gradient = left_quadrature_node_primitive_variable_gradient;
   }
 
   static void computeBoundaryGradientVariable(
@@ -608,8 +599,6 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::Adiabatic
       const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
       const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_volume_gradient_variable,
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable) {
     Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> left_quadrature_node_computational_variable;
@@ -623,7 +612,6 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::Adiabatic
     Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> boundary_quadrature_node_conserved_variable;
     Variable<SimulationControl>::convertConservedFromComputational(boundary_quadrature_node_computational_variable,
                                                                    boundary_quadrature_node_conserved_variable);
-    boundary_quadrature_node_volume_gradient_variable = boundary_quadrature_node_conserved_variable;
     boundary_quadrature_node_interface_gradient_variable =
         boundary_quadrature_node_conserved_variable - left_quadrature_node_conserved_variable;
   }
@@ -664,7 +652,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
   static void modifyBoundaryVariableForViscousFlux(
       Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           left_quadrature_node_computational_variable,
-      const Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
+      Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           left_quadrature_node_primitive_variable_gradient,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           boundary_quadrature_node_computational_variable,
@@ -673,13 +661,13 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
     for (Isize m = 0; m < SimulationControl::kComputationalVariableNumber; m++) {
       left_quadrature_node_computational_variable(m) = boundary_quadrature_node_computational_variable(m);
     }
+    Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> left_temperature_gradient =
+        VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
+            left_quadrature_node_primitive_variable_gradient);
+    left_temperature_gradient.setZero();
     for (Isize m = 0; m < SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension; m++) {
       boundary_quadrature_node_primitive_variable_gradient(m) = left_quadrature_node_primitive_variable_gradient(m);
     }
-    Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> boundary_temperature_gradient =
-        VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
-            boundary_quadrature_node_primitive_variable_gradient);
-    boundary_temperature_gradient.setZero();
   }
 
   static void computeBoundaryGradientVariable(
@@ -689,8 +677,6 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
           left_quadrature_node_conserved_variable,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
-      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_volume_gradient_variable,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable) {
     Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>
@@ -706,7 +692,6 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
     VariableDevice<SimulationControl>::convertConservedFromComputational(
         boundary_quadrature_node_computational_variable, boundary_quadrature_node_conserved_variable);
     for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-      boundary_quadrature_node_volume_gradient_variable(m) = boundary_quadrature_node_conserved_variable(m);
       boundary_quadrature_node_interface_gradient_variable(m) =
           boundary_quadrature_node_conserved_variable(m) - left_quadrature_node_conserved_variable(m);
     }
@@ -763,8 +748,6 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::IsoTherma
       const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_volume_gradient_variable,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable) {
     Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> left_quadrature_node_computational_variable;
     Variable<SimulationControl>::convertComputationalFromConserved(left_quadrature_node_conserved_variable,
@@ -777,7 +760,6 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::IsoTherma
     Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> boundary_quadrature_node_conserved_variable;
     Variable<SimulationControl>::convertConservedFromComputational(boundary_quadrature_node_computational_variable,
                                                                    boundary_quadrature_node_conserved_variable);
-    boundary_quadrature_node_volume_gradient_variable = boundary_quadrature_node_conserved_variable;
     boundary_quadrature_node_interface_gradient_variable =
         boundary_quadrature_node_conserved_variable - left_quadrature_node_conserved_variable;
   }
@@ -844,8 +826,6 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Iso
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_volume_gradient_variable,
-      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable) {
     Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>
         left_quadrature_node_computational_variable;
@@ -861,7 +841,6 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Iso
     VariableDevice<SimulationControl>::convertConservedFromComputational(
         boundary_quadrature_node_computational_variable, boundary_quadrature_node_conserved_variable);
     for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-      boundary_quadrature_node_volume_gradient_variable(m) = boundary_quadrature_node_conserved_variable(m);
       boundary_quadrature_node_interface_gradient_variable(m) =
           boundary_quadrature_node_conserved_variable(m) - left_quadrature_node_conserved_variable(m);
     }
@@ -889,17 +868,17 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::Adiabatic
 
   static void modifyBoundaryVariableForViscousFlux(
       Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>& left_quadrature_node_computational_variable,
-      const Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
+      Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           left_quadrature_node_primitive_variable_gradient,
       const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
           boundary_quadrature_node_computational_variable,
       Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           boundary_quadrature_node_primitive_variable_gradient) {
     left_quadrature_node_computational_variable = boundary_quadrature_node_computational_variable;
-    boundary_quadrature_node_primitive_variable_gradient = left_quadrature_node_primitive_variable_gradient;
     VariableGradient<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
-        boundary_quadrature_node_primitive_variable_gradient) =
-        Eigen::Vector<Real, SimulationControl::kDimension>::Zero();
+        left_quadrature_node_primitive_variable_gradient)
+        .setZero();
+    boundary_quadrature_node_primitive_variable_gradient = left_quadrature_node_primitive_variable_gradient;
   }
 
   static void computeBoundaryGradientVariable(
@@ -908,8 +887,6 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::Adiabatic
       const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
       const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_volume_gradient_variable,
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable) {
     Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> left_quadrature_node_computational_variable;
@@ -923,7 +900,6 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::Adiabatic
     Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> boundary_quadrature_node_conserved_variable;
     Variable<SimulationControl>::convertConservedFromComputational(boundary_quadrature_node_computational_variable,
                                                                    boundary_quadrature_node_conserved_variable);
-    boundary_quadrature_node_volume_gradient_variable = boundary_quadrature_node_conserved_variable;
     boundary_quadrature_node_interface_gradient_variable =
         boundary_quadrature_node_conserved_variable - left_quadrature_node_conserved_variable;
   }
@@ -957,7 +933,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
   static void modifyBoundaryVariableForViscousFlux(
       Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           left_quadrature_node_computational_variable,
-      const Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
+      Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           left_quadrature_node_primitive_variable_gradient,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           boundary_quadrature_node_computational_variable,
@@ -966,13 +942,13 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
     for (Isize m = 0; m < SimulationControl::kComputationalVariableNumber; m++) {
       left_quadrature_node_computational_variable(m) = boundary_quadrature_node_computational_variable(m);
     }
+    Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> left_temperature_gradient =
+        VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
+            left_quadrature_node_primitive_variable_gradient);
+    left_temperature_gradient.setZero();
     for (Isize m = 0; m < SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension; m++) {
       boundary_quadrature_node_primitive_variable_gradient(m) = left_quadrature_node_primitive_variable_gradient(m);
     }
-    Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> boundary_temperature_gradient =
-        VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
-            boundary_quadrature_node_primitive_variable_gradient);
-    boundary_temperature_gradient.setZero();
   }
 
   static void computeBoundaryGradientVariable(
@@ -982,8 +958,6 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
           left_quadrature_node_conserved_variable,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
-      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_volume_gradient_variable,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable) {
     Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>
@@ -1000,7 +974,6 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
     VariableDevice<SimulationControl>::convertConservedFromComputational(
         boundary_quadrature_node_computational_variable, boundary_quadrature_node_conserved_variable);
     for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-      boundary_quadrature_node_volume_gradient_variable(m) = boundary_quadrature_node_conserved_variable(m);
       boundary_quadrature_node_interface_gradient_variable(m) =
           boundary_quadrature_node_conserved_variable(m) - left_quadrature_node_conserved_variable(m);
     }
@@ -1068,7 +1041,7 @@ struct BoundaryCondition {
 
   static void modifyBoundaryVariableForViscousFlux(
       Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>& left_quadrature_node_computational_variable,
-      const Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
+      Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           left_quadrature_node_primitive_variable_gradient,
       const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
           boundary_quadrature_node_computational_variable,
@@ -1124,49 +1097,41 @@ struct BoundaryCondition {
       const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_volume_gradient_variable,
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable,
       const BoundaryConditionEnum boundary_condition_type) {
     switch (boundary_condition_type) {
     case BoundaryConditionEnum::RiemannFarfield:
       BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::RiemannFarfield>::computeBoundaryGradientVariable(
           normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-          right_quadrature_node_computational_variable, boundary_quadrature_node_volume_gradient_variable,
-          boundary_quadrature_node_interface_gradient_variable);
+          right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
       break;
     case BoundaryConditionEnum::VelocityInflow:
       BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::VelocityInflow>::computeBoundaryGradientVariable(
           normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-          right_quadrature_node_computational_variable, boundary_quadrature_node_volume_gradient_variable,
-          boundary_quadrature_node_interface_gradient_variable);
+          right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
       break;
     case BoundaryConditionEnum::PressureOutflow:
       BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::PressureOutflow>::computeBoundaryGradientVariable(
           normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-          right_quadrature_node_computational_variable, boundary_quadrature_node_volume_gradient_variable,
-          boundary_quadrature_node_interface_gradient_variable);
+          right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
       break;
     case BoundaryConditionEnum::AdiabaticSlipWall:
       BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::AdiabaticSlipWall>::
           computeBoundaryGradientVariable(
               normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-              right_quadrature_node_computational_variable, boundary_quadrature_node_volume_gradient_variable,
-              boundary_quadrature_node_interface_gradient_variable);
+              right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
       break;
     case BoundaryConditionEnum::IsoThermalNonSlipWall:
       BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::IsoThermalNonSlipWall>::
           computeBoundaryGradientVariable(
               normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-              right_quadrature_node_computational_variable, boundary_quadrature_node_volume_gradient_variable,
-              boundary_quadrature_node_interface_gradient_variable);
+              right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
       break;
     case BoundaryConditionEnum::AdiabaticNonSlipWall:
       BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::AdiabaticNonSlipWall>::
           computeBoundaryGradientVariable(
               normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-              right_quadrature_node_computational_variable, boundary_quadrature_node_volume_gradient_variable,
-              boundary_quadrature_node_interface_gradient_variable);
+              right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
       break;
     default:
       break;
@@ -1176,6 +1141,12 @@ struct BoundaryCondition {
 
 template <typename SimulationControl>
 struct BoundaryConditionDevice {
+  inline static void computePrimitiveFromCoordinate(
+      const Device::StaticVector<Real, SimulationControl::kDimension>& coordinate,
+      Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber>& boundary_primitive_variable,
+      /*const*/ Real time,
+      /*const*/ Isize gmsh_physical_index);
+
   static void computeBoundaryVariable(
       const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
@@ -1217,7 +1188,7 @@ struct BoundaryConditionDevice {
   static void modifyBoundaryVariableForViscousFlux(
       Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           left_quadrature_node_computational_variable,
-      const Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
+      Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           left_quadrature_node_primitive_variable_gradient,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           boundary_quadrature_node_computational_variable,
@@ -1262,8 +1233,6 @@ struct BoundaryConditionDevice {
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-          boundary_quadrature_node_volume_gradient_variable,
-      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable,
       const BoundaryConditionEnum boundary_condition_type) {
     switch (boundary_condition_type) {
@@ -1271,29 +1240,25 @@ struct BoundaryConditionDevice {
       BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::RiemannFarfield>::
           computeBoundaryGradientVariable(
               normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-              right_quadrature_node_computational_variable, boundary_quadrature_node_volume_gradient_variable,
-              boundary_quadrature_node_interface_gradient_variable);
+              right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
       break;
     case BoundaryConditionEnum::AdiabaticSlipWall:
       BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::AdiabaticSlipWall>::
           computeBoundaryGradientVariable(
               normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-              right_quadrature_node_computational_variable, boundary_quadrature_node_volume_gradient_variable,
-              boundary_quadrature_node_interface_gradient_variable);
+              right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
       break;
     case BoundaryConditionEnum::IsoThermalNonSlipWall:
       BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::IsoThermalNonSlipWall>::
           computeBoundaryGradientVariable(
               normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-              right_quadrature_node_computational_variable, boundary_quadrature_node_volume_gradient_variable,
-              boundary_quadrature_node_interface_gradient_variable);
+              right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
       break;
     case BoundaryConditionEnum::AdiabaticNonSlipWall:
       BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::AdiabaticNonSlipWall>::
           computeBoundaryGradientVariable(
               normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-              right_quadrature_node_computational_variable, boundary_quadrature_node_volume_gradient_variable,
-              boundary_quadrature_node_interface_gradient_variable);
+              right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
       break;
     default:
       break;
@@ -1331,17 +1296,71 @@ inline void AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::up
 
 template <typename SimulationControl>
 inline void Solver<SimulationControl>::updateBoundaryVariable(const Mesh<SimulationControl>& mesh, const Real time) {
-  if constexpr (SimulationControl::kDimension == 1) {
-    this->point_.updateAdjacencyElementBoundaryVariable(mesh.point_, time);
-  } else if constexpr (SimulationControl::kDimension == 2) {
-    this->line_.updateAdjacencyElementBoundaryVariable(mesh.line_, time);
-  } else if constexpr (SimulationControl::kDimension == 3) {
-    if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.updateAdjacencyElementBoundaryVariable(mesh.triangle_, time);
+  forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+    AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =
+        this->*getAdjacencyElement<AdjacencyElementTrait>();
+    const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
+        mesh.*Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+    adjacency_element_solver.updateAdjacencyElementBoundaryVariable(adjacency_element_mesh, time);
+  });
+}
+
+template <typename AdjacencyElementTrait, typename SimulationControl>
+inline void
+AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAdjacencyElementBoundaryVariable(
+    const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh, [[maybe_unused]] const Real time) {
+  if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::TimeVarying) {
+    if (this->boundary_number_ == 0) {
+      return;
     }
-    if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.updateAdjacencyElementBoundaryVariable(mesh.quadrangle_, time);
-    }
+    queue.submit([&](sycl::handler& cgh) -> void {
+      cgh.parallel_for(getNdRange(this->boundary_number_), [=, this](sycl::nd_item<1> index) -> void {
+        const auto i = static_cast<Isize>(index.get_global_id(0));
+        if (i >= this->boundary_number_) {
+          return;
+        }
+        const Isize element_index = i + this->interior_number_;
+        const Isize gmsh_physical_index = adjacency_element_mesh.gmsh_physical_index_(element_index);
+        const Device::View<
+            const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>>
+            quadrature_node_coordinate =
+                adjacency_element_mesh.quadrature_node_coordinate_.view(element_index, this->number_);
+        Device::View<Device::Matrix<Real, SimulationControl::kComputationalVariableNumber,
+                                    AdjacencyElementTrait::kQuadratureNumber>>
+            boundary_dummy_right_computational_variable =
+                this->boundary_dummy_right_computational_variable_.view(i, this->boundary_number_);
+        Device::StaticVector<Real, SimulationControl::kDimension> coordinate;
+        Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber> boundary_primitive_variable;
+        Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber> boundary_computational_variable;
+        for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
+          for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+            coordinate(m) = quadrature_node_coordinate(m, j);
+          }
+          BoundaryConditionDevice<SimulationControl>::computePrimitiveFromCoordinate(
+              coordinate, boundary_primitive_variable, time, gmsh_physical_index);
+          VariableDevice<SimulationControl>::convertComputationalFromPrimitive(boundary_primitive_variable,
+                                                                               boundary_computational_variable);
+          for (Isize m = 0; m < SimulationControl::kComputationalVariableNumber; m++) {
+            boundary_dummy_right_computational_variable(m, j) = boundary_computational_variable(m);
+          }
+        }
+      });
+    });
+  }
+}
+
+template <typename SimulationControl>
+inline void SolverDevice<SimulationControl>::updateBoundaryVariable(const MeshDevice<SimulationControl>& mesh,
+                                                                    const Real time) {
+  if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::TimeVarying) {
+    forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+      AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =
+          this->*getAdjacencyElement<AdjacencyElementTrait>();
+      const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh =
+          mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+      adjacency_element_solver.updateAdjacencyElementBoundaryVariable(adjacency_element_mesh, time);
+    });
+    queue.wait();
   }
 }
 

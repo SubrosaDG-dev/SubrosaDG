@@ -40,12 +40,31 @@ struct PhysicalInformation {
   InteriorConditionEnum interior_condition_type_;
   BoundaryConditionEnum boundary_condition_type_;
 
-  Isize element_number_{0};
-  Isize vtk_element_number_{0};
-  std::vector<int> element_gmsh_type_;
-  std::vector<Isize> element_gmsh_tag_;
-  Isize node_number_{0};
-  Isize vtk_node_number_{0};
+  std::vector<Isize> line_boundary_index_;
+  std::vector<Isize> triangle_boundary_index_;
+  std::vector<Isize> quadrangle_boundary_index_;
+
+  template <ElementEnum ElementType>
+  [[nodiscard]] constexpr std::vector<Isize>& getBoundaryIndex() {
+    if constexpr (ElementType == ElementEnum::Line) {
+      return this->line_boundary_index_;
+    } else if constexpr (ElementType == ElementEnum::Triangle) {
+      return this->triangle_boundary_index_;
+    } else if constexpr (ElementType == ElementEnum::Quadrangle) {
+      return this->quadrangle_boundary_index_;
+    }
+  }
+
+  template <ElementEnum ElementType>
+  [[nodiscard]] constexpr const std::vector<Isize>& getBoundaryIndex() const {
+    if constexpr (ElementType == ElementEnum::Line) {
+      return this->line_boundary_index_;
+    } else if constexpr (ElementType == ElementEnum::Triangle) {
+      return this->triangle_boundary_index_;
+    } else if constexpr (ElementType == ElementEnum::Quadrangle) {
+      return this->quadrangle_boundary_index_;
+    }
+  }
 };
 
 struct PerElementPhysicalInformation {
@@ -315,6 +334,12 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
   }
 };
 
+struct AdjacencyParent {
+  Isize index_{0};
+  Isize adjacency_sequence_{0};
+  Isize gmsh_type_{0};
+};
+
 template <typename AdjacencyElementTrait>
 struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
                               ElementQuadrature<AdjacencyElementTrait>,
@@ -339,12 +364,8 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
       quadrature_node_coordinate_;
   Eigen::Array<Isize, Eigen::Dynamic, 1> adjacency_right_rotation_;
   Eigen::Array<BoundaryConditionEnum, Eigen::Dynamic, 1> boundary_condition_type_;
-  Eigen::Array<Isize, Eigen::Dynamic, 1> left_parent_index_each_type_;
-  Eigen::Array<Isize, Eigen::Dynamic, 1> right_parent_index_each_type_;
-  Eigen::Array<Isize, Eigen::Dynamic, 1> adjacency_sequence_in_left_parent_;
-  Eigen::Array<Isize, Eigen::Dynamic, 1> adjacency_sequence_in_right_parent_;
-  Eigen::Array<Isize, Eigen::Dynamic, 1> left_parent_gmsh_type_number_;
-  Eigen::Array<Isize, Eigen::Dynamic, 1> right_parent_gmsh_type_number_;
+  Eigen::Array<AdjacencyParent, Eigen::Dynamic, 1> left_parent_;
+  Eigen::Array<AdjacencyParent, Eigen::Dynamic, 1> right_parent_;
   Eigen::Array<Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>,
                Eigen::Dynamic, 1>
       normal_vector_;
@@ -440,12 +461,8 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
       quadrature_node_coordinate_;
   Device::Array<Isize, Device::Dynamic, 1> adjacency_right_rotation_;
   Device::Array<BoundaryConditionEnum, Device::Dynamic, 1> boundary_condition_type_;
-  Device::Array<Isize, Device::Dynamic, 1> left_parent_index_each_type_;
-  Device::Array<Isize, Device::Dynamic, 1> right_parent_index_each_type_;
-  Device::Array<Isize, Device::Dynamic, 1> adjacency_sequence_in_left_parent_;
-  Device::Array<Isize, Device::Dynamic, 1> adjacency_sequence_in_right_parent_;
-  Device::Array<Isize, Device::Dynamic, 1> left_parent_gmsh_type_number_;
-  Device::Array<Isize, Device::Dynamic, 1> right_parent_gmsh_type_number_;
+  Device::Array<AdjacencyParent, Device::Dynamic, 1> left_parent_;
+  Device::Array<AdjacencyParent, Device::Dynamic, 1> right_parent_;
   Device::Array<Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>,
                 Device::Dynamic, 1>
       normal_vector_;
@@ -517,24 +534,12 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
     this->boundary_condition_type_.resize(adjacency_element_mesh.number_);
     Utils::transferToDevice<BoundaryConditionEnum, Device::Dynamic, 1>(adjacency_element_mesh.boundary_condition_type_,
                                                                        this->boundary_condition_type_);
-    this->left_parent_index_each_type_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.left_parent_index_each_type_,
-                                                       this->left_parent_index_each_type_);
-    this->right_parent_index_each_type_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.right_parent_index_each_type_,
-                                                       this->right_parent_index_each_type_);
-    this->adjacency_sequence_in_left_parent_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.adjacency_sequence_in_left_parent_,
-                                                       this->adjacency_sequence_in_left_parent_);
-    this->adjacency_sequence_in_right_parent_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.adjacency_sequence_in_right_parent_,
-                                                       this->adjacency_sequence_in_right_parent_);
-    this->left_parent_gmsh_type_number_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.left_parent_gmsh_type_number_,
-                                                       this->left_parent_gmsh_type_number_);
-    this->right_parent_gmsh_type_number_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.right_parent_gmsh_type_number_,
-                                                       this->right_parent_gmsh_type_number_);
+    this->left_parent_.resize(adjacency_element_mesh.number_);
+    Utils::transferToDevice<AdjacencyParent, Device::Dynamic, 1>(adjacency_element_mesh.left_parent_,
+                                                                 this->left_parent_);
+    this->right_parent_.resize(adjacency_element_mesh.number_);
+    Utils::transferToDevice<AdjacencyParent, Device::Dynamic, 1>(adjacency_element_mesh.right_parent_,
+                                                                 this->right_parent_);
     this->normal_vector_.resize(adjacency_element_mesh.number_);
     Utils::transferToDevice<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>(
         adjacency_element_mesh.normal_vector_, this->normal_vector_);

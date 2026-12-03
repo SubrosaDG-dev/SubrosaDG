@@ -39,12 +39,12 @@ inline const std::filesystem::path kExampleDirectory{SubrosaDG::kProjectSourceDi
 inline constexpr double kSphereRadius = 0.5;
 inline constexpr SubrosaDG::Real kInflowVelocity = 1.0_r;
 // Kim and Choi (2002) define the rotation rate as the equatorial wall speed divided by the inflow speed.
-inline constexpr SubrosaDG::Real kRotationRate = 0.6_r;
+inline constexpr SubrosaDG::Real kRotationRate = 0.25_r;
 inline constexpr SubrosaDG::Real kAngularVelocity =
     kRotationRate * kInflowVelocity / static_cast<SubrosaDG::Real>(kSphereRadius);
 
 using SimulationControl = SubrosaDG::SimulationControl<
-    SubrosaDG::SolveControl<SubrosaDG::DimensionEnum::D3, SubrosaDG::PolynomialOrderEnum::P3,
+    SubrosaDG::SolveControl<SubrosaDG::DimensionEnum::D3, SubrosaDG::PolynomialOrderEnum::P1,
                             SubrosaDG::BoundaryTimeEnum::Steady, SubrosaDG::SourceTermEnum::None>,
     SubrosaDG::NumericalControl<SubrosaDG::MeshModelEnum::Hexahedron, SubrosaDG::InitialConditionEnum::Function,
                                 SubrosaDG::TimeIntegrationEnum::SSPRK3>,
@@ -57,7 +57,7 @@ template <typename SimulationControl>
 inline void SubrosaDG::InitialCondition<SimulationControl>::computePrimitiveFromCoordinate(
     [[maybe_unused]] const Eigen::Vector<SubrosaDG::Real, SimulationControl::kDimension>& coordinate,
     Eigen::Vector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber>& initial_primitive_variable) {
-  initial_primitive_variable = {1.0_r, 0.0_r, 0.0_r, kInflowVelocity, 1.0_r};
+  initial_primitive_variable = {1.0_r, kInflowVelocity, 0.0_r, 0.0_r, 1.0_r};
 }
 
 template <typename SimulationControl>
@@ -66,13 +66,15 @@ inline void SubrosaDG::BoundaryCondition<SimulationControl>::computePrimitiveFro
     Eigen::Vector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber>& boundary_primitive_variable,
     const SubrosaDG::Isize gmsh_physical_index) {
   if (gmsh_physical_index == 1) {
-    boundary_primitive_variable = {1.0_r, 0.0_r, 0.0_r, kInflowVelocity, 1.0_r};
+    boundary_primitive_variable = {1.0_r, kInflowVelocity, 0.0_r, 0.0_r, 1.0_r};
   } else if (gmsh_physical_index == 2) {
     boundary_primitive_variable = {1.0_r, 0.0_r, 0.0_r, 0.0_r, 1.0_r};
   }
 }
 
 int main(int argc, char* argv[]) {
+  static_cast<void>(argc);
+  static_cast<void>(argv);
   SubrosaDG::System<SimulationControl> system;
   system.setMesh(kExampleDirectory / std::format("{}.msh", kExampleName), generateMesh);
   system.setRotation(Eigen::Vector<SubrosaDG::Real, SimulationControl::kDimension>{0.0_r, 0.0_r, 0.0_r},
@@ -81,18 +83,18 @@ int main(int argc, char* argv[]) {
   system.template addBoundaryCondition<SubrosaDG::BoundaryConditionEnum::AdiabaticNonSlipWall>(2);
   system.template addVolumeCondition<SubrosaDG::InteriorConditionEnum::Static>(3);
   system.template addVolumeCondition<SubrosaDG::InteriorConditionEnum::Rotate>(4);
-  system.setTimeIntegration(0.6_r);
+  system.setTimeIntegration(0.8_r);
   system.setViewConfig(kExampleDirectory, kExampleName);
   system.addViewVariable({SubrosaDG::ViewVariableEnum::Density, SubrosaDG::ViewVariableEnum::Velocity,
-                          SubrosaDG::ViewVariableEnum::Pressure, SubrosaDG::ViewVariableEnum::Temperature,
-                          SubrosaDG::ViewVariableEnum::MachNumber, SubrosaDG::ViewVariableEnum::HeatFlux});
+                          SubrosaDG::ViewVariableEnum::Pressure, SubrosaDG::ViewVariableEnum::MachNumber,
+                          SubrosaDG::ViewVariableEnum::Vorticity, SubrosaDG::ViewVariableEnum::Lambda2});
   system.synchronize();
   system.solve();
   system.view();
   return EXIT_SUCCESS;
 }
 
-void generateMesh(const std::filesystem::path& mesh_file_path) {
+void generateGeometry() {
   constexpr double kInterfaceRadius = 1.2;
   constexpr double kInterfaceHalfLength = 0.75;
   constexpr double kFarfieldHalfWidth = 5.0;
@@ -321,6 +323,10 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   gmsh::model::addPhysicalGroup(2, physical_group_tag[1], 2, "bc-2");
   gmsh::model::addPhysicalGroup(3, physical_group_tag[2], 3, "vc-1");
   gmsh::model::addPhysicalGroup(3, physical_group_tag[3], 4, "rc-1");
+}
+
+void generateMesh(const std::filesystem::path& mesh_file_path) {
+  generateGeometry();
   gmsh::model::mesh::generate(SimulationControl::kDimension);
   gmsh::model::mesh::setOrder(SimulationControl::kPolynomialOrder);
   gmsh::model::mesh::optimize("HighOrder");

@@ -13,10 +13,12 @@
 #ifndef SUBROSA_DG_MATRIX_DEVICE_CPP_
 #define SUBROSA_DG_MATRIX_DEVICE_CPP_
 
-#include <Utils/BasicDataType.cpp>
-#include <Utils/Constant.cpp>
+#include <cstddef>
 #include <sycl/sycl.hpp>
 #include <type_traits>
+
+#include "Utils/BasicDataType.cpp"
+#include "Utils/Constant.cpp"
 
 namespace SubrosaDG::Device {
 
@@ -57,24 +59,24 @@ struct Slice {
 template <typename T>
 struct View {
   using Scalar = T::Scalar;
+  using Pointer = std::conditional_t<std::is_const_v<T>, const Scalar*, Scalar*>;
   static constexpr int Rows = T::Rows;
   static constexpr int Cols = T::Cols;
 
-  Scalar* data_;
+  Pointer data_;
   const Isize outer_stride_;
   const Isize inner_stride_;
 
-  View(Scalar* data, const Isize outer_stride, const Isize inner_stride)
+  View(Pointer data, const Isize outer_stride, const Isize inner_stride)
       : data_(data), outer_stride_(outer_stride), inner_stride_(inner_stride) {}
-
-  View(const Scalar* data, const Isize outer_stride, const Isize inner_stride)
-      : data_(const_cast<Scalar*>(data)), outer_stride_(outer_stride), inner_stride_(inner_stride) {}
 
   [[nodiscard]] constexpr Isize rows() const { return Rows; }
 
   [[nodiscard]] constexpr Isize cols() const { return Cols; }
 
-  Scalar& operator()(const Isize row, const Isize col = 0) {
+  Scalar& operator()(const Isize row, const Isize col = 0)
+    requires(!std::is_const_v<T>)
+  {
     return this->data_[row * this->inner_stride_ + col * this->outer_stride_];
   }
 
@@ -82,7 +84,9 @@ struct View {
     return this->data_[row * this->inner_stride_ + col * this->outer_stride_];
   }
 
-  void setZero() {
+  void setZero()
+    requires(!std::is_const_v<T>)
+  {
     for (Isize m = 0; m < Rows; m++) {
       for (Isize n = 0; n < Cols; n++) {
         (*this)(m, n) = Scalar(0);
@@ -109,9 +113,7 @@ struct View {
   }
 
   template <int NewRows, int NewCols = 1>
-  [[nodiscard]] View<const StaticMatrix<Scalar, NewRows, NewCols>> reshaped() const
-    requires(std::is_const_v<T>)
-  {
+  [[nodiscard]] View<const StaticMatrix<Scalar, NewRows, NewCols>> reshaped() const {
     return View<const StaticMatrix<Scalar, NewRows, NewCols>>{this->data_, this->inner_stride_ * NewRows,
                                                               this->inner_stride_};
   }
@@ -141,7 +143,7 @@ struct StaticMatrix {
 
   Scalar* data() { return this->data_; }
 
-  const Scalar* data() const { return this->data_; }
+  [[nodiscard]] const Scalar* data() const { return this->data_; }
 
   [[nodiscard]] constexpr Isize rows() const { return Rows_; }
 
@@ -187,6 +189,29 @@ const sycl::stream& operator<<(const sycl::stream& sout, const StaticMatrix<Scal
   return sout;
 }
 
+template <typename Scalar_, int Rows_, int Cols_, int ElementBlock>
+struct SharedMatrix {
+  using Scalar = Scalar_;
+  static constexpr int Rows = Rows_;
+  static constexpr int Cols = Cols_;
+  static constexpr Isize kElementBlock = ElementBlock;
+  static constexpr Usize kBufferSize = static_cast<Usize>(Rows * Cols * ElementBlock);
+
+  const sycl::local_accessor<Scalar, 1>& buffer_;
+  const Isize local_element_;
+
+  SharedMatrix(const sycl::local_accessor<Scalar, 1>& buffer, const Isize local_element)
+      : buffer_(buffer), local_element_(local_element) {}
+
+  Scalar& operator()(const Isize row, const Isize col) {
+    return this->buffer_[static_cast<Usize>((row * Cols + col) * kElementBlock) + this->local_element_];
+  }
+
+  const Scalar& operator()(const Isize row, const Isize col) const {
+    return this->buffer_[static_cast<Usize>((row * Cols + col) * kElementBlock) + this->local_element_];
+  }
+};
+
 template <typename Scalar_, int Rows_, int Cols_>
 struct Matrix {
   using Scalar = Scalar_;
@@ -201,7 +226,7 @@ struct Matrix {
 
   Scalar* data() { return this->data_; }
 
-  const Scalar* data() const { return this->data_; }
+  [[nodiscard]] const Scalar* data() const { return this->data_; }
 
   [[nodiscard]] constexpr Isize rows() const { return Rows; }
 
@@ -253,7 +278,7 @@ struct Array {
 
   Scalar* data() { return this->data_; }
 
-  const Scalar* data() const { return this->data_; }
+  [[nodiscard]] const Scalar* data() const { return this->data_; }
 
   Scalar& operator()(const Isize index)
     requires(!HasScalar<T>)
@@ -301,6 +326,96 @@ struct Array {
         batch_size};
   }
 };
+
+template <int ElementBlock, int ThreadPerElement>
+struct ElementWorkItem {
+  const sycl::nd_item<1> item_;
+  const Isize local_element_;
+  const Isize local_thread_;
+  const Isize element_index_;
+  const bool valid_element_;
+
+  ElementWorkItem(const sycl::nd_item<1> item, const Isize element_number)
+      : item_(item),
+        local_element_(static_cast<Isize>(item.get_local_id(0)) % ElementBlock),
+        local_thread_(static_cast<Isize>(item.get_local_id(0)) / ElementBlock),
+        element_index_(static_cast<Isize>(item.get_group_linear_id()) * ElementBlock + this->local_element_),
+        valid_element_(this->element_index_ < element_number) {}
+
+  [[nodiscard]] bool isValid() const { return this->valid_element_; }
+
+  void barrier() const { sycl::group_barrier(this->item_.get_group()); }
+};
+
+template <int ElementBlock, int ThreadPerElement>
+struct ElementWorkGroup {
+  using WorkItem = ElementWorkItem<ElementBlock, ThreadPerElement>;
+  static constexpr Isize kElementBlock = ElementBlock;
+  static constexpr Isize kThreadPerElement = ThreadPerElement;
+  static constexpr Isize kWorkGroupSize = ElementBlock * ThreadPerElement;
+
+  [[nodiscard]] static consteval Isize getColumnsPerThread(const Isize basis_number) {
+    return (basis_number + kThreadPerElement - 1) / kThreadPerElement;
+  }
+
+  [[nodiscard]] static sycl::nd_range<1> getNdRange(const Isize element_number) {
+    const std::size_t group_count = static_cast<std::size_t>((element_number + kElementBlock - 1) / kElementBlock);
+    return {sycl::range<1>{group_count * static_cast<std::size_t>(kWorkGroupSize)},
+            sycl::range<1>{static_cast<std::size_t>(kWorkGroupSize)}};
+  }
+};
+
+template <int QuadratureNumber>
+consteval int getAdjacencyElementBlock() {
+  if constexpr (QuadratureNumber == 1) {
+    return 32;
+  } else if constexpr (QuadratureNumber <= 8) {
+    return 8;
+  } else {
+    return 4;
+  }
+}
+
+template <int QuadratureNumber>
+consteval int getAdjacencyThreadPerElement() {
+  if constexpr (QuadratureNumber == 1) {
+    return 1;
+  } else if constexpr (QuadratureNumber <= 8) {
+    return 8;
+  } else if constexpr (QuadratureNumber <= 16) {
+    return 16;
+  } else if constexpr (QuadratureNumber <= 32) {
+    return 32;
+  } else if constexpr (QuadratureNumber <= 64) {
+    return 64;
+  } else {
+    return 128;
+  }
+}
+
+template <int BasisFunctionNumber>
+using VolumeWorkGroup = ElementWorkGroup<4, (BasisFunctionNumber > 64) ? 64 : 32>;
+
+template <int QuadratureNumber>
+using AdjacencyWorkGroup =
+    ElementWorkGroup<getAdjacencyElementBlock<QuadratureNumber>(), getAdjacencyThreadPerElement<QuadratureNumber>()>;
+
+template <typename Scalar_, int BasisFunctionNumber, int BatchSize, int ElementBlock>
+inline void multiplySharedResidualByMassInverse(
+    const SharedMatrix<Scalar_, BatchSize, BasisFunctionNumber, ElementBlock>& shared_residual,
+    const View<const Matrix<Scalar_, BasisFunctionNumber, BasisFunctionNumber>>& local_mass_matrix_inverse,
+    const Isize basis_index, StaticVector<Scalar_, BatchSize>& result) {
+  result.setZero();
+  for (Isize row_index = 0; row_index < BasisFunctionNumber; row_index++) {
+    const Scalar_ mass_inverse = local_mass_matrix_inverse(row_index, basis_index);
+#pragma unroll
+    for (Isize local_component = 0; local_component < BatchSize; local_component++) {
+      result(local_component) += shared_residual(local_component, row_index) * mass_inverse;
+    }
+  }
+}
+
+// These two functions are example functions only, do not call them.
 
 // BLAS Level 2
 

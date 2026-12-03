@@ -305,6 +305,7 @@ struct ConvectiveFlux {
     const Real contact_pressure = left_density * (left_relative_normal_velocity - left_wave_speed) *
                                       (left_relative_normal_velocity - contact_wave_speed) +
                                   left_pressure;
+    // The pressure jump times the mesh normal velocity converts the pressure work to the inertial frame.
     if (contact_wave_speed >= 0.0_r) {
       Variable<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(contact_conserved_variable) =
           (left_wave_speed - left_relative_normal_velocity) * left_density;
@@ -314,7 +315,8 @@ struct ConvectiveFlux {
       Variable<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(
           contact_conserved_variable) =
           (left_wave_speed - left_relative_normal_velocity) * left_density * left_total_energy -
-          left_pressure * left_relative_normal_velocity + contact_pressure * contact_wave_speed;
+          left_pressure * left_relative_normal_velocity + contact_pressure * contact_wave_speed +
+          (contact_pressure - left_pressure) * rotation_normal_velocity;
       contact_conserved_variable /= (left_wave_speed - contact_wave_speed);
     } else {
       Variable<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(contact_conserved_variable) =
@@ -325,7 +327,8 @@ struct ConvectiveFlux {
       Variable<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(
           contact_conserved_variable) =
           (right_wave_speed - right_relative_normal_velocity) * right_density * right_total_energy -
-          right_pressure * right_relative_normal_velocity + contact_pressure * contact_wave_speed;
+          right_pressure * right_relative_normal_velocity + contact_pressure * contact_wave_speed +
+          (contact_pressure - right_pressure) * rotation_normal_velocity;
       contact_conserved_variable /= (right_wave_speed - contact_wave_speed);
     }
     convective_normal_flux.noalias() = contact_wave_speed * contact_conserved_variable;
@@ -955,6 +958,7 @@ struct ConvectiveFluxDevice {
     Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> contact_momentum =
         VariableDevice<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(
             contact_conserved_variable);
+    // The pressure jump times the mesh normal velocity converts the pressure work to the inertial frame.
     if (contact_wave_speed >= 0.0_r) {
       VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(
           contact_conserved_variable) = (left_wave_speed - left_relative_normal_velocity) * left_density;
@@ -965,7 +969,8 @@ struct ConvectiveFluxDevice {
       VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(
           contact_conserved_variable) =
           (left_wave_speed - left_relative_normal_velocity) * left_density * left_total_energy -
-          left_pressure * left_relative_normal_velocity + contact_pressure * contact_wave_speed;
+          left_pressure * left_relative_normal_velocity + contact_pressure * contact_wave_speed +
+          (contact_pressure - left_pressure) * rotation_normal_velocity;
       for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
         contact_conserved_variable(m) /= (left_wave_speed - contact_wave_speed);
       }
@@ -979,7 +984,8 @@ struct ConvectiveFluxDevice {
       VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(
           contact_conserved_variable) =
           (right_wave_speed - right_relative_normal_velocity) * right_density * right_total_energy -
-          right_pressure * right_relative_normal_velocity + contact_pressure * contact_wave_speed;
+          right_pressure * right_relative_normal_velocity + contact_pressure * contact_wave_speed +
+          (contact_pressure - right_pressure) * rotation_normal_velocity;
       for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
         contact_conserved_variable(m) /= (right_wave_speed - contact_wave_speed);
       }

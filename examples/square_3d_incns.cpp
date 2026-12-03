@@ -200,7 +200,7 @@ int main(int argc, char* argv[]) {
 //   return EXIT_SUCCESS;
 // }
 
-void generateMesh(const std::filesystem::path& mesh_file_path) {
+void generateGeometry() {
   Eigen::Vector<double, 2> point_coordinate_x;
   Eigen::Vector<double, 4> point_coordinate_y;
   Eigen::Vector<double, 4> point_coordinate_z;
@@ -450,6 +450,10 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   gmsh::model::addPhysicalGroup(2, physical_group_tag[2], 3, "bc-3");
   gmsh::model::addPhysicalGroup(2, physical_group_tag[3], 4, "bc-4");
   gmsh::model::addPhysicalGroup(3, physical_group_tag[4], 5, "vc-1");
+}
+
+void generateMesh(const std::filesystem::path& mesh_file_path) {
+  generateGeometry();
   gmsh::model::mesh::generate(SimulationControl::kDimension);
   gmsh::model::mesh::setOrder(SimulationControl::kPolynomialOrder);
   gmsh::model::mesh::optimize("HighOrder");

@@ -15,12 +15,6 @@
 
 // #define SUBROSA_DG_SINGLE_PRECISION
 
-#ifndef SUBROSA_DG_DEVELOP
-#define DBG_MACRO_DISABLE
-#endif  // SUBROSA_DG_DEVELOP
-
-#define VTU11_ENABLE_ZLIB
-
 #define EIGEN_STACK_ALLOCATION_LIMIT 0
 #define EIGEN_DONT_PARALLELIZE
 
@@ -63,11 +57,14 @@
 #include "View/IOControl.cpp"
 #include "View/Paraview.cpp"
 #include "View/RawBinary.cpp"
+#include "View/TerminalCanvas.cpp"
 #include "View/ViewSolver.cpp"
 
 // clang-format on
 
 using namespace SubrosaDG::Literals;
+
+void generateGeometry();
 
 void generateMesh(const std::filesystem::path& mesh_file_path);
 

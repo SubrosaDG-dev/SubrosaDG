@@ -13,11 +13,14 @@
 #ifndef SUBROSA_DG_VIEW_SOLVER_CPP_
 #define SUBROSA_DG_VIEW_SOLVER_CPP_
 
+#include <oneapi/tbb.h>
+
 #include <Eigen/Core>
-#include <array>
+#include <Eigen/Eigenvalues>
 #include <cmath>
 #include <filesystem>
 
+#include "Solver/SolveControl.cpp"
 #include "Solver/VariableConvertor.cpp"
 #include "Solver/ViscousFlux.cpp"
 #include "Utils/BasicDataType.cpp"
@@ -197,17 +200,38 @@ struct ViewVariable {
                                                                      VariableGradientEnum::Y>(
                  primitive_variable_gradient);
     case ViewVariableEnum::HeatFluxX:
-      return VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
-                                                                     VariableGradientEnum::X>(
-          primitive_variable_gradient);
+      if constexpr (SimulationControl::kTransportModel != TransportModelEnum::None) {
+        const Real temperature =
+            PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
+                Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+                    computational_variable));
+        return -PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) *
+               VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
+                                                                       VariableGradientEnum::X>(
+                   primitive_variable_gradient);
+      }
     case ViewVariableEnum::HeatFluxY:
-      return VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
-                                                                     VariableGradientEnum::Y>(
-          primitive_variable_gradient);
+      if constexpr (SimulationControl::kTransportModel != TransportModelEnum::None) {
+        const Real temperature =
+            PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
+                Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+                    computational_variable));
+        return -PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) *
+               VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
+                                                                       VariableGradientEnum::Y>(
+                   primitive_variable_gradient);
+      }
     case ViewVariableEnum::HeatFluxZ:
-      return VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
-                                                                     VariableGradientEnum::Z>(
-          primitive_variable_gradient);
+      if constexpr (SimulationControl::kTransportModel != TransportModelEnum::None) {
+        const Real temperature =
+            PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
+                Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+                    computational_variable));
+        return -PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) *
+               VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
+                                                                       VariableGradientEnum::Z>(
+                   primitive_variable_gradient);
+      }
     case ViewVariableEnum::QCriterion: {
       const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& velocity_gradient =
           VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
@@ -217,19 +241,18 @@ struct ViewVariable {
     }
     case ViewVariableEnum::Lambda2:
       if constexpr (SimulationControl::kDimension == 3) {
-        // const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& velocity_gradient =
-        //     VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
-        //         primitive_variable_gradient);
-        // const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> symmetric_part =
-        //     (velocity_gradient + velocity_gradient.transpose()) * 0.5_r;
-        // const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> antisymmetric_part =
-        //     (velocity_gradient - velocity_gradient.transpose()) * 0.5_r;
-        // const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> eigenvalue_matrix =
-        //     symmetric_part * symmetric_part + antisymmetric_part.transpose() * antisymmetric_part;
-        // Eigen::SelfAdjointEigenSolver<Eigen::Matrix<Real, SimulationControl::kDimension,
-        // SimulationControl::kDimension>>
-        //     eigen_solver(eigenvalue_matrix, Eigen::EigenvaluesOnly);
-        // return eigen_solver.eigenvalues()(1);
+        const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& velocity_gradient =
+            VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
+                primitive_variable_gradient);
+        const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> symmetric_part =
+            (velocity_gradient + velocity_gradient.transpose()) * 0.5_r;
+        const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> antisymmetric_part =
+            (velocity_gradient - velocity_gradient.transpose()) * 0.5_r;
+        const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> eigenvalue_matrix =
+            symmetric_part * symmetric_part + antisymmetric_part * antisymmetric_part;
+        Eigen::SelfAdjointEigenSolver<Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>>
+            eigen_solver(eigenvalue_matrix, Eigen::EigenvaluesOnly);
+        return eigen_solver.eigenvalues()(1);
       }
     default:
       return 0.0_r;
@@ -240,17 +263,20 @@ struct ViewVariable {
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementViewSolver<VolumeElementTrait, SimulationControl>::computeVolumeElementViewVariable(
     const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver) {
-  for (Isize i = 0; i < volume_element_solver.number_; i++) {
-    this->view_variable_(i).convertComputationalFromConserved(
-        volume_element_solver.variable_basis_function_coefficient_(i));
-    if constexpr (IsEuler<SimulationControl::kEquationModel>) {
-      this->view_variable_(i).convertPrimitiveGradientFromConservedGradient(
-          volume_element_solver.variable_volume_gradient_basis_function_coefficient_(i));
-    } else if constexpr (IsNS<SimulationControl::kEquationModel>) {
-      this->view_variable_(i).convertPrimitiveGradientFromConservedGradient(
-          volume_element_solver.variable_gradient_basis_function_coefficient_(i));
-    }
-  }
+  tbb::parallel_for(tbb::blocked_range<Isize>(0, volume_element_solver.number_),
+                    [&](const tbb::blocked_range<Isize>& range) -> void {
+                      for (Isize i = range.begin(); i < range.end(); i++) {
+                        this->view_variable_(i).convertComputationalFromConserved(
+                            volume_element_solver.variable_basis_function_coefficient_(i));
+                        if constexpr (IsEuler<SimulationControl::kEquationModel>) {
+                          this->view_variable_(i).convertPrimitiveGradientFromConservedGradient(
+                              volume_element_solver.variable_volume_gradient_basis_function_coefficient_(i));
+                        } else if constexpr (IsNS<SimulationControl::kEquationModel>) {
+                          this->view_variable_(i).convertPrimitiveGradientFromConservedGradient(
+                              volume_element_solver.variable_gradient_basis_function_coefficient_(i));
+                        }
+                      }
+                    });
 }
 
 template <typename AdjacencyElementTrait, typename SimulationControl>
@@ -301,44 +327,35 @@ AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>::computeAdj
     const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh, const Solver<SimulationControl>& solver,
     const Isize element_local_index) {
   const Isize element_index = adjacency_element_mesh.interior_number_ + element_local_index;
-  const Isize parent_index = adjacency_element_mesh.left_parent_index_each_type_(element_index);
-  const Isize adjacency_sequence = adjacency_element_mesh.adjacency_sequence_in_left_parent_(element_index);
+  const AdjacencyParent& parent = adjacency_element_mesh.left_parent_(element_index);
   const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
       solver.*Solver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
-  const std::array<int, AdjacencyElementTrait::kAllNodeNumber> adjacency_view_node_sequence_in_parent{
-      getAdjacencyElementViewNodeSequenceInParent<AdjacencyElementTrait::kElementType,
-                                                  SimulationControl::kPolynomialOrder>(
-          VolumeElementTrait::kGmshTypeNumber, static_cast<int>(adjacency_sequence))};
   const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>&
-      variable_basis_function_coefficient = volume_element_solver.variable_basis_function_coefficient_(parent_index);
+      variable_basis_function_coefficient = volume_element_solver.variable_basis_function_coefficient_(parent.index_);
   Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, AdjacencyElementTrait::kAllNodeNumber>
       all_conserved_variable;
   Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                VolumeElementTrait::kAllBasisFunctionNumber>
-      variable_gradient_basis_function_coefficient;
-  Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                 AdjacencyElementTrait::kAllNodeNumber>
       all_conserved_variable_gradient;
-  if constexpr (IsEuler<SimulationControl::kEquationModel>) {
-    variable_gradient_basis_function_coefficient =
-        volume_element_solver.variable_volume_gradient_basis_function_coefficient_(parent_index);
-  } else if constexpr (IsNS<SimulationControl::kEquationModel>) {
-    if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR1) {
-      variable_gradient_basis_function_coefficient =
-          volume_element_solver.variable_gradient_basis_function_coefficient_(parent_index);
-    } else if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
-      variable_gradient_basis_function_coefficient =
-          volume_element_solver.variable_volume_gradient_basis_function_coefficient_(parent_index) +
-          volume_element_solver.variable_interface_gradient_basis_function_coefficient_(parent_index)(
-              Eigen::placeholders::all, Eigen::seqN(adjacency_sequence * VolumeElementTrait::kAllBasisFunctionNumber,
-                                                    Eigen::fix<VolumeElementTrait::kAllBasisFunctionNumber>));
-    }
-  }
+  const Isize node_start =
+      VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(parent.adjacency_sequence_)];
   for (Isize i = 0; i < AdjacencyElementTrait::kAllNodeNumber; i++) {
-    all_conserved_variable.col(i) =
-        variable_basis_function_coefficient.col(adjacency_view_node_sequence_in_parent[static_cast<Usize>(i)]);
-    all_conserved_variable_gradient.col(i) =
-        variable_gradient_basis_function_coefficient.col(adjacency_view_node_sequence_in_parent[static_cast<Usize>(i)]);
+    const Isize volume_node = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_start + i)];
+    all_conserved_variable.col(i) = variable_basis_function_coefficient.col(volume_node);
+    if constexpr (IsEuler<SimulationControl::kEquationModel>) {
+      all_conserved_variable_gradient.col(i) =
+          volume_element_solver.variable_volume_gradient_basis_function_coefficient_(parent.index_).col(volume_node);
+    } else if constexpr (IsNS<SimulationControl::kEquationModel>) {
+      if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR1) {
+        all_conserved_variable_gradient.col(i) =
+            volume_element_solver.variable_gradient_basis_function_coefficient_(parent.index_).col(volume_node);
+      } else if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
+        all_conserved_variable_gradient.col(i) =
+            volume_element_solver.variable_volume_gradient_basis_function_coefficient_(parent.index_).col(volume_node) +
+            volume_element_solver.variable_interface_gradient_basis_function_coefficient_(parent.index_)
+                .col(node_start + i);
+      }
+    }
   }
   this->view_variable_(element_local_index).convertComputationalFromConserved(all_conserved_variable);
   this->view_variable_(element_local_index)
@@ -355,43 +372,18 @@ template <typename AdjacencyElementTrait, typename SimulationControl>
 inline void AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>::computeAdjacencyElementViewVariable(
     const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh,
     const Solver<SimulationControl>& solver) {
-  if constexpr (SimulationControl::kDimension >= 2) {
-    this->force_.resize(Eigen::NoChange, adjacency_element_mesh.boundary_number_);
-  }
-  for (Isize i = 0; i < adjacency_element_mesh.boundary_number_; i++) {
-    const Isize element_index = i + adjacency_element_mesh.interior_number_;
-    const Isize parent_gmsh_type_number = adjacency_element_mesh.left_parent_gmsh_type_number_(element_index);
-    if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
-      this->computeAdjacencyPerElementViewVariable<VolumeLineTrait<SimulationControl::kPolynomialOrder>>(
-          adjacency_element_mesh, solver, i);
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-      if (parent_gmsh_type_number == VolumeTriangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->computeAdjacencyPerElementViewVariable<VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>(
-            adjacency_element_mesh, solver, i);
-      } else if (parent_gmsh_type_number ==
-                 VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->computeAdjacencyPerElementViewVariable<VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
-            adjacency_element_mesh, solver, i);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
-      if (parent_gmsh_type_number == VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->computeAdjacencyPerElementViewVariable<VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>(
-            adjacency_element_mesh, solver, i);
-      } else if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->computeAdjacencyPerElementViewVariable<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            adjacency_element_mesh, solver, i);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-      if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->computeAdjacencyPerElementViewVariable<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            adjacency_element_mesh, solver, i);
-      } else if (parent_gmsh_type_number ==
-                 VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        this->computeAdjacencyPerElementViewVariable<VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>(
-            adjacency_element_mesh, solver, i);
-      }
-    }
-  }
+  tbb::parallel_for(tbb::blocked_range<Isize>(0, adjacency_element_mesh.boundary_number_),
+                    [&](const tbb::blocked_range<Isize>& range) -> void {
+                      for (Isize i = range.begin(); i < range.end(); i++) {
+                        const Isize element_index = i + adjacency_element_mesh.interior_number_;
+                        const Isize parent_gmsh_type = adjacency_element_mesh.left_parent_(element_index).gmsh_type_;
+                        dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+                            parent_gmsh_type, [&]<typename VolumeElementTrait>() -> void {
+                              this->template computeAdjacencyPerElementViewVariable<VolumeElementTrait>(
+                                  adjacency_element_mesh, solver, i);
+                            });
+                      }
+                    });
 }
 
 template <typename SimulationControl>
