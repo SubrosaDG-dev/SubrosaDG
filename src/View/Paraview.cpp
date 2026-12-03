@@ -253,9 +253,6 @@ inline void View<SimulationControl>::writeVolumePiece(
     const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
     const VolumeElementViewSolver<VolumeElementTrait, SimulationControl>& volume_element_view_solver,
     VtuLz4Writer& writer) const {
-  if (volume_element_mesh.number_ == 0) {
-    return;
-  }
   constexpr std::array<int, VolumeElementTrait::kVtkElementNumber> kVtkTypeNumber{
       getElementVtkTypeNumber<VolumeElementTrait::kElementType>()};
   constexpr std::array<int, VolumeElementTrait::kVtkElementNumber> kVtkPerNodeNumber{
@@ -301,9 +298,6 @@ inline void View<SimulationControl>::writeAdjacencyPiece(
     const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh,
     const AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_view_solver,
     const std::vector<Isize>& boundary_indices, VtuLz4Writer& writer) const {
-  if (boundary_indices.empty()) {
-    return;
-  }
   const Isize element_number = static_cast<Isize>(boundary_indices.size());
   constexpr std::array<int, AdjacencyElementTrait::kVtkElementNumber> kVtkTypeNumber{
       getElementVtkTypeNumber<AdjacencyElementTrait::kElementType>()};

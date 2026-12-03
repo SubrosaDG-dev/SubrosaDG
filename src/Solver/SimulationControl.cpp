@@ -13,6 +13,7 @@
 #ifndef SUBROSA_DG_SIMULATION_CONTROL_CPP_
 #define SUBROSA_DG_SIMULATION_CONTROL_CPP_
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <magic_enum/magic_enum.hpp>
@@ -162,6 +163,13 @@ consteval int getVolumeElementAllAdjacencyNodeNumber() {
   constexpr std::array<int, getVolumeElementAdjacencyNumber<ElementType>()> kElementPerAdjacencyNodeNumber{
       getVolumeElementPerAdjacencyNodeNumber<ElementType, PolynomialOrder>()};
   return std::accumulate(kElementPerAdjacencyNodeNumber.begin(), kElementPerAdjacencyNodeNumber.end(), 0);
+}
+
+template <ElementEnum ElementType, int PolynomialOrder>
+consteval int getVolumeElementMaxAdjacencyNodeNumber() {
+  constexpr std::array<int, getVolumeElementAdjacencyNumber<ElementType>()> kElementPerAdjacencyNodeNumber{
+      getVolumeElementPerAdjacencyNodeNumber<ElementType, PolynomialOrder>()};
+  return *std::max_element(kElementPerAdjacencyNodeNumber.begin(), kElementPerAdjacencyNodeNumber.end());
 }
 
 template <ElementEnum ElementType, int PolynomialOrder>
@@ -353,6 +361,31 @@ consteval int getElementBasisFunctionNumber() {
   } else if constexpr (ElementType == ElementEnum::Hexahedron) {
     return (PolynomialOrder + 1) * (PolynomialOrder + 1) * (PolynomialOrder + 1);
   }
+}
+
+template <ElementEnum ElementType, int PolynomialOrder>
+consteval std::array<int, getVolumeElementAdjacencyNumber<ElementType>() *
+                              getElementBasisFunctionNumber<ElementType, PolynomialOrder>()>
+getVolumeElementToAdjacencyNodeIndex() {
+  constexpr int kAdjacencyNumber{getVolumeElementAdjacencyNumber<ElementType>()};
+  constexpr int kBasisNumber{getElementBasisFunctionNumber<ElementType, PolynomialOrder>()};
+  constexpr std::array<int, kAdjacencyNumber> kPerNodeNumber{
+      getVolumeElementPerAdjacencyNodeNumber<ElementType, PolynomialOrder>()};
+  constexpr std::array<int, kAdjacencyNumber + 1> kNodeSequence{
+      getVolumeElementAdjacencyNodeSequence<ElementType, PolynomialOrder>()};
+  constexpr std::array<int, getVolumeElementAllAdjacencyNodeNumber<ElementType, PolynomialOrder>()> kPerNodeIndex{
+      getVolumeElementPerAdjacencyNodeIndex<ElementType, PolynomialOrder>()};
+  std::array<int, kAdjacencyNumber * kBasisNumber> volume_to_adjacency_node_index{};
+  volume_to_adjacency_node_index.fill(-1);
+  for (int face = 0; face < kAdjacencyNumber; face++) {
+    const int node_start = kNodeSequence[static_cast<Usize>(face)];
+    const int node_number = kPerNodeNumber[static_cast<Usize>(face)];
+    for (int face_node = 0; face_node < node_number; face_node++) {
+      const int volume_node = kPerNodeIndex[static_cast<Usize>(node_start + face_node)];
+      volume_to_adjacency_node_index[static_cast<Usize>(face * kBasisNumber + volume_node)] = face_node;
+    }
+  }
+  return volume_to_adjacency_node_index;
 }
 
 inline constexpr std::array<int, 26> kLineQuadratureNumber{1, 1, 2, 2, 3, 3,  4,  4,  5,  5,  6,  6,  7,
@@ -916,337 +949,29 @@ getAdjacencyElementQuadratureSequence([[maybe_unused]] const int rotation) {
   }
 }
 
-template <ElementEnum ElementType, int PolynomialOrder>
-constexpr std::array<int, getElementNodeNumber<ElementType, PolynomialOrder>()>
-getAdjacencyElementViewNodeSequenceInParent([[maybe_unused]] const int parent, const int sequence) {
-  if constexpr (ElementType == ElementEnum::Point) {
-    switch (sequence) {
-    case 0:
-      return {0};
-    case 1:
-      return {1};
-    }
-  } else if constexpr (ElementType == ElementEnum::Line) {
-    if (parent == getElementGmshTypeNumber<ElementEnum::Triangle, PolynomialOrder>()) {
-      if constexpr (PolynomialOrder == 1) {
-        switch (sequence) {
-        case 0:
-          return {0, 1};
-        case 1:
-          return {1, 2};
-        case 2:
-          return {2, 0};
-        }
-      } else if constexpr (PolynomialOrder == 2) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 3};
-        case 1:
-          return {1, 2, 4};
-        case 2:
-          return {2, 0, 5};
-        }
-      } else if constexpr (PolynomialOrder == 3) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 3, 4};
-        case 1:
-          return {1, 2, 5, 6};
-        case 2:
-          return {2, 0, 7, 8};
-        }
-      } else if constexpr (PolynomialOrder == 4) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 3, 4, 5};
-        case 1:
-          return {1, 2, 6, 7, 8};
-        case 2:
-          return {2, 0, 9, 10, 11};
-        }
-      } else if constexpr (PolynomialOrder == 5) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 3, 4, 5, 6};
-        case 1:
-          return {1, 2, 7, 8, 9, 10};
-        case 2:
-          return {2, 0, 11, 12, 13, 14};
-        }
-      }
-    } else if (parent == getElementGmshTypeNumber<ElementEnum::Quadrangle, PolynomialOrder>()) {
-      if constexpr (PolynomialOrder == 1) {
-        switch (sequence) {
-        case 0:
-          return {0, 1};
-        case 1:
-          return {1, 2};
-        case 2:
-          return {2, 3};
-        case 3:
-          return {3, 0};
-        }
-      } else if constexpr (PolynomialOrder == 2) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 4};
-        case 1:
-          return {1, 2, 5};
-        case 2:
-          return {2, 3, 6};
-        case 3:
-          return {3, 0, 7};
-        }
-      } else if constexpr (PolynomialOrder == 3) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 4, 5};
-        case 1:
-          return {1, 2, 6, 7};
-        case 2:
-          return {2, 3, 8, 9};
-        case 3:
-          return {3, 0, 10, 11};
-        }
-      } else if constexpr (PolynomialOrder == 4) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 4, 5, 6};
-        case 1:
-          return {1, 2, 7, 8, 9};
-        case 2:
-          return {2, 3, 10, 11, 12};
-        case 3:
-          return {3, 0, 13, 14, 15};
-        }
-      } else if constexpr (PolynomialOrder == 5) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 4, 5, 6, 7};
-        case 1:
-          return {1, 2, 8, 9, 10, 11};
-        case 2:
-          return {2, 3, 12, 13, 14, 15};
-        case 3:
-          return {3, 0, 16, 17, 18, 19};
-        }
-      }
-    }
+template <ElementEnum ElementType>
+consteval int getAdjacencyElementRotationNumber() {
+  if constexpr (ElementType == ElementEnum::Point || ElementType == ElementEnum::Line) {
+    return 1;
   } else if constexpr (ElementType == ElementEnum::Triangle) {
-    if (parent == getElementGmshTypeNumber<ElementEnum::Tetrahedron, PolynomialOrder>()) {
-      if constexpr (PolynomialOrder == 1) {
-        switch (sequence) {
-        case 0:
-          return {0, 2, 1};
-        case 1:
-          return {0, 1, 3};
-        case 2:
-          return {0, 3, 2};
-        case 3:
-          return {3, 1, 2};
-        }
-      } else if constexpr (PolynomialOrder == 2) {
-        switch (sequence) {
-        case 0:
-          return {0, 2, 1, 6, 5, 4};
-        case 1:
-          return {0, 1, 3, 4, 9, 7};
-        case 2:
-          return {0, 3, 2, 7, 8, 6};
-        case 3:
-          return {3, 1, 2, 9, 5, 8};
-        }
-      } else if constexpr (PolynomialOrder == 3) {
-        switch (sequence) {
-        case 0:
-          return {0, 2, 1, 9, 8, 7, 6, 5, 4, 16};
-        case 1:
-          return {0, 1, 3, 4, 5, 15, 14, 10, 11, 17};
-        case 2:
-          return {0, 3, 2, 11, 10, 12, 13, 8, 9, 18};
-        case 3:
-          return {3, 1, 2, 14, 15, 6, 7, 13, 12, 19};
-        }
-      } else if constexpr (PolynomialOrder == 4) {
-        switch (sequence) {
-        case 0:
-          return {0, 2, 1, 12, 11, 10, 9, 8, 7, 6, 5, 4, 22, 23, 24};
-        case 1:
-          return {0, 1, 3, 4, 5, 6, 21, 20, 19, 13, 14, 15, 25, 26, 27};
-        case 2:
-          return {0, 3, 2, 15, 14, 13, 16, 17, 18, 10, 11, 12, 28, 29, 30};
-        case 3:
-          return {3, 1, 2, 19, 20, 21, 7, 8, 9, 18, 17, 16, 31, 32, 33};
-        }
-      } else if constexpr (PolynomialOrder == 5) {
-        switch (sequence) {
-        case 0:
-          return {0, 2, 1, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 28, 29, 30, 31, 32, 33};
-        case 1:
-          return {0, 1, 3, 4, 5, 6, 7, 27, 26, 25, 24, 16, 17, 18, 19, 34, 35, 36, 37, 38, 39};
-        case 2:
-          return {0, 3, 2, 19, 18, 17, 16, 20, 21, 22, 23, 12, 13, 14, 15, 40, 41, 42, 43, 44, 45};
-        case 3:
-          return {3, 1, 2, 24, 25, 26, 27, 8, 9, 10, 11, 23, 22, 21, 20, 46, 47, 48, 49, 50, 51};
-        }
-      }
-    } else if (parent == getElementGmshTypeNumber<ElementEnum::Pyramid, PolynomialOrder>()) {
-      if constexpr (PolynomialOrder == 1) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 4};
-        case 1:
-          return {3, 0, 4};
-        case 2:
-          return {1, 2, 4};
-        case 3:
-          return {2, 3, 4};
-        }
-      } else if constexpr (PolynomialOrder == 2) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 4, 5, 9, 7};
-        case 1:
-          return {3, 0, 4, 6, 7, 12};
-        case 2:
-          return {1, 2, 4, 8, 11, 9};
-        case 3:
-          return {2, 3, 4, 10, 12, 11};
-        }
-      } else if constexpr (PolynomialOrder == 3) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 4, 5, 6, 13, 14, 10, 9, 21};
-        case 1:
-          return {3, 0, 4, 8, 7, 9, 10, 20, 19, 22};
-        case 2:
-          return {1, 2, 4, 11, 12, 17, 18, 14, 13, 23};
-        case 3:
-          return {2, 3, 4, 15, 16, 19, 20, 18, 17, 24};
-        }
-      } else if constexpr (PolynomialOrder == 4) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 4, 5, 6, 7, 17, 18, 19, 13, 12, 11, 29, 30, 31};
-        case 1:
-          return {3, 0, 4, 10, 9, 8, 11, 12, 13, 28, 27, 26, 32, 33, 34};
-        case 2:
-          return {1, 2, 4, 14, 15, 16, 23, 24, 25, 19, 18, 17, 35, 36, 37};
-        case 3:
-          return {2, 3, 4, 20, 21, 22, 26, 27, 28, 25, 24, 23, 38, 39, 40};
-        }
-      } else if constexpr (PolynomialOrder == 5) {
-        switch (sequence) {
-        case 0:
-          return {0, 1, 4, 5, 6, 7, 8, 21, 22, 23, 24, 16, 15, 14, 13, 37, 38, 39, 40, 41, 42};
-        case 1:
-          return {3, 0, 4, 12, 11, 10, 9, 13, 14, 15, 16, 36, 35, 34, 33, 43, 44, 45, 46, 47, 48};
-        case 2:
-          return {1, 2, 4, 17, 18, 19, 20, 29, 30, 31, 32, 24, 23, 22, 21, 49, 50, 51, 52, 53, 54};
-        case 3:
-          return {2, 3, 4, 25, 26, 27, 28, 33, 34, 35, 36, 32, 31, 30, 29, 55, 56, 57, 58, 59, 60};
-        }
-      }
-    }
+    return 3;
   } else if constexpr (ElementType == ElementEnum::Quadrangle) {
-    if (parent == getElementGmshTypeNumber<ElementEnum::Pyramid, PolynomialOrder>()) {
-      if constexpr (PolynomialOrder == 1) {
-        return {0, 3, 2, 1};
-      } else if constexpr (PolynomialOrder == 2) {
-        return {0, 3, 2, 1, 6, 10, 8, 5, 13};
-      } else if constexpr (PolynomialOrder == 3) {
-        return {0, 3, 2, 1, 7, 8, 16, 15, 12, 11, 6, 5, 25, 26, 27, 28};
-      } else if constexpr (PolynomialOrder == 4) {
-        return {0, 3, 2, 1, 8, 9, 10, 22, 21, 20, 16, 15, 14, 7, 6, 5, 41, 42, 43, 44, 45, 46, 47, 48, 49};
-      } else if constexpr (PolynomialOrder == 5) {
-        return {0, 3, 2,  1,  9,  10, 11, 12, 28, 27, 26, 25, 20, 19, 18, 17, 8,  7,
-                6, 5, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76};
-      }
-    } else if (parent == getElementGmshTypeNumber<ElementEnum::Hexahedron, PolynomialOrder>()) {
-      if constexpr (PolynomialOrder == 1) {
-        switch (sequence) {
-        case 0:
-          return {0, 3, 2, 1};
-        case 1:
-          return {0, 1, 5, 4};
-        case 2:
-          return {0, 4, 7, 3};
-        case 3:
-          return {1, 2, 6, 5};
-        case 4:
-          return {2, 3, 7, 6};
-        case 5:
-          return {4, 5, 6, 7};
-        }
-      } else if constexpr (PolynomialOrder == 2) {
-        switch (sequence) {
-        case 0:
-          return {0, 3, 2, 1, 9, 13, 11, 8, 20};
-        case 1:
-          return {0, 1, 5, 4, 8, 12, 16, 10, 21};
-        case 2:
-          return {0, 4, 7, 3, 10, 17, 15, 9, 22};
-        case 3:
-          return {1, 2, 6, 5, 11, 14, 18, 12, 23};
-        case 4:
-          return {2, 3, 7, 6, 13, 15, 19, 14, 24};
-        case 5:
-          return {4, 5, 6, 7, 16, 18, 19, 17, 25};
-        }
-      } else if constexpr (PolynomialOrder == 3) {
-        switch (sequence) {
-        case 0:
-          return {0, 3, 2, 1, 10, 11, 19, 18, 15, 14, 9, 8, 32, 33, 34, 35};
-        case 1:
-          return {0, 1, 5, 4, 8, 9, 16, 17, 25, 24, 13, 12, 36, 37, 38, 39};
-        case 2:
-          return {0, 4, 7, 3, 12, 13, 26, 27, 23, 22, 11, 10, 40, 41, 42, 43};
-        case 3:
-          return {1, 2, 6, 5, 14, 15, 20, 21, 29, 28, 17, 16, 44, 45, 46, 47};
-        case 4:
-          return {2, 3, 7, 6, 18, 19, 22, 23, 31, 30, 21, 20, 48, 49, 50, 51};
-        case 5:
-          return {4, 5, 6, 7, 24, 25, 28, 29, 30, 31, 27, 26, 52, 53, 54, 55};
-        }
-      } else if constexpr (PolynomialOrder == 4) {
-        switch (sequence) {
-        case 0:
-          return {0, 3, 2, 1, 11, 12, 13, 25, 24, 23, 19, 18, 17, 10, 9, 8, 44, 45, 46, 47, 48, 49, 50, 51, 52};
-        case 1:
-          return {0, 1, 5, 4, 8, 9, 10, 20, 21, 22, 34, 33, 32, 16, 15, 14, 53, 54, 55, 56, 57, 58, 59, 60, 61};
-        case 2:
-          return {0, 4, 7, 3, 14, 15, 16, 35, 36, 37, 31, 30, 29, 13, 12, 11, 62, 63, 64, 65, 66, 67, 68, 69, 70};
-        case 3:
-          return {1, 2, 6, 5, 17, 18, 19, 26, 27, 28, 40, 39, 38, 22, 21, 20, 71, 72, 73, 74, 75, 76, 77, 78, 79};
-        case 4:
-          return {2, 3, 7, 6, 23, 24, 25, 29, 30, 31, 43, 42, 41, 28, 27, 26, 80, 81, 82, 83, 84, 85, 86, 87, 88};
-        case 5:
-          return {4, 5, 6, 7, 32, 33, 34, 38, 39, 40, 41, 42, 43, 37, 36, 35, 89, 90, 91, 92, 93, 94, 95, 96, 97};
-        }
-      } else if constexpr (PolynomialOrder == 5) {
-        switch (sequence) {
-        case 0:
-          return {0, 3, 2,  1,  12, 13, 14, 15, 31, 30, 29, 28, 23, 22, 21, 20, 11, 10,
-                  9, 8, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71};
-        case 1:
-          return {0,  1,  5,  4,  8,  9,  10, 11, 24, 25, 26, 27, 43, 42, 41, 40, 19, 18,
-                  17, 16, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87};
-        case 2:
-          return {0,  4,  7,  3,  16, 17, 18, 19, 44, 45, 46, 47, 39, 38, 37,  36,  15,  14,
-                  13, 12, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103};
-        case 3:
-          return {1,  2,  6,   5,   20,  21,  22,  23,  32,  33,  34,  35,  51,  50,  49,  48,  27,  26,
-                  25, 24, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119};
-        case 4:
-          return {2,  3,  7,   6,   28,  29,  30,  31,  36,  37,  38,  39,  55,  54,  53,  52,  35,  34,
-                  33, 32, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135};
-        case 5:
-          return {4,  5,  6,   7,   40,  41,  42,  43,  48,  49,  50,  51,  52,  53,  54,  55,  47,  46,
-                  45, 44, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151};
-        }
-      }
-    }
+    return 4;
   }
+}
+
+template <ElementEnum ElementType, int PolynomialOrder>
+consteval std::array<std::array<int, getAdjacencyElementQuadratureNumber<ElementType, PolynomialOrder>()>,
+                     getAdjacencyElementRotationNumber<ElementType>()>
+getAdjacencyElementRightQuadratureSequenceTable() {
+  constexpr int kRotationNumber{getAdjacencyElementRotationNumber<ElementType>()};
+  constexpr int kQuadratureNumber{getAdjacencyElementQuadratureNumber<ElementType, PolynomialOrder>()};
+  std::array<std::array<int, kQuadratureNumber>, kRotationNumber> quadrature_sequence_table{};
+  for (int rotation = 0; rotation < kRotationNumber; rotation++) {
+    quadrature_sequence_table[static_cast<Usize>(rotation)] =
+        getAdjacencyElementQuadratureSequence<ElementType, PolynomialOrder>(rotation);
+  }
+  return quadrature_sequence_table;
 }
 
 template <typename Scalar>
@@ -1435,14 +1160,22 @@ struct VolumeElementTrait : ElementTrait<ElementType, PolynomialOrder> {
   static constexpr int kAdjacencyNumber{getVolumeElementAdjacencyNumber<ElementType>()};
   static constexpr int kAllAdjacencyBasicNodeNumber{getVolumeElementAllAdjacencyNodeNumber<ElementType, 1>()};
   static constexpr int kAllAdjacencyNodeNumber{getVolumeElementAllAdjacencyNodeNumber<ElementType, PolynomialOrder>()};
+  static constexpr int kMaxAdjacencyNodeNumber{getVolumeElementMaxAdjacencyNodeNumber<ElementType, PolynomialOrder>()};
   static constexpr int kAllAdjacencyQuadratureNumber{
       getVolumeElementAllAdjacencyQuadratureNumber<ElementType, PolynomialOrder>()};
   static constexpr int kAllAdjacencyBasisValueNumber{
       getVolumeElementAllAdjacencyBasisValueNumber<ElementType, PolynomialOrder>()};
   static constexpr std::array<ElementEnum, kAdjacencyNumber> kPerAdjacencyType{
       getVolumeElementPerAdjacencyType<ElementType>()};
+  static constexpr std::array<int, kAdjacencyNumber> kPerAdjacencyNodeNumber{
+      getVolumeElementPerAdjacencyNodeNumber<ElementType, PolynomialOrder>()};
+  static constexpr std::array<int, kAdjacencyNumber> kPerAdjacencyQuadratureNumber{
+      getVolumeElementPerAdjacencyQuadratureNumber<ElementType, PolynomialOrder>()};
   static constexpr std::array<Isize, kAllAdjacencyNodeNumber> kPerAdjacencyNodeIndex{
       getVolumeElementPerAdjacencyNodeIndex<ElementType, PolynomialOrder>()};
+  static constexpr std::array<int,
+                              kAdjacencyNumber * ElementTrait<ElementType, PolynomialOrder>::kAllBasisFunctionNumber>
+      kVolumeToAdjacencyNodeIndex{getVolumeElementToAdjacencyNodeIndex<ElementType, PolynomialOrder>()};
   static constexpr std::array<int, kAdjacencyNumber + 1> kAdjacencyNodeSequence{
       getVolumeElementAdjacencyNodeSequence<ElementType, PolynomialOrder>()};
   static constexpr std::array<int, kAdjacencyNumber + 1> kAdjacencyQuadratureSequence{
@@ -1456,6 +1189,9 @@ struct AdjacencyElementTrait : ElementTrait<ElementType, PolynomialOrder> {
   static constexpr int kQuadratureOrder{getAdjacencyElementQuadratureOrder<PolynomialOrder>()};
   static constexpr int kQuadratureNumber{getAdjacencyElementQuadratureNumber<ElementType, PolynomialOrder>()};
   static constexpr int kAdjacencyNumber{getVolumeElementAdjacencyNumber<ElementType>()};
+  static constexpr int kRotationNumber{getAdjacencyElementRotationNumber<ElementType>()};
+  static constexpr std::array<std::array<int, kQuadratureNumber>, kRotationNumber> kRightQuadratureSequence{
+      getAdjacencyElementRightQuadratureSequenceTable<ElementType, PolynomialOrder>()};
 };
 
 template <int PolynomialOrder>

@@ -13,7 +13,7 @@
 #ifndef SUBROSA_DG_CONCEPT_CPP_
 #define SUBROSA_DG_CONCEPT_CPP_
 
-#include <Utils/Enum.cpp>
+#include "Utils/Enum.cpp"
 
 namespace SubrosaDG {
 
@@ -47,6 +47,10 @@ concept HasTriangle = MeshModelType == MeshModelEnum::Triangle || MeshModelType 
 template <MeshModelEnum MeshModelType>
 concept HasQuadrangle =
     MeshModelType == MeshModelEnum::Quadrangle || MeshModelType == MeshModelEnum::TriangleQuadrangle;
+
+template <MeshModelEnum MeshModelType>
+concept HasAdjacencyLine = MeshModelType == MeshModelEnum::Triangle || MeshModelType == MeshModelEnum::Quadrangle ||
+                           MeshModelType == MeshModelEnum::TriangleQuadrangle;
 
 template <MeshModelEnum MeshModelType>
 concept HasTetrahedron =

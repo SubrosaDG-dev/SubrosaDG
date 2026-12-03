@@ -1296,18 +1296,13 @@ inline void AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::up
 
 template <typename SimulationControl>
 inline void Solver<SimulationControl>::updateBoundaryVariable(const Mesh<SimulationControl>& mesh, const Real time) {
-  if constexpr (SimulationControl::kDimension == 1) {
-    this->point_.updateAdjacencyElementBoundaryVariable(mesh.point_, time);
-  } else if constexpr (SimulationControl::kDimension == 2) {
-    this->line_.updateAdjacencyElementBoundaryVariable(mesh.line_, time);
-  } else if constexpr (SimulationControl::kDimension == 3) {
-    if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.updateAdjacencyElementBoundaryVariable(mesh.triangle_, time);
-    }
-    if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.updateAdjacencyElementBoundaryVariable(mesh.quadrangle_, time);
-    }
-  }
+  forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+    AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =
+        this->*getAdjacencyElement<AdjacencyElementTrait>();
+    const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
+        mesh.*Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+    adjacency_element_solver.updateAdjacencyElementBoundaryVariable(adjacency_element_mesh, time);
+  });
 }
 
 template <typename AdjacencyElementTrait, typename SimulationControl>
@@ -1358,18 +1353,13 @@ template <typename SimulationControl>
 inline void SolverDevice<SimulationControl>::updateBoundaryVariable(const MeshDevice<SimulationControl>& mesh,
                                                                     const Real time) {
   if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::TimeVarying) {
-    if constexpr (SimulationControl::kDimension == 1) {
-      this->point_.updateAdjacencyElementBoundaryVariable(mesh.point_, time);
-    } else if constexpr (SimulationControl::kDimension == 2) {
-      this->line_.updateAdjacencyElementBoundaryVariable(mesh.line_, time);
-    } else if constexpr (SimulationControl::kDimension == 3) {
-      if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-        this->triangle_.updateAdjacencyElementBoundaryVariable(mesh.triangle_, time);
-      }
-      if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-        this->quadrangle_.updateAdjacencyElementBoundaryVariable(mesh.quadrangle_, time);
-      }
-    }
+    forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+      AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =
+          this->*getAdjacencyElement<AdjacencyElementTrait>();
+      const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh =
+          mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+      adjacency_element_solver.updateAdjacencyElementBoundaryVariable(adjacency_element_mesh, time);
+    });
     queue.wait();
   }
 }

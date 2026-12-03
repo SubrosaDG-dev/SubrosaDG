@@ -14,13 +14,16 @@
 #define SUBROSA_DG_VARIABLE_CONVERTOR_CPP_
 
 #include <Eigen/Core>
+#include <sycl/sycl.hpp>
 
 #include "Mesh/ReadControl.cpp"
 #include "Solver/PhysicalModel.cpp"
 #include "Solver/SimulationControl.cpp"
 #include "Solver/SolveControl.cpp"
 #include "Utils/BasicDataType.cpp"
+#include "Utils/Concept.cpp"
 #include "Utils/Enum.cpp"
+#include "Utils/MatrixDevice.cpp"
 
 namespace SubrosaDG {
 
@@ -470,300 +473,178 @@ struct VolumeElementVariableDevice {
   }
 };
 
+template <typename AdjacencyElementTrait, typename VolumeElementTrait, int RowCount>
+inline void interpolateVolumeFaceNodes(
+    const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
+    const Eigen::Matrix<Real, RowCount, VolumeElementTrait::kAllBasisFunctionNumber>& volume_coefficient,
+    Eigen::Matrix<Real, RowCount, AdjacencyElementTrait::kQuadratureNumber>& quadrature_variable,
+    const Isize adjacency_sequence_in_parent) {
+  const Eigen::Map<const Eigen::Vector<Isize, AdjacencyElementTrait::kAllBasisFunctionNumber>> node_index(
+      VolumeElementTrait::kPerAdjacencyNodeIndex.data() +
+      VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(adjacency_sequence_in_parent)]);
+  const Eigen::Map<const Eigen::Matrix<Real, AdjacencyElementTrait::kQuadratureNumber,
+                                       AdjacencyElementTrait::kAllBasisFunctionNumber>>
+      nodal_adjacency_basis_function(
+          volume_element_mesh.nodal_adjacency_basis_function_.data() +
+          VolumeElementTrait::kAdjacencyBasisValueSequence[static_cast<Usize>(adjacency_sequence_in_parent)]);
+  const Eigen::Matrix<Real, RowCount, AdjacencyElementTrait::kAllBasisFunctionNumber> face_coefficient =
+      volume_coefficient(Eigen::placeholders::all, node_index);
+  quadrature_variable.noalias() = face_coefficient * nodal_adjacency_basis_function.transpose();
+}
+
 template <typename AdjacencyElementTrait, typename SimulationControl>
 struct AdjacencyElementVariable {
-  template <typename VolumeElementTrait>
-  static void compute(const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
-                      const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver,
-                      Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                                    AdjacencyElementTrait::kQuadratureNumber>& conserved_variable,
-                      const Isize parent_index_each_type, const Isize adjacency_sequence_in_parent) {
-    const Eigen::Vector<Isize, AdjacencyElementTrait::kAllBasisFunctionNumber> node_index{
-        VolumeElementTrait::kPerAdjacencyNodeIndex.data() +
-        VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(adjacency_sequence_in_parent)]};
-    const Eigen::Map<const Eigen::Matrix<Real, AdjacencyElementTrait::kQuadratureNumber,
-                                         AdjacencyElementTrait::kAllBasisFunctionNumber>>
-        nodal_adjacency_basis_function(
-            volume_element_mesh.nodal_adjacency_basis_function_.data() +
-            VolumeElementTrait::kAdjacencyBasisValueSequence[static_cast<Usize>(adjacency_sequence_in_parent)]);
-    const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                        AdjacencyElementTrait::kAllBasisFunctionNumber>
-        variable_basis_function_coefficient{volume_element_solver.variable_basis_function_coefficient_(
-            parent_index_each_type)(Eigen::placeholders::all, node_index)};
-    conserved_variable.noalias() = variable_basis_function_coefficient * nodal_adjacency_basis_function.transpose();
-  }
-
   static void get(const Mesh<SimulationControl>& mesh, const Solver<SimulationControl>& solver,
                   Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber,
                                 AdjacencyElementTrait::kQuadratureNumber>& conserved_variable,
-                  [[maybe_unused]] const Isize parent_gmsh_type_number, const Isize parent_index_each_type,
-                  const Isize adjacency_sequence_in_parent) {
-    if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
-      AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template compute<
-          VolumeLineTrait<SimulationControl::kPolynomialOrder>>(mesh.line_, solver.line_, conserved_variable,
-                                                                parent_index_each_type, adjacency_sequence_in_parent);
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-      if (parent_gmsh_type_number == VolumeTriangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.triangle_, solver.triangle_, conserved_variable, parent_index_each_type, adjacency_sequence_in_parent);
-      } else if (parent_gmsh_type_number ==
-                 VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>(mesh.quadrangle_, solver.quadrangle_,
-                                                                        conserved_variable, parent_index_each_type,
-                                                                        adjacency_sequence_in_parent);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
-      if (parent_gmsh_type_number == VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>(mesh.tetrahedron_, solver.tetrahedron_,
-                                                                         conserved_variable, parent_index_each_type,
-                                                                         adjacency_sequence_in_parent);
-      } else if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.pyramid_, solver.pyramid_, conserved_variable, parent_index_each_type, adjacency_sequence_in_parent);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-      if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.pyramid_, solver.pyramid_, conserved_variable, parent_index_each_type, adjacency_sequence_in_parent);
-      } else if (parent_gmsh_type_number ==
-                 VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>(mesh.hexahedron_, solver.hexahedron_,
-                                                                        conserved_variable, parent_index_each_type,
-                                                                        adjacency_sequence_in_parent);
-      }
-    }
-  }
-
-  template <typename VolumeElementTrait>
-  static void computeRotationVelocity(
-      const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
-      const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver,
-      Eigen::Matrix<Real, SimulationControl::kDimension, AdjacencyElementTrait::kQuadratureNumber>& rotation_velocity,
-      const Isize parent_index_each_type, const Isize adjacency_sequence_in_parent) {
-    const Eigen::Vector<Isize, AdjacencyElementTrait::kAllBasisFunctionNumber> node_index{
-        VolumeElementTrait::kPerAdjacencyNodeIndex.data() +
-        VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(adjacency_sequence_in_parent)]};
-    const Eigen::Map<const Eigen::Matrix<Real, AdjacencyElementTrait::kQuadratureNumber,
-                                         AdjacencyElementTrait::kAllBasisFunctionNumber>>
-        nodal_adjacency_basis_function(
-            volume_element_mesh.nodal_adjacency_basis_function_.data() +
-            VolumeElementTrait::kAdjacencyBasisValueSequence[static_cast<Usize>(adjacency_sequence_in_parent)]);
-    const Eigen::Matrix<Real, SimulationControl::kDimension, AdjacencyElementTrait::kAllBasisFunctionNumber>
-        variable_rotation_velocity_coefficient{volume_element_solver.variable_rotation_velocity_coefficient_(
-            parent_index_each_type)(Eigen::placeholders::all, node_index)};
-    rotation_velocity.noalias() = variable_rotation_velocity_coefficient * nodal_adjacency_basis_function.transpose();
+                  const AdjacencyParent& parent) {
+    dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+        parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+          const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
+              mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+          const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
+              solver.*Solver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+          interpolateVolumeFaceNodes<AdjacencyElementTrait, VolumeElementTrait>(
+              volume_element_mesh, volume_element_solver.variable_basis_function_coefficient_(parent.index_),
+              conserved_variable, parent.adjacency_sequence_);
+        });
   }
 
   static void getRotationVelocity(
       const Mesh<SimulationControl>& mesh, const Solver<SimulationControl>& solver,
       Eigen::Matrix<Real, SimulationControl::kDimension, AdjacencyElementTrait::kQuadratureNumber>& rotation_velocity,
-      [[maybe_unused]] const Isize parent_gmsh_type_number, const Isize parent_index_each_type,
-      const Isize adjacency_sequence_in_parent) {
-    if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
-      AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-          VolumeLineTrait<SimulationControl::kPolynomialOrder>>(mesh.line_, solver.line_, rotation_velocity,
-                                                                parent_index_each_type, adjacency_sequence_in_parent);
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-      if (parent_gmsh_type_number == VolumeTriangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-            VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.triangle_, solver.triangle_, rotation_velocity, parent_index_each_type, adjacency_sequence_in_parent);
-      } else if (parent_gmsh_type_number ==
-                 VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-            VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>(mesh.quadrangle_, solver.quadrangle_,
-                                                                        rotation_velocity, parent_index_each_type,
-                                                                        adjacency_sequence_in_parent);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
-      if (parent_gmsh_type_number == VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-            VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>(mesh.tetrahedron_, solver.tetrahedron_,
-                                                                         rotation_velocity, parent_index_each_type,
-                                                                         adjacency_sequence_in_parent);
-      } else if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-            VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.pyramid_, solver.pyramid_, rotation_velocity, parent_index_each_type, adjacency_sequence_in_parent);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-      if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-            VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.pyramid_, solver.pyramid_, rotation_velocity, parent_index_each_type, adjacency_sequence_in_parent);
-      } else if (parent_gmsh_type_number ==
-                 VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-            VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>(mesh.hexahedron_, solver.hexahedron_,
-                                                                        rotation_velocity, parent_index_each_type,
-                                                                        adjacency_sequence_in_parent);
-      }
-    }
+      const AdjacencyParent& parent) {
+    dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+        parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+          const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
+              mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+          const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
+              solver.*Solver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+          interpolateVolumeFaceNodes<AdjacencyElementTrait, VolumeElementTrait>(
+              volume_element_mesh, volume_element_solver.variable_rotation_velocity_coefficient_(parent.index_),
+              rotation_velocity, parent.adjacency_sequence_);
+        });
   }
 };
 
+template <typename AdjacencyElementTrait, typename VolumeElementTrait, int RowCount, int ElementBlock,
+          int ThreadPerElement>
+inline void loadVolumeFaceNodesToShared(
+    const Device::View<const Device::Matrix<Real, RowCount, VolumeElementTrait::kAllBasisFunctionNumber>>&
+        volume_coefficient,
+    const Device::ElementWorkItem<ElementBlock, ThreadPerElement>& work_item, const Isize adjacency_sequence_in_parent,
+    Device::SharedMatrix<Real, RowCount, AdjacencyElementTrait::kAllBasisFunctionNumber, ElementBlock>&
+        shared_coefficient) {
+  const Isize node_offset =
+      VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(adjacency_sequence_in_parent)];
+  constexpr Isize kTotalCount = RowCount * AdjacencyElementTrait::kAllBasisFunctionNumber;
+  for (Isize index = work_item.local_thread_; index < kTotalCount; index += ThreadPerElement) {
+    const Isize component = index / AdjacencyElementTrait::kAllBasisFunctionNumber;
+    const Isize face_node = index % AdjacencyElementTrait::kAllBasisFunctionNumber;
+    const Isize volume_node = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_offset + face_node)];
+    shared_coefficient(component, face_node) = volume_coefficient(component, volume_node);
+  }
+}
+
+template <typename AdjacencyElementTrait, typename VolumeElementTrait, int RowCount, int ElementBlock>
+inline void interpolateFaceFromShared(
+    const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
+    const Device::SharedMatrix<Real, RowCount, AdjacencyElementTrait::kAllBasisFunctionNumber, ElementBlock>&
+        shared_coefficient,
+    Device::StaticVector<Real, RowCount>& quadrature_node_variable, const Isize adjacency_sequence_in_parent,
+    const Isize quadrature_sequence) {
+  const Isize value_offset =
+      VolumeElementTrait::kAdjacencyBasisValueSequence[static_cast<Usize>(adjacency_sequence_in_parent)] +
+      quadrature_sequence;
+#pragma unroll
+  for (Isize component = 0; component < RowCount; component++) {
+    quadrature_node_variable(component) = 0.0_r;
+  }
+  for (Isize face_node = 0; face_node < AdjacencyElementTrait::kAllBasisFunctionNumber; face_node++) {
+    const Real basis_value = volume_element_mesh.nodal_adjacency_basis_function_(
+        value_offset + face_node * AdjacencyElementTrait::kQuadratureNumber);
+#pragma unroll
+    for (Isize component = 0; component < RowCount; component++) {
+      quadrature_node_variable(component) += shared_coefficient(component, face_node) * basis_value;
+    }
+  }
+}
+
 template <typename AdjacencyElementTrait, typename SimulationControl>
 struct AdjacencyElementVariableDevice {
-  template <typename VolumeElementTrait>
-  static void compute(
-      const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
-      const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>& volume_element_solver,
-      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& quadrature_node_conserved_variable,
-      const Isize parent_index_each_type, const Isize adjacency_sequence_in_parent, const Isize quadrature_sequence) {
-    const Isize node_offset =
-        VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(adjacency_sequence_in_parent)];
-    const Isize value_offset =
-        VolumeElementTrait::kAdjacencyBasisValueSequence[static_cast<Usize>(adjacency_sequence_in_parent)] +
-        quadrature_sequence;
-    const Device::View<const Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                                            VolumeElementTrait::kAllBasisFunctionNumber>>
-        variable_basis_function_coefficient = volume_element_solver.variable_basis_function_coefficient_.view(
-            parent_index_each_type, volume_element_solver.number_);
-    for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-      Real sum = 0.0_r;
-      for (Isize a = 0; a < AdjacencyElementTrait::kAllBasisFunctionNumber; a++) {
-        const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_offset + a)];
-        sum += variable_basis_function_coefficient(m, n) *
-               volume_element_mesh.nodal_adjacency_basis_function_(value_offset +
-                                                                   a * AdjacencyElementTrait::kQuadratureNumber);
-      }
-      quadrature_node_conserved_variable(m) = sum;
-    }
-  }
-
-  static void get(
+  template <int ElementBlock, int ThreadPerElement>
+  static void loadAndInterpolate(
       const MeshDevice<SimulationControl>& mesh, const SolverDevice<SimulationControl>& solver,
+      const Device::ElementWorkItem<ElementBlock, ThreadPerElement>& work_item,
+      const sycl::local_accessor<Real, 1>& shared_buffer,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& quadrature_node_conserved_variable,
-      const Isize parent_gmsh_type_number, const Isize parent_index_each_type, const Isize adjacency_sequence_in_parent,
-      const Isize quadrature_sequence) {
-    if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
-      AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-          VolumeLineTrait<SimulationControl::kPolynomialOrder>>(
-          mesh.line_, solver.line_, quadrature_node_conserved_variable, parent_index_each_type,
-          adjacency_sequence_in_parent, quadrature_sequence);
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-      if (parent_gmsh_type_number == VolumeTriangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.triangle_, solver.triangle_, quadrature_node_conserved_variable, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      } else if (parent_gmsh_type_number ==
-                 VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.quadrangle_, solver.quadrangle_, quadrature_node_conserved_variable, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
-      if (parent_gmsh_type_number == VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.tetrahedron_, solver.tetrahedron_, quadrature_node_conserved_variable, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      } else if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.pyramid_, solver.pyramid_, quadrature_node_conserved_variable, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-      if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.pyramid_, solver.pyramid_, quadrature_node_conserved_variable, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      } else if (parent_gmsh_type_number ==
-                 VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.hexahedron_, solver.hexahedron_, quadrature_node_conserved_variable, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      }
+      const AdjacencyParent& parent, const Isize quadrature_sequence, const bool valid_quadrature) {
+    Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
+                         AdjacencyElementTrait::kAllBasisFunctionNumber, ElementBlock>
+        shared_conserved{shared_buffer, work_item.local_element_};
+    if (work_item.isValid()) {
+      dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+          parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+            const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>& volume_element_solver =
+                solver.*SolverDevice<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+            const Device::View<const Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
+                                                    VolumeElementTrait::kAllBasisFunctionNumber>>
+                variable_basis_function_coefficient = volume_element_solver.variable_basis_function_coefficient_.view(
+                    parent.index_, volume_element_solver.number_);
+            loadVolumeFaceNodesToShared<AdjacencyElementTrait, VolumeElementTrait>(
+                variable_basis_function_coefficient, work_item, parent.adjacency_sequence_, shared_conserved);
+          });
     }
+    work_item.barrier();
+    if (valid_quadrature) {
+      dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+          parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+            const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh =
+                mesh.*MeshDevice<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+            interpolateFaceFromShared<AdjacencyElementTrait, VolumeElementTrait>(
+                volume_element_mesh, shared_conserved, quadrature_node_conserved_variable, parent.adjacency_sequence_,
+                quadrature_sequence);
+          });
+    }
+    work_item.barrier();
   }
 
-  template <typename VolumeElementTrait>
-  static void computeRotationVelocity(
-      const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
-      const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>& volume_element_solver,
-      Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
-      const Isize parent_index_each_type, const Isize adjacency_sequence_in_parent, const Isize quadrature_sequence) {
-    const Isize node_offset =
-        VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(adjacency_sequence_in_parent)];
-    const Isize value_offset =
-        VolumeElementTrait::kAdjacencyBasisValueSequence[static_cast<Usize>(adjacency_sequence_in_parent)] +
-        quadrature_sequence;
-    const Device::View<
-        const Device::Matrix<Real, SimulationControl::kDimension, VolumeElementTrait::kAllBasisFunctionNumber>>
-        variable_rotation_velocity_coefficient = volume_element_solver.variable_rotation_velocity_coefficient_.view(
-            parent_index_each_type, volume_element_solver.number_);
-    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-      Real sum = 0.0_r;
-      for (Isize a = 0; a < AdjacencyElementTrait::kAllBasisFunctionNumber; a++) {
-        const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_offset + a)];
-        sum += variable_rotation_velocity_coefficient(m, n) *
-               volume_element_mesh.nodal_adjacency_basis_function_(value_offset +
-                                                                   a * AdjacencyElementTrait::kQuadratureNumber);
-      }
-      quadrature_node_rotation_velocity(m) = sum;
-    }
-  }
-
-  static void getRotationVelocity(
+  template <int ElementBlock, int ThreadPerElement>
+  static void loadAndInterpolateRotationVelocity(
       const MeshDevice<SimulationControl>& mesh, const SolverDevice<SimulationControl>& solver,
+      const Device::ElementWorkItem<ElementBlock, ThreadPerElement>& work_item,
+      const sycl::local_accessor<Real, 1>& shared_buffer,
       Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
-      const Isize parent_gmsh_type_number, const Isize parent_index_each_type, const Isize adjacency_sequence_in_parent,
-      const Isize quadrature_sequence) {
-    if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
-      AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-          VolumeLineTrait<SimulationControl::kPolynomialOrder>>(
-          mesh.line_, solver.line_, quadrature_node_rotation_velocity, parent_index_each_type,
-          adjacency_sequence_in_parent, quadrature_sequence);
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-      if (parent_gmsh_type_number == VolumeTriangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-            VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.triangle_, solver.triangle_, quadrature_node_rotation_velocity, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      } else if (parent_gmsh_type_number ==
-                 VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-            VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.quadrangle_, solver.quadrangle_, quadrature_node_rotation_velocity, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
-      if (parent_gmsh_type_number == VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-            VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.tetrahedron_, solver.tetrahedron_, quadrature_node_rotation_velocity, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      } else if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-            VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.pyramid_, solver.pyramid_, quadrature_node_rotation_velocity, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-      if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-            VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.pyramid_, solver.pyramid_, quadrature_node_rotation_velocity, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      } else if (parent_gmsh_type_number ==
-                 VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::template computeRotationVelocity<
-            VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>(
-            mesh.hexahedron_, solver.hexahedron_, quadrature_node_rotation_velocity, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      }
+      const AdjacencyParent& parent, const Isize quadrature_sequence, const bool valid_quadrature) {
+    Device::SharedMatrix<Real, SimulationControl::kDimension, AdjacencyElementTrait::kAllBasisFunctionNumber,
+                         ElementBlock>
+        shared_velocity{shared_buffer, work_item.local_element_};
+    if (work_item.isValid()) {
+      dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+          parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+            const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>& volume_element_solver =
+                solver.*SolverDevice<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+            const Device::View<
+                const Device::Matrix<Real, SimulationControl::kDimension, VolumeElementTrait::kAllBasisFunctionNumber>>
+                variable_rotation_velocity_coefficient =
+                    volume_element_solver.variable_rotation_velocity_coefficient_.view(parent.index_,
+                                                                                       volume_element_solver.number_);
+            loadVolumeFaceNodesToShared<AdjacencyElementTrait, VolumeElementTrait>(
+                variable_rotation_velocity_coefficient, work_item, parent.adjacency_sequence_, shared_velocity);
+          });
     }
+    work_item.barrier();
+    if (valid_quadrature) {
+      dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+          parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+            const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh =
+                mesh.*MeshDevice<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+            interpolateFaceFromShared<AdjacencyElementTrait, VolumeElementTrait>(
+                volume_element_mesh, shared_velocity, quadrature_node_rotation_velocity, parent.adjacency_sequence_,
+                quadrature_sequence);
+          });
+    }
+    work_item.barrier();
   }
 };
 
@@ -1058,238 +939,129 @@ struct VolumeElementVariableGradientDevice {
 
 template <typename AdjacencyElementTrait, typename SimulationControl>
 struct AdjacencyElementVariableGradient {
-  template <typename VolumeElementTrait, ViscousFluxEnum ViscousFluxType>
-  static void compute(const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
-                      const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver,
-                      Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                    AdjacencyElementTrait::kQuadratureNumber>& conserved_variable_gradient,
-                      const Isize parent_index_each_type, const Isize adjacency_sequence_in_parent) {
-    const Eigen::Vector<Isize, AdjacencyElementTrait::kAllBasisFunctionNumber> node_index{
-        VolumeElementTrait::kPerAdjacencyNodeIndex.data() +
-        VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(adjacency_sequence_in_parent)]};
-    const Eigen::Map<const Eigen::Matrix<Real, AdjacencyElementTrait::kQuadratureNumber,
-                                         AdjacencyElementTrait::kAllBasisFunctionNumber>>
-        nodal_adjacency_basis_function(
-            volume_element_mesh.nodal_adjacency_basis_function_.data() +
-            VolumeElementTrait::kAdjacencyBasisValueSequence[static_cast<Usize>(adjacency_sequence_in_parent)]);
-    if constexpr (ViscousFluxType == ViscousFluxEnum::None) {
-      const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                          AdjacencyElementTrait::kAllBasisFunctionNumber>
-          variable_gradient_basis_function_coefficient =
-              volume_element_solver.variable_volume_gradient_basis_function_coefficient_(parent_index_each_type)(
-                  Eigen::placeholders::all, node_index);
-      conserved_variable_gradient.noalias() =
-          variable_gradient_basis_function_coefficient * nodal_adjacency_basis_function.transpose();
-    } else if constexpr (ViscousFluxType == ViscousFluxEnum::BR1) {
-      const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                          AdjacencyElementTrait::kAllBasisFunctionNumber>
-          variable_gradient_basis_function_coefficient =
-              volume_element_solver.variable_gradient_basis_function_coefficient_(parent_index_each_type)(
-                  Eigen::placeholders::all, node_index);
-      conserved_variable_gradient.noalias() =
-          variable_gradient_basis_function_coefficient * nodal_adjacency_basis_function.transpose();
-    } else if constexpr (ViscousFluxType == ViscousFluxEnum::BR2) {
-      const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                          VolumeElementTrait::kAllBasisFunctionNumber>&
-          variable_volume_gradient_basis_function_coefficient =
-              volume_element_solver.variable_volume_gradient_basis_function_coefficient_(parent_index_each_type);
-      const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                          VolumeElementTrait::kAllBasisFunctionNumber * VolumeElementTrait::kAdjacencyNumber>&
-          variable_interface_gradient_basis_function_coefficient =
-              volume_element_solver.variable_interface_gradient_basis_function_coefficient_(parent_index_each_type);
-      const Isize offset = adjacency_sequence_in_parent * VolumeElementTrait::kAllBasisFunctionNumber;
-      const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                          AdjacencyElementTrait::kAllBasisFunctionNumber>
-          variable_gradient_basis_function_coefficient =
-              variable_volume_gradient_basis_function_coefficient(Eigen::placeholders::all, node_index) +
-              variable_interface_gradient_basis_function_coefficient(Eigen::placeholders::all,
-                                                                     (node_index.array() + offset).matrix());
-      conserved_variable_gradient.noalias() =
-          variable_gradient_basis_function_coefficient * nodal_adjacency_basis_function.transpose();
-    }
-  }
-
   template <ViscousFluxEnum ViscousFluxType>
   static void get(const Mesh<SimulationControl>& mesh, const Solver<SimulationControl>& solver,
                   Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                                 AdjacencyElementTrait::kQuadratureNumber>& conserved_variable_gradient,
-                  [[maybe_unused]] const Isize parent_gmsh_type_number, const Isize parent_index_each_type,
-                  const Isize adjacency_sequence_in_parent) {
-    if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
-      AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template compute<
-          VolumeLineTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-          mesh.line_, solver.line_, conserved_variable_gradient, parent_index_each_type, adjacency_sequence_in_parent);
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-      if (parent_gmsh_type_number == VolumeTriangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeTriangleTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-            mesh.triangle_, solver.triangle_, conserved_variable_gradient, parent_index_each_type,
-            adjacency_sequence_in_parent);
-      } else if (parent_gmsh_type_number ==
-                 VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-            mesh.quadrangle_, solver.quadrangle_, conserved_variable_gradient, parent_index_each_type,
-            adjacency_sequence_in_parent);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
-      if (parent_gmsh_type_number == VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-            mesh.tetrahedron_, solver.tetrahedron_, conserved_variable_gradient, parent_index_each_type,
-            adjacency_sequence_in_parent);
-      } else if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumePyramidTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-            mesh.pyramid_, solver.pyramid_, conserved_variable_gradient, parent_index_each_type,
-            adjacency_sequence_in_parent);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-      if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumePyramidTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-            mesh.pyramid_, solver.pyramid_, conserved_variable_gradient, parent_index_each_type,
-            adjacency_sequence_in_parent);
-      } else if (parent_gmsh_type_number ==
-                 VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-            mesh.hexahedron_, solver.hexahedron_, conserved_variable_gradient, parent_index_each_type,
-            adjacency_sequence_in_parent);
-      }
-    }
+                  const AdjacencyParent& parent) {
+    dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+        parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+          const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
+              mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+          const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
+              solver.*Solver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+          if constexpr (ViscousFluxType == ViscousFluxEnum::None) {
+            interpolateVolumeFaceNodes<AdjacencyElementTrait, VolumeElementTrait>(
+                volume_element_mesh,
+                volume_element_solver.variable_volume_gradient_basis_function_coefficient_(parent.index_),
+                conserved_variable_gradient, parent.adjacency_sequence_);
+          } else if constexpr (ViscousFluxType == ViscousFluxEnum::BR1) {
+            interpolateVolumeFaceNodes<AdjacencyElementTrait, VolumeElementTrait>(
+                volume_element_mesh, volume_element_solver.variable_gradient_basis_function_coefficient_(parent.index_),
+                conserved_variable_gradient, parent.adjacency_sequence_);
+          } else if constexpr (ViscousFluxType == ViscousFluxEnum::BR2) {
+            const Isize node_offset =
+                VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(parent.adjacency_sequence_)];
+            const Eigen::Map<const Eigen::Vector<Isize, AdjacencyElementTrait::kAllBasisFunctionNumber>> node_index(
+                VolumeElementTrait::kPerAdjacencyNodeIndex.data() + node_offset);
+            const Eigen::Map<const Eigen::Matrix<Real, AdjacencyElementTrait::kQuadratureNumber,
+                                                 AdjacencyElementTrait::kAllBasisFunctionNumber>>
+                nodal_adjacency_basis_function(
+                    volume_element_mesh.nodal_adjacency_basis_function_.data() +
+                    VolumeElementTrait::kAdjacencyBasisValueSequence[static_cast<Usize>(parent.adjacency_sequence_)]);
+            const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                                AdjacencyElementTrait::kAllBasisFunctionNumber>
+                variable_gradient_basis_function_coefficient =
+                    volume_element_solver.variable_volume_gradient_basis_function_coefficient_(parent.index_)(
+                        Eigen::placeholders::all, node_index) +
+                    volume_element_solver.variable_interface_gradient_basis_function_coefficient_(parent.index_)(
+                        Eigen::placeholders::all,
+                        Eigen::seqN(node_offset, Eigen::fix<AdjacencyElementTrait::kAllBasisFunctionNumber>));
+            conserved_variable_gradient.noalias() =
+                variable_gradient_basis_function_coefficient * nodal_adjacency_basis_function.transpose();
+          }
+        });
   }
 };
 
 template <typename AdjacencyElementTrait, typename SimulationControl>
 struct AdjacencyElementVariableGradientDevice {
-  template <typename VolumeElementTrait, ViscousFluxEnum ViscousFluxType>
-  static void compute(
-      const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
-      const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>& volume_element_solver,
-      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
-          quadrature_node_conserved_variable_gradient,
-      const Isize parent_index_each_type, const Isize adjacency_sequence_in_parent, const Isize quadrature_sequence) {
-    const Isize node_offset =
-        VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(adjacency_sequence_in_parent)];
-    const Isize value_offset =
-        VolumeElementTrait::kAdjacencyBasisValueSequence[static_cast<Usize>(adjacency_sequence_in_parent)] +
-        quadrature_sequence;
-    if constexpr (ViscousFluxType == ViscousFluxEnum::None) {
-      const Device::View<
-          const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                               VolumeElementTrait::kAllBasisFunctionNumber>>
-          variable_volume_gradient_basis_function_coefficient =
-              volume_element_solver.variable_volume_gradient_basis_function_coefficient_.view(
-                  parent_index_each_type, volume_element_solver.number_);
-      for (Isize m = 0; m < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension; m++) {
-        Real sum = 0.0_r;
-        for (Isize a = 0; a < AdjacencyElementTrait::kAllBasisFunctionNumber; a++) {
-          const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_offset + a)];
-          sum += variable_volume_gradient_basis_function_coefficient(m, n) *
-                 volume_element_mesh.nodal_adjacency_basis_function_(value_offset +
-                                                                     a * AdjacencyElementTrait::kQuadratureNumber);
-        }
-        quadrature_node_conserved_variable_gradient(m) = sum;
-      }
-    } else if constexpr (ViscousFluxType == ViscousFluxEnum::BR1) {
-      const Device::View<
-          const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                               VolumeElementTrait::kAllBasisFunctionNumber>>
-          variable_gradient_basis_function_coefficient =
-              volume_element_solver.variable_gradient_basis_function_coefficient_.view(parent_index_each_type,
-                                                                                       volume_element_solver.number_);
-      for (Isize m = 0; m < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension; m++) {
-        Real sum = 0.0_r;
-        for (Isize a = 0; a < AdjacencyElementTrait::kAllBasisFunctionNumber; a++) {
-          const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_offset + a)];
-          sum += variable_gradient_basis_function_coefficient(m, n) *
-                 volume_element_mesh.nodal_adjacency_basis_function_(value_offset +
-                                                                     a * AdjacencyElementTrait::kQuadratureNumber);
-        }
-        quadrature_node_conserved_variable_gradient(m) = sum;
-      }
-    } else if constexpr (ViscousFluxType == ViscousFluxEnum::BR2) {
-      const Device::View<
-          const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                               VolumeElementTrait::kAllBasisFunctionNumber>>
-          variable_volume_gradient_basis_function_coefficient =
-              volume_element_solver.variable_volume_gradient_basis_function_coefficient_.view(
-                  parent_index_each_type, volume_element_solver.number_);
-      const Device::View<
-          const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                               VolumeElementTrait::kAllBasisFunctionNumber>>
-          variable_interface_gradient_basis_function_coefficient =
-              volume_element_solver.variable_interface_gradient_basis_function_coefficient_.slice(
-                  parent_index_each_type, volume_element_solver.number_,
-                  Device::Slice<SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>::all(),
-                  Device::Slice<VolumeElementTrait::kAllBasisFunctionNumber>::seqN(
-                      adjacency_sequence_in_parent * VolumeElementTrait::kAllBasisFunctionNumber));
-      for (Isize m = 0; m < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension; m++) {
-        Real sum = 0.0_r;
-        for (Isize a = 0; a < AdjacencyElementTrait::kAllBasisFunctionNumber; a++) {
-          const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_offset + a)];
-          sum += (variable_volume_gradient_basis_function_coefficient(m, n) +
-                  variable_interface_gradient_basis_function_coefficient(m, n)) *
-                 volume_element_mesh.nodal_adjacency_basis_function_(value_offset +
-                                                                     a * AdjacencyElementTrait::kQuadratureNumber);
-        }
-        quadrature_node_conserved_variable_gradient(m) = sum;
-      }
-    }
-  }
-
-  template <ViscousFluxEnum ViscousFluxType>
-  static void get(
+  template <ViscousFluxEnum ViscousFluxType, int ElementBlock, int ThreadPerElement>
+  static void loadAndInterpolate(
       const MeshDevice<SimulationControl>& mesh, const SolverDevice<SimulationControl>& solver,
+      const Device::ElementWorkItem<ElementBlock, ThreadPerElement>& work_item,
+      const sycl::local_accessor<Real, 1>& shared_buffer,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
           quadrature_node_conserved_variable_gradient,
-      [[maybe_unused]] const Isize parent_gmsh_type_number, const Isize parent_index_each_type,
-      const Isize adjacency_sequence_in_parent, const Isize quadrature_sequence) {
-    if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
-      AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-          VolumeLineTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-          mesh.line_, solver.line_, quadrature_node_conserved_variable_gradient, parent_index_each_type,
-          adjacency_sequence_in_parent, quadrature_sequence);
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-      if (parent_gmsh_type_number == VolumeTriangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeTriangleTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-            mesh.triangle_, solver.triangle_, quadrature_node_conserved_variable_gradient, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      } else if (parent_gmsh_type_number ==
-                 VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-            mesh.quadrangle_, solver.quadrangle_, quadrature_node_conserved_variable_gradient, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
-      if (parent_gmsh_type_number == VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-            mesh.tetrahedron_, solver.tetrahedron_, quadrature_node_conserved_variable_gradient, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      } else if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumePyramidTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-            mesh.pyramid_, solver.pyramid_, quadrature_node_conserved_variable_gradient, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      }
-    } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-      if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumePyramidTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-            mesh.pyramid_, solver.pyramid_, quadrature_node_conserved_variable_gradient, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      } else if (parent_gmsh_type_number ==
-                 VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
-        AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template compute<
-            VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>, ViscousFluxType>(
-            mesh.hexahedron_, solver.hexahedron_, quadrature_node_conserved_variable_gradient, parent_index_each_type,
-            adjacency_sequence_in_parent, quadrature_sequence);
-      }
+      const AdjacencyParent& parent, const Isize quadrature_sequence, const bool valid_quadrature) {
+    Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                         AdjacencyElementTrait::kAllBasisFunctionNumber, ElementBlock>
+        shared_gradient{shared_buffer, work_item.local_element_};
+    if (work_item.isValid()) {
+      dispatchAdjacencyParentVolumeElement<
+          AdjacencyElementTrait, SimulationControl>(parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+        const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>& volume_element_solver =
+            solver.*SolverDevice<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+        if constexpr (ViscousFluxType == ViscousFluxEnum::None) {
+          const Device::View<
+              const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                                   VolumeElementTrait::kAllBasisFunctionNumber>>
+              variable_volume_gradient_basis_function_coefficient =
+                  volume_element_solver.variable_volume_gradient_basis_function_coefficient_.view(
+                      parent.index_, volume_element_solver.number_);
+          loadVolumeFaceNodesToShared<AdjacencyElementTrait, VolumeElementTrait>(
+              variable_volume_gradient_basis_function_coefficient, work_item, parent.adjacency_sequence_,
+              shared_gradient);
+        } else if constexpr (ViscousFluxType == ViscousFluxEnum::BR1) {
+          const Device::View<
+              const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                                   VolumeElementTrait::kAllBasisFunctionNumber>>
+              variable_gradient_basis_function_coefficient =
+                  volume_element_solver.variable_gradient_basis_function_coefficient_.view(
+                      parent.index_, volume_element_solver.number_);
+          loadVolumeFaceNodesToShared<AdjacencyElementTrait, VolumeElementTrait>(
+              variable_gradient_basis_function_coefficient, work_item, parent.adjacency_sequence_, shared_gradient);
+        } else if constexpr (ViscousFluxType == ViscousFluxEnum::BR2) {
+          const Isize node_offset =
+              VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(parent.adjacency_sequence_)];
+          const Device::View<
+              const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                                   VolumeElementTrait::kAllBasisFunctionNumber>>
+              variable_volume_gradient_basis_function_coefficient =
+                  volume_element_solver.variable_volume_gradient_basis_function_coefficient_.view(
+                      parent.index_, volume_element_solver.number_);
+          const Device::View<
+              const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                                   VolumeElementTrait::kAllAdjacencyNodeNumber>>
+              variable_interface_gradient_basis_function_coefficient =
+                  volume_element_solver.variable_interface_gradient_basis_function_coefficient_.view(
+                      parent.index_, volume_element_solver.number_);
+          constexpr Isize kTotalCount = SimulationControl::kConservedVariableNumber * SimulationControl::kDimension *
+                                        AdjacencyElementTrait::kAllBasisFunctionNumber;
+          for (Isize index = work_item.local_thread_; index < kTotalCount; index += ThreadPerElement) {
+            const Isize component = index / AdjacencyElementTrait::kAllBasisFunctionNumber;
+            const Isize face_node = index % AdjacencyElementTrait::kAllBasisFunctionNumber;
+            const Isize volume_node =
+                VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_offset + face_node)];
+            shared_gradient(component, face_node) =
+                variable_volume_gradient_basis_function_coefficient(component, volume_node) +
+                variable_interface_gradient_basis_function_coefficient(component, node_offset + face_node);
+          }
+        }
+      });
     }
+    work_item.barrier();
+    if (valid_quadrature) {
+      dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+          parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+            const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh =
+                mesh.*MeshDevice<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+            interpolateFaceFromShared<AdjacencyElementTrait, VolumeElementTrait>(
+                volume_element_mesh, shared_gradient, quadrature_node_conserved_variable_gradient,
+                parent.adjacency_sequence_, quadrature_sequence);
+          });
+    }
+    work_item.barrier();
   }
 };
 
