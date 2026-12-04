@@ -141,6 +141,9 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::tr
   this->number_ = volume_element_solver.number_;
   this->static_number_ = volume_element_solver.static_number_;
   this->rotate_number_ = volume_element_solver.rotate_number_;
+  if (this->number_ == 0) {
+    return;
+  }
   // VolumeElementSolverBase
   this->variable_basis_function_coefficient_last_.resize(this->number_);
   this->variable_basis_function_coefficient_.resize(this->number_);
@@ -157,10 +160,6 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::tr
   if constexpr (IsNS<SimulationControl::kEquationModel>) {
     this->variable_interface_gradient_basis_function_coefficient_.resize(this->number_);
     this->variable_interface_gradient_adjacency_quadrature_.resize(this->number_);
-  }
-  // VolumeElementSourceSolver
-  if constexpr (SimulationControl::kSourceTerm == SourceTermEnum::Boussinesq) {
-    this->variable_source_quadrature_.resize(this->number_);
   }
   Utils::transferToDevice<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>(
       volume_element_solver.variable_basis_function_coefficient_, this->variable_basis_function_coefficient_);
@@ -203,6 +202,9 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::transfer
   this->rotate_number_ = adjacency_element_solver.rotate_number_;
   this->interior_rotate_number_ = adjacency_element_solver.interior_rotate_number_;
   this->boundary_rotate_number_ = adjacency_element_solver.boundary_rotate_number_;
+  if (this->number_ == 0) {
+    return;
+  }
   // AdjacencyElementInterfaceSolver
   this->interface_right_conserved_variable_.resize(2 * this->interface_number_);
   if constexpr (IsNS<SimulationControl::kEquationModel>) {

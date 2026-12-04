@@ -63,8 +63,12 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeV
         Eigen::Vector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
         Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_conserved_variable;
         Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> quadrature_node_computational_variable;
-        VolumeElementVariable<VolumeElementTrait, SimulationControl>::getRotationVelocity(
-            volume_element_mesh, *this, quadrature_node_rotation_velocity, i, j);
+        if (i >= this->static_number_) {
+          VolumeElementVariable<VolumeElementTrait, SimulationControl>::getRotationVelocity(
+              volume_element_mesh, *this, quadrature_node_rotation_velocity, i, j);
+        } else {
+          quadrature_node_rotation_velocity.setZero();
+        }
         VolumeElementVariable<VolumeElementTrait, SimulationControl>::get(volume_element_mesh, *this,
                                                                           quadrature_node_conserved_variable, i, j);
         Variable<SimulationControl>::convertComputationalFromConserved(quadrature_node_conserved_variable,
@@ -126,12 +130,17 @@ template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::computeVolumeElementQuadrature(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
     [[maybe_unused]] const SourceTermDevice<SimulationControl>& source_term) {
+  if (this->number_ == 0) {
+    return;
+  }
   using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
   constexpr Isize kQuadratureTile = WorkGroup::kThreadPerElement;
   constexpr Isize kColumnsPerThread = WorkGroup::getColumnsPerThread(VolumeElementTrait::kBasisFunctionNumber);
-  using SharedFlux =
-      Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                           kQuadratureTile, WorkGroup::kElementBlock>;
+  constexpr Isize kSharedFluxRows = SimulationControl::kConservedVariableNumber * SimulationControl::kDimension;
+  constexpr Isize kSharedTotalRows = (SimulationControl::kSourceTerm != SourceTermEnum::None)
+                                         ? (kSharedFluxRows + SimulationControl::kConservedVariableNumber)
+                                         : kSharedFluxRows;
+  using SharedFlux = Device::SharedMatrix<Real, kSharedTotalRows, kQuadratureTile, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
     sycl::local_accessor<Real, 1> shared_flux_buffer{sycl::range<1>{SharedFlux::kBufferSize}, cgh};
     cgh.parallel_for(WorkGroup::getNdRange(this->number_), [=, this](sycl::nd_item<1> index) -> void {
@@ -147,9 +156,13 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
           Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_conserved_variable;
           Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>
               quadrature_node_computational_variable;
-          VolumeElementVariableDevice<VolumeElementTrait, SimulationControl>::getRotationVelocity(
-              volume_element_mesh, *this, quadrature_node_rotation_velocity, work_item.element_index_,
-              quadrature_index);
+          if (work_item.element_index_ >= this->static_number_) {
+            VolumeElementVariableDevice<VolumeElementTrait, SimulationControl>::getRotationVelocity(
+                volume_element_mesh, *this, quadrature_node_rotation_velocity, work_item.element_index_,
+                quadrature_index);
+          } else {
+            quadrature_node_rotation_velocity.setZero();
+          }
           VolumeElementVariableDevice<VolumeElementTrait, SimulationControl>::get(
               volume_element_mesh, *this, quadrature_node_conserved_variable, work_item.element_index_,
               quadrature_index);
@@ -187,24 +200,25 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
                 quadrature_node_computational_variable, quadrature_node_primitive_variable_gradient,
                 jacobian_transpose_inverse_multiply_determinate_and_weight, local_flux_view);
           }
+#pragma unroll
           for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
+#pragma unroll
             for (Isize direction = 0; direction < SimulationControl::kDimension; direction++) {
               shared_flux(component * SimulationControl::kDimension + direction, work_item.local_thread_) =
                   local_flux(component, direction);
             }
           }
           if constexpr (SimulationControl::kSourceTerm != SourceTermEnum::None) {
-            Device::View<Device::Vector<Real, SimulationControl::kConservedVariableNumber>>
-                quadrature_node_source_quadrature = this->variable_source_quadrature_.slice(
-                    work_item.element_index_, this->number_,
-                    Device::Slice<SimulationControl::kConservedVariableNumber>::all(),
-                    Device::Slice<1>::seqN(quadrature_index));
+            Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> local_source;
             const Device::View<const Device::Vector<Real, VolumeElementTrait::kQuadratureNumber>>
                 jacobian_determinant_multiply_weight = volume_element_mesh.jacobian_determinant_multiply_weight_.view(
                     work_item.element_index_, volume_element_mesh.number_);
-            source_term.computeSourceQuadrature(quadrature_node_computational_variable,
-                                                quadrature_node_source_quadrature,
+            source_term.computeSourceQuadrature(quadrature_node_computational_variable, local_source,
                                                 jacobian_determinant_multiply_weight(quadrature_index));
+#pragma unroll
+            for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
+              shared_flux(kSharedFluxRows + component, work_item.local_thread_) = local_source(component);
+            }
           }
         }
         work_item.barrier();
@@ -231,6 +245,24 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
 #pragma unroll
                   for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
                     residual_accumulator(component, column_index) += flux_values(component) * gradient_basis;
+                  }
+                }
+              }
+            }
+            if constexpr (SimulationControl::kSourceTerm != SourceTermEnum::None) {
+              Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> source_values;
+#pragma unroll
+              for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
+                source_values(component) = shared_flux(kSharedFluxRows + component, local_quadrature);
+              }
+#pragma unroll
+              for (Isize column_index = 0; column_index < kColumnsPerThread; column_index++) {
+                const Isize basis_index = work_item.local_thread_ + column_index * WorkGroup::kThreadPerElement;
+                if (basis_index < VolumeElementTrait::kBasisFunctionNumber) {
+                  const Real basis_value = volume_element_mesh.nodal_basis_function_(quadrature_point, basis_index);
+#pragma unroll
+                  for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
+                    residual_accumulator(component, column_index) += source_values(component) * basis_value;
                   }
                 }
               }
@@ -269,7 +301,6 @@ inline void SolverDevice<SimulationControl>::computeVolumeQuadrature(
         mesh.*MeshDevice<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
     volume_element_solver.computeVolumeElementQuadrature(volume_element_mesh, source_term);
   });
-  queue.wait();
 }
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -322,6 +353,9 @@ inline void Solver<SimulationControl>::computeVolumeGradientQuadrature(const Mes
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::computeVolumeElementGradientQuadrature(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh) {
+  if (this->number_ == 0) {
+    return;
+  }
   using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
   constexpr Isize kQuadratureTile = WorkGroup::kThreadPerElement;
   constexpr Isize kColumnsPerThread = WorkGroup::getColumnsPerThread(VolumeElementTrait::kBasisFunctionNumber);
@@ -449,7 +483,6 @@ inline void SolverDevice<SimulationControl>::computeVolumeGradientQuadrature(
         mesh.*MeshDevice<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
     volume_element_solver.computeVolumeElementGradientQuadrature(volume_element_mesh);
   });
-  queue.wait();
 }
 
 template <typename AdjacencyElementTrait, typename SimulationControl>
@@ -767,6 +800,9 @@ template <typename AdjacencyElementTrait, typename SimulationControl>
 inline void
 AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeInteriorAdjacencyElementQuadrature(
     const MeshDevice<SimulationControl>& mesh, SolverDevice<SimulationControl>& solver) {
+  if (this->interior_number_ == 0) {
+    return;
+  }
   const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh =
       mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
@@ -800,6 +836,7 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeI
           quadrature_index, valid_quadrature);
 
       Device::StaticVector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
+      // Keep the condition workgroup-uniform because loadAndInterpolateRotationVelocity calls a group barrier.
       if (this->interior_rotate_number_ > 0) {
         AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::loadAndInterpolateRotationVelocity(
             mesh, solver, work_item, shared_buffer, quadrature_node_rotation_velocity, left_parent, quadrature_index,
@@ -892,6 +929,9 @@ template <typename AdjacencyElementTrait, typename SimulationControl>
 inline void
 AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeBoundaryAdjacencyElementQuadrature(
     const MeshDevice<SimulationControl>& mesh, SolverDevice<SimulationControl>& solver) {
+  if (this->boundary_number_ == 0) {
+    return;
+  }
   const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh =
       mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
@@ -915,6 +955,7 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeB
           mesh, solver, work_item, shared_buffer, left_quadrature_node_conserved_variable, left_parent,
           quadrature_index, valid_quadrature);
       Device::StaticVector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
+      // Keep the condition workgroup-uniform because loadAndInterpolateRotationVelocity calls a group barrier.
       if (this->boundary_rotate_number_ > 0) {
         AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::loadAndInterpolateRotationVelocity(
             mesh, solver, work_item, shared_buffer, quadrature_node_rotation_velocity, left_parent, quadrature_index,
@@ -994,6 +1035,9 @@ template <typename AdjacencyElementTrait, typename SimulationControl>
 inline void
 AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeInterfaceAdjacencyElementQuadrature(
     const MeshDevice<SimulationControl>& mesh, SolverDevice<SimulationControl>& solver) {
+  if (this->interface_number_ == 0) {
+    return;
+  }
   const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh =
       mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
@@ -1116,7 +1160,6 @@ inline void SolverDevice<SimulationControl>::computeAdjacencyQuadrature(const Me
       adjacency_element_solver.computeInterfaceAdjacencyElementQuadrature(mesh, *this);
     }
   });
-  queue.wait();
 }
 
 template <typename AdjacencyElementTrait, typename SimulationControl>
@@ -1398,6 +1441,9 @@ template <typename AdjacencyElementTrait, typename SimulationControl>
 inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::
     computeInteriorAdjacencyElementGradientQuadrature(const MeshDevice<SimulationControl>& mesh,
                                                       SolverDevice<SimulationControl>& solver) {
+  if (this->interior_number_ == 0) {
+    return;
+  }
   const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh =
       mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
@@ -1488,14 +1534,16 @@ template <typename AdjacencyElementTrait, typename SimulationControl>
 inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::
     computeBoundaryAdjacencyElementGradientQuadrature(const MeshDevice<SimulationControl>& mesh,
                                                       SolverDevice<SimulationControl>& solver) {
+  if (this->boundary_number_ == 0) {
+    return;
+  }
   const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh =
       mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
-  using SharedBufferMatrix =
-      Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
-                           AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
+  using SharedConserved = Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
+                                               AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
-    sycl::local_accessor<Real, 1> shared_buffer{sycl::range<1>{SharedBufferMatrix::kBufferSize}, cgh};
+    sycl::local_accessor<Real, 1> shared_buffer{sycl::range<1>{SharedConserved::kBufferSize}, cgh};
     cgh.parallel_for(WorkGroup::getNdRange(this->boundary_number_), [=, this](sycl::nd_item<1> index) -> void {
       const typename WorkGroup::WorkItem work_item{index, this->boundary_number_};
       const Isize boundary_index = work_item.element_index_;
@@ -1511,6 +1559,7 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
           quadrature_index, valid_quadrature);
       [[maybe_unused]] Device::StaticVector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
       if constexpr (IsNS<SimulationControl::kEquationModel>) {
+        // Keep the condition workgroup-uniform because loadAndInterpolateRotationVelocity calls a group barrier.
         if (this->boundary_rotate_number_ > 0) {
           AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::loadAndInterpolateRotationVelocity(
               mesh, solver, work_item, shared_buffer, quadrature_node_rotation_velocity, left_parent, quadrature_index,
@@ -1570,6 +1619,9 @@ template <typename AdjacencyElementTrait, typename SimulationControl>
 inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::
     computeInterfaceAdjacencyElementGradientQuadrature(const MeshDevice<SimulationControl>& mesh,
                                                        SolverDevice<SimulationControl>& solver) {
+  if (this->interface_number_ == 0) {
+    return;
+  }
   const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh =
       mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
@@ -1651,7 +1703,6 @@ inline void SolverDevice<SimulationControl>::computeAdjacencyGradientQuadrature(
       adjacency_element_solver.computeInterfaceAdjacencyElementGradientQuadrature(mesh, *this);
     }
   });
-  queue.wait();
 }
 
 }  // namespace SubrosaDG

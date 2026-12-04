@@ -1313,12 +1313,15 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
     if (this->boundary_number_ == 0) {
       return;
     }
+    using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
     queue.submit([&](sycl::handler& cgh) -> void {
-      cgh.parallel_for(getNdRange(this->boundary_number_), [=, this](sycl::nd_item<1> index) -> void {
-        const auto i = static_cast<Isize>(index.get_global_id(0));
-        if (i >= this->boundary_number_) {
+      cgh.parallel_for(WorkGroup::getNdRange(this->boundary_number_), [=, this](sycl::nd_item<1> index) -> void {
+        const typename WorkGroup::WorkItem work_item{index, this->boundary_number_};
+        const Isize j = work_item.local_thread_;
+        if (!work_item.isValid() || j >= AdjacencyElementTrait::kQuadratureNumber) {
           return;
         }
+        const Isize i = work_item.element_index_;
         const Isize element_index = i + this->interior_number_;
         const Isize gmsh_physical_index = adjacency_element_mesh.gmsh_physical_index_(element_index);
         const Device::View<
@@ -1330,19 +1333,17 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
             boundary_dummy_right_computational_variable =
                 this->boundary_dummy_right_computational_variable_.view(i, this->boundary_number_);
         Device::StaticVector<Real, SimulationControl::kDimension> coordinate;
+        for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+          coordinate(m) = quadrature_node_coordinate(m, j);
+        }
         Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber> boundary_primitive_variable;
         Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber> boundary_computational_variable;
-        for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
-          for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-            coordinate(m) = quadrature_node_coordinate(m, j);
-          }
-          BoundaryConditionDevice<SimulationControl>::computePrimitiveFromCoordinate(
-              coordinate, boundary_primitive_variable, time, gmsh_physical_index);
-          VariableDevice<SimulationControl>::convertComputationalFromPrimitive(boundary_primitive_variable,
-                                                                               boundary_computational_variable);
-          for (Isize m = 0; m < SimulationControl::kComputationalVariableNumber; m++) {
-            boundary_dummy_right_computational_variable(m, j) = boundary_computational_variable(m);
-          }
+        BoundaryConditionDevice<SimulationControl>::computePrimitiveFromCoordinate(
+            coordinate, boundary_primitive_variable, time, gmsh_physical_index);
+        VariableDevice<SimulationControl>::convertComputationalFromPrimitive(boundary_primitive_variable,
+                                                                             boundary_computational_variable);
+        for (Isize m = 0; m < SimulationControl::kComputationalVariableNumber; m++) {
+          boundary_dummy_right_computational_variable(m, j) = boundary_computational_variable(m);
         }
       });
     });
@@ -1360,7 +1361,6 @@ inline void SolverDevice<SimulationControl>::updateBoundaryVariable(const MeshDe
           mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
       adjacency_element_solver.updateAdjacencyElementBoundaryVariable(adjacency_element_mesh, time);
     });
-    queue.wait();
   }
 }
 

@@ -18,7 +18,6 @@
 #include <fstream>
 #include <future>
 #include <sstream>
-#include <sycl/sycl.hpp>
 
 #include "Mesh/ReadControl.cpp"
 #include "Solver/SimulationControl.cpp"
@@ -309,21 +308,6 @@ struct VolumeElementSourceSolver<VolumeElementTrait, SimulationControl, SourceTe
 };
 
 template <typename VolumeElementTrait, typename SimulationControl,
-          SourceTermEnum SourceTermType = SimulationControl::kSourceTerm>
-struct VolumeElementSourceSolverDevice;
-
-template <typename VolumeElementTrait, typename SimulationControl>
-struct VolumeElementSourceSolverDevice<VolumeElementTrait, SimulationControl, SourceTermEnum::None> {};
-
-template <typename VolumeElementTrait, typename SimulationControl>
-struct VolumeElementSourceSolverDevice<VolumeElementTrait, SimulationControl, SourceTermEnum::Boussinesq> {
-  Device::Array<
-      Device::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kQuadratureNumber>,
-      Device::Dynamic, 1>
-      variable_source_quadrature_;
-};
-
-template <typename VolumeElementTrait, typename SimulationControl,
           EquationModelEnum EquationModelType = SimulationControl::kEquationModel>
 struct VolumeElementSolverData;
 
@@ -358,26 +342,22 @@ struct VolumeElementSolverDataDevice;
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementSolverDataDevice<VolumeElementTrait, SimulationControl, EquationModelEnum::CompressibleEuler>
     : VolumeElementSolverDeviceBase<VolumeElementTrait, SimulationControl, EquationModelEnum::Euler>,
-      VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, ViscousFluxEnum::None>,
-      VolumeElementSourceSolverDevice<VolumeElementTrait, SimulationControl> {};
+      VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, ViscousFluxEnum::None> {};
 
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementSolverDataDevice<VolumeElementTrait, SimulationControl, EquationModelEnum::CompressibleNS>
     : VolumeElementSolverDeviceBase<VolumeElementTrait, SimulationControl, EquationModelEnum::NS>,
-      VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl>,
-      VolumeElementSourceSolverDevice<VolumeElementTrait, SimulationControl> {};
+      VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl> {};
 
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementSolverDataDevice<VolumeElementTrait, SimulationControl, EquationModelEnum::IncompressibleEuler>
     : VolumeElementSolverDeviceBase<VolumeElementTrait, SimulationControl, EquationModelEnum::Euler>,
-      VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, ViscousFluxEnum::None>,
-      VolumeElementSourceSolverDevice<VolumeElementTrait, SimulationControl> {};
+      VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, ViscousFluxEnum::None> {};
 
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementSolverDataDevice<VolumeElementTrait, SimulationControl, EquationModelEnum::IncompressibleNS>
     : VolumeElementSolverDeviceBase<VolumeElementTrait, SimulationControl, EquationModelEnum::NS>,
-      VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl>,
-      VolumeElementSourceSolverDevice<VolumeElementTrait, SimulationControl> {};
+      VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl> {};
 
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementSolver : VolumeElementSolverData<VolumeElementTrait, SimulationControl> {
@@ -465,14 +445,11 @@ struct VolumeElementSolverDevice : VolumeElementSolverDataDevice<VolumeElementTr
       const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
       const TimeIntegration<SimulationControl>& time_integration, /*const*/ int rk_step);
 
-  inline sycl::event updateVolumeElementBaseGradient(
-      const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh);
+  inline void updateVolumeElementBaseGradient(const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh);
 
-  inline void updateVolumeElementBR1Gradient(const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
-                                             const sycl::event& base_event);
+  inline void updateVolumeElementBR1Gradient(const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh);
 
-  inline void updateVolumeElementBR2Gradient(const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
-                                             const sycl::event& base_event);
+  inline void updateVolumeElementBR2Gradient(const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh);
 
   inline void updateVolumeElementGradientBasisFunctionCoefficient(
       const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh);
