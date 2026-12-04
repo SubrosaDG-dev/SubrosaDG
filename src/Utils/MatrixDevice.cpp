@@ -260,19 +260,27 @@ template <typename T, int Rows_, int Cols_>
 struct Array {
   using Scalar = ScalarOf<T>::Type;
 
-  Scalar* data_;
+  Scalar* data_{nullptr};
 
   // ~Array() { sycl::free(this->data_, queue); }
 
   void resize(const Isize size)
     requires(!HasScalar<T>)
   {
+    if (size == 0) {
+      this->data_ = nullptr;
+      return;
+    }
     this->data_ = sycl::malloc_device<Scalar>(static_cast<Usize>(size), queue);
   }
 
   void resize(const Isize size)
     requires(HasScalar<T>)
   {
+    if (size == 0) {
+      this->data_ = nullptr;
+      return;
+    }
     this->data_ = sycl::malloc_device<Scalar>(static_cast<Usize>(size * T::Rows * T::Cols), queue);
   }
 

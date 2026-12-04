@@ -87,16 +87,7 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
   const Isize end = is_initialization ? this->number_ : this->rotate_number_;
   tbb::parallel_for(tbb::blocked_range<Isize>(0, end), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
-      Isize element_index;
-      if (is_initialization) {
-        element_index = i;
-      } else if (i < this->interior_rotate_number_) {
-        element_index = i + this->interior_static_number_;
-      } else if (i < this->interior_rotate_number_ + this->boundary_rotate_number_) {
-        element_index = i + this->interior_static_number_ + this->boundary_static_number_;
-      } else {
-        element_index = i + this->interior_static_number_ + this->boundary_static_number_ + this->interface_number_;
-      }
+      const Isize element_index = is_initialization ? i : this->getRotateElementIndex(i);
       for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
         this->quadrature_node_coordinate_(element_index).col(j) =
             this->node_coordinate_(element_index) * this->nodal_basis_function_.row(j).transpose();
@@ -106,37 +97,36 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
 }
 
 template <typename AdjacencyElementTrait>
-inline void AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyElementQuadratureNodeCoordinate(
-    [[maybe_unused]] const bool is_initialization) {
+inline void AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyElementQuadratureNodeCoordinate() {
+  if (this->rotate_number_ == 0) {
+    return;
+  }
+  using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
   queue.submit([&](sycl::handler& cgh) -> void {
-    cgh.parallel_for(getNdRange(this->rotate_number_), [=, this](sycl::nd_item<1> index) -> void {
-      const auto i = static_cast<Isize>(index.get_global_id(0));
-      if (i >= this->rotate_number_) {
+    cgh.parallel_for(WorkGroup::getNdRange(this->rotate_number_), [=, this](sycl::nd_item<1> index) -> void {
+      const typename WorkGroup::WorkItem work_item{index, this->rotate_number_};
+      const Isize j = work_item.local_thread_;
+      if (!work_item.isValid() || j >= AdjacencyElementTrait::kQuadratureNumber) {
         return;
       }
-      Isize element_index;
-      if (i < this->interior_rotate_number_) {
-        element_index = i + this->interior_static_number_;
-      } else if (i < this->interior_rotate_number_ + this->boundary_rotate_number_) {
-        element_index = i + this->interior_static_number_ + this->boundary_static_number_;
-      } else {
-        element_index = i + this->interior_static_number_ + this->boundary_static_number_ + this->interface_number_;
-      }
       const AdjacencyElementMeshDevice<AdjacencyElementTrait>* self = this;
+      const Isize element_index = this->getRotateElementIndex(work_item.element_index_);
       const Device::View<
           const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>>
           node_coordinate = self->node_coordinate_.view(element_index, this->number_);
       Device::View<
           Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>>
           quadrature_node_coordinate = this->quadrature_node_coordinate_.view(element_index, this->number_);
-      for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
+      Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1> coordinate_sum;
+      coordinate_sum.setZero();
+      for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
+        const Real basis_value = this->nodal_basis_function_(j, n);
         for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
-          Real sum = 0.0_r;
-          for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
-            sum += node_coordinate(m, n) * this->nodal_basis_function_(j, n);
-          }
-          quadrature_node_coordinate(m, j) = sum;
+          coordinate_sum(m) += node_coordinate(m, n) * basis_value;
         }
+      }
+      for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
+        quadrature_node_coordinate(m, j) = coordinate_sum(m);
       }
     });
   });
@@ -188,77 +178,99 @@ inline void VolumeElementMesh<VolumeElementTrait>::computeVolumeElementJacobian(
 }
 
 template <typename VolumeElementTrait>
-inline void VolumeElementMeshDevice<VolumeElementTrait>::computeVolumeElementJacobian(
-    [[maybe_unused]] const bool is_initialization) {
+inline void VolumeElementMeshDevice<VolumeElementTrait>::computeVolumeElementJacobian() {
+  if (this->rotate_number_ == 0) {
+    return;
+  }
+  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kAllNodeNumber>;
+  using SharedNodeCoordinate = Device::SharedMatrix<Real, VolumeElementTrait::kDimension,
+                                                    VolumeElementTrait::kAllNodeNumber, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
-    cgh.parallel_for(getNdRange(this->rotate_number_), [=, this](sycl::nd_item<1> index) -> void {
-      const auto i = static_cast<Isize>(index.get_global_id(0));
-      if (i >= this->rotate_number_) {
-        return;
-      }
-      const Isize element_index = i + this->static_number_;
+    sycl::local_accessor<Real, 1> shared_node_buffer{sycl::range<1>{SharedNodeCoordinate::kBufferSize}, cgh};
+    cgh.parallel_for(WorkGroup::getNdRange(this->rotate_number_), [=, this](sycl::nd_item<1> index) -> void {
+      const typename WorkGroup::WorkItem work_item{index, this->rotate_number_};
+      SharedNodeCoordinate shared_node_coordinate{shared_node_buffer, work_item.local_element_};
       const VolumeElementMeshDevice<VolumeElementTrait>* self = this;
-      Device::StaticMatrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension> jacobian;
-      Real jacobian_determinant;
-      Device::StaticMatrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension>
-          jacobian_inverse_multiply_determinate;
-      const Device::View<const Device::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>>
-          node_coordinate = self->node_coordinate_.view(element_index, this->number_);
-      Device::View<Device::Vector<Real, VolumeElementTrait::kQuadratureNumber>> jacobian_determinant_multiply_weight =
-          this->jacobian_determinant_multiply_weight_.view(element_index, this->number_);
-      Device::View<Device::Matrix<Real, VolumeElementTrait::kDimension,
-                                  VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>>
-          jacobian_transpose_inverse_multiply_determinate_and_weight =
-              this->jacobian_transpose_inverse_multiply_determinate_and_weight_.view(element_index, this->number_);
-      for (Isize j = 0; j < VolumeElementTrait::kQuadratureNumber; j++) {
-        for (Isize m = 0; m < VolumeElementTrait::kDimension; m++) {
-          for (Isize n = 0; n < VolumeElementTrait::kDimension; n++) {
-            Real sum = 0.0_r;
-            for (Isize k = 0; k < VolumeElementTrait::kAllNodeNumber; k++) {
-              sum += node_coordinate(m, k) *
-                     this->nodal_gradient_basis_function_(j * VolumeElementTrait::kDimension + n, k);
-            }
-            jacobian(m, n) = sum;
-          }
-        }
-        if constexpr (Is1dElement<VolumeElementTrait>) {
-          jacobian_determinant = jacobian(0, 0);
-          jacobian_inverse_multiply_determinate(0, 0) = 1.0_r;
-        } else if constexpr (Is2dElement<VolumeElementTrait>) {
-          jacobian_determinant = jacobian(0, 0) * jacobian(1, 1) - jacobian(0, 1) * jacobian(1, 0);
-          jacobian_inverse_multiply_determinate(0, 0) = jacobian(1, 1);
-          jacobian_inverse_multiply_determinate(0, 1) = -jacobian(0, 1);
-          jacobian_inverse_multiply_determinate(1, 0) = -jacobian(1, 0);
-          jacobian_inverse_multiply_determinate(1, 1) = jacobian(0, 0);
-        } else if constexpr (Is3dElement<VolumeElementTrait>) {
-          jacobian_inverse_multiply_determinate(0, 0) =
-              jacobian(1, 1) * jacobian(2, 2) - jacobian(2, 1) * jacobian(1, 2);
-          jacobian_inverse_multiply_determinate(0, 1) =
-              jacobian(2, 1) * jacobian(0, 2) - jacobian(0, 1) * jacobian(2, 2);
-          jacobian_inverse_multiply_determinate(0, 2) =
-              jacobian(0, 1) * jacobian(1, 2) - jacobian(1, 1) * jacobian(0, 2);
-          jacobian_inverse_multiply_determinate(1, 0) =
-              jacobian(1, 2) * jacobian(2, 0) - jacobian(2, 2) * jacobian(1, 0);
-          jacobian_inverse_multiply_determinate(1, 1) =
-              jacobian(2, 2) * jacobian(0, 0) - jacobian(0, 2) * jacobian(2, 0);
-          jacobian_inverse_multiply_determinate(1, 2) =
-              jacobian(0, 2) * jacobian(1, 0) - jacobian(1, 2) * jacobian(0, 0);
-          jacobian_inverse_multiply_determinate(2, 0) =
-              jacobian(1, 0) * jacobian(2, 1) - jacobian(2, 0) * jacobian(1, 1);
-          jacobian_inverse_multiply_determinate(2, 1) =
-              jacobian(2, 0) * jacobian(0, 1) - jacobian(0, 0) * jacobian(2, 1);
-          jacobian_inverse_multiply_determinate(2, 2) =
-              jacobian(0, 0) * jacobian(1, 1) - jacobian(1, 0) * jacobian(0, 1);
-          jacobian_determinant = 0.0_r;
+      const Isize element_index = work_item.element_index_ + this->static_number_;
+      if (work_item.isValid()) {
+        const Device::View<
+            const Device::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>>
+            node_coordinate = self->node_coordinate_.view(element_index, this->number_);
+        for (Isize node_index = work_item.local_thread_; node_index < VolumeElementTrait::kAllNodeNumber;
+             node_index += WorkGroup::kThreadPerElement) {
           for (Isize m = 0; m < VolumeElementTrait::kDimension; m++) {
-            jacobian_determinant += jacobian_inverse_multiply_determinate(m, 0) * jacobian(0, m);
+            shared_node_coordinate(m, node_index) = node_coordinate(m, node_index);
           }
         }
-        jacobian_determinant_multiply_weight(j) = jacobian_determinant * this->quadrature_weight_(j);
-        for (Isize m = 0; m < VolumeElementTrait::kDimension; m++) {
-          for (Isize n = 0; n < VolumeElementTrait::kDimension; n++) {
-            jacobian_transpose_inverse_multiply_determinate_and_weight(m, j * VolumeElementTrait::kDimension + n) =
-                jacobian_inverse_multiply_determinate(n, m) * this->quadrature_weight_(j);
+      }
+      work_item.barrier();
+      if (work_item.isValid()) {
+        Device::View<Device::Vector<Real, VolumeElementTrait::kQuadratureNumber>> jacobian_determinant_multiply_weight =
+            this->jacobian_determinant_multiply_weight_.view(element_index, this->number_);
+        Device::View<Device::Matrix<Real, VolumeElementTrait::kDimension,
+                                    VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>>
+            jacobian_transpose_inverse_multiply_determinate_and_weight =
+                this->jacobian_transpose_inverse_multiply_determinate_and_weight_.view(element_index, this->number_);
+        for (Isize j = work_item.local_thread_; j < VolumeElementTrait::kQuadratureNumber;
+             j += WorkGroup::kThreadPerElement) {
+          Device::StaticMatrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension> jacobian;
+          jacobian.setZero();
+          for (Isize k = 0; k < VolumeElementTrait::kAllNodeNumber; k++) {
+            Device::StaticVector<Real, VolumeElementTrait::kDimension> coordinate;
+            for (Isize m = 0; m < VolumeElementTrait::kDimension; m++) {
+              coordinate(m) = shared_node_coordinate(m, k);
+            }
+            for (Isize n = 0; n < VolumeElementTrait::kDimension; n++) {
+              const Real gradient_basis =
+                  this->nodal_gradient_basis_function_(j * VolumeElementTrait::kDimension + n, k);
+              for (Isize m = 0; m < VolumeElementTrait::kDimension; m++) {
+                jacobian(m, n) += coordinate(m) * gradient_basis;
+              }
+            }
+          }
+          Real jacobian_determinant;
+          Device::StaticMatrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension>
+              jacobian_inverse_multiply_determinate;
+          if constexpr (Is1dElement<VolumeElementTrait>) {
+            jacobian_determinant = jacobian(0, 0);
+            jacobian_inverse_multiply_determinate(0, 0) = 1.0_r;
+          } else if constexpr (Is2dElement<VolumeElementTrait>) {
+            jacobian_determinant = jacobian(0, 0) * jacobian(1, 1) - jacobian(0, 1) * jacobian(1, 0);
+            jacobian_inverse_multiply_determinate(0, 0) = jacobian(1, 1);
+            jacobian_inverse_multiply_determinate(0, 1) = -jacobian(0, 1);
+            jacobian_inverse_multiply_determinate(1, 0) = -jacobian(1, 0);
+            jacobian_inverse_multiply_determinate(1, 1) = jacobian(0, 0);
+          } else if constexpr (Is3dElement<VolumeElementTrait>) {
+            jacobian_inverse_multiply_determinate(0, 0) =
+                jacobian(1, 1) * jacobian(2, 2) - jacobian(2, 1) * jacobian(1, 2);
+            jacobian_inverse_multiply_determinate(0, 1) =
+                jacobian(2, 1) * jacobian(0, 2) - jacobian(0, 1) * jacobian(2, 2);
+            jacobian_inverse_multiply_determinate(0, 2) =
+                jacobian(0, 1) * jacobian(1, 2) - jacobian(1, 1) * jacobian(0, 2);
+            jacobian_inverse_multiply_determinate(1, 0) =
+                jacobian(1, 2) * jacobian(2, 0) - jacobian(2, 2) * jacobian(1, 0);
+            jacobian_inverse_multiply_determinate(1, 1) =
+                jacobian(2, 2) * jacobian(0, 0) - jacobian(0, 2) * jacobian(2, 0);
+            jacobian_inverse_multiply_determinate(1, 2) =
+                jacobian(0, 2) * jacobian(1, 0) - jacobian(1, 2) * jacobian(0, 0);
+            jacobian_inverse_multiply_determinate(2, 0) =
+                jacobian(1, 0) * jacobian(2, 1) - jacobian(2, 0) * jacobian(1, 1);
+            jacobian_inverse_multiply_determinate(2, 1) =
+                jacobian(2, 0) * jacobian(0, 1) - jacobian(0, 0) * jacobian(2, 1);
+            jacobian_inverse_multiply_determinate(2, 2) =
+                jacobian(0, 0) * jacobian(1, 1) - jacobian(1, 0) * jacobian(0, 1);
+            jacobian_determinant = 0.0_r;
+            for (Isize m = 0; m < VolumeElementTrait::kDimension; m++) {
+              jacobian_determinant += jacobian_inverse_multiply_determinate(m, 0) * jacobian(0, m);
+            }
+          }
+          const Real quadrature_weight = this->quadrature_weight_(j);
+          jacobian_determinant_multiply_weight(j) = jacobian_determinant * quadrature_weight;
+          for (Isize m = 0; m < VolumeElementTrait::kDimension; m++) {
+            for (Isize n = 0; n < VolumeElementTrait::kDimension; n++) {
+              jacobian_transpose_inverse_multiply_determinate_and_weight(m, j * VolumeElementTrait::kDimension + n) =
+                  jacobian_inverse_multiply_determinate(n, m) * quadrature_weight;
+            }
           }
         }
       }
@@ -313,16 +325,7 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
   const Isize end = is_initialization ? this->number_ : this->rotate_number_;
   tbb::parallel_for(tbb::blocked_range<Isize>(0, end), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
-      Isize element_index;
-      if (is_initialization) {
-        element_index = i;
-      } else if (i < this->interior_rotate_number_) {
-        element_index = i + this->interior_static_number_;
-      } else if (i < this->interior_rotate_number_ + this->boundary_rotate_number_) {
-        element_index = i + this->interior_static_number_ + this->boundary_static_number_;
-      } else {
-        element_index = i + this->interior_static_number_ + this->boundary_static_number_ + this->interface_number_;
-      }
+      const Isize element_index = is_initialization ? i : this->getRotateElementIndex(i);
       if constexpr (Is0dElement<AdjacencyElementTrait>) {
         const Isize adjacency_sequence = this->left_parent_(element_index).adjacency_sequence_;
         if (adjacency_sequence == 0) {
@@ -354,26 +357,20 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
 }
 
 template <typename AdjacencyElementTrait>
-inline void AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyElementNormalVector(
-    [[maybe_unused]] const bool is_initialization) {
+inline void AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyElementNormalVector() {
+  if (this->rotate_number_ == 0) {
+    return;
+  }
+  using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
   queue.submit([&](sycl::handler& cgh) -> void {
-    cgh.parallel_for(getNdRange(this->rotate_number_), [=, this](sycl::nd_item<1> index) -> void {
-      const auto i = static_cast<Isize>(index.get_global_id(0));
-      if (i >= this->rotate_number_) {
+    cgh.parallel_for(WorkGroup::getNdRange(this->rotate_number_), [=, this](sycl::nd_item<1> index) -> void {
+      const typename WorkGroup::WorkItem work_item{index, this->rotate_number_};
+      const Isize j = work_item.local_thread_;
+      if (!work_item.isValid() || j >= AdjacencyElementTrait::kQuadratureNumber) {
         return;
       }
-      Isize element_index;
-      if (i < this->interior_rotate_number_) {
-        element_index = i + this->interior_static_number_;
-      } else if (i < this->interior_rotate_number_ + this->boundary_rotate_number_) {
-        element_index = i + this->interior_static_number_ + this->boundary_static_number_;
-      } else {
-        element_index = i + this->interior_static_number_ + this->boundary_static_number_ + this->interface_number_;
-      }
       const AdjacencyElementMeshDevice<AdjacencyElementTrait>* self = this;
-      const Device::View<
-          const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>>
-          node_coordinate = self->node_coordinate_.view(element_index, this->number_);
+      const Isize element_index = this->getRotateElementIndex(work_item.element_index_);
       Device::View<
           Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>>
           normal_vector = this->normal_vector_.view(element_index, this->number_);
@@ -385,42 +382,44 @@ inline void AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyE
           normal_vector(0, 0) = 1.0_r;
         }
       } else if constexpr (Is1dElement<AdjacencyElementTrait>) {
-        for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
-          Real sum_x = 0.0_r;
-          Real sum_y = 0.0_r;
-          for (Isize m = 0; m < AdjacencyElementTrait::kAllNodeNumber; m++) {
-            sum_x += this->nodal_gradient_basis_function_(j, m) * node_coordinate(1, m);
-            sum_y -= this->nodal_gradient_basis_function_(j, m) * node_coordinate(0, m);
-          }
-          const Real norm = sycl::sqrt(sum_x * sum_x + sum_y * sum_y);
-          normal_vector(0, j) = sum_x / norm;
-          normal_vector(1, j) = sum_y / norm;
+        const Device::View<
+            const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>>
+            node_coordinate = self->node_coordinate_.view(element_index, this->number_);
+        Real sum_x = 0.0_r;
+        Real sum_y = 0.0_r;
+        for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
+          const Real gradient_basis = this->nodal_gradient_basis_function_(j, n);
+          sum_x += gradient_basis * node_coordinate(1, n);
+          sum_y -= gradient_basis * node_coordinate(0, n);
         }
+        const Real norm = sycl::sqrt(sum_x * sum_x + sum_y * sum_y);
+        normal_vector(0, j) = sum_x / norm;
+        normal_vector(1, j) = sum_y / norm;
       } else if constexpr (Is2dElement<AdjacencyElementTrait>) {
-        for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
-          Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1> partial_xi;
-          Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1> partial_eta;
+        const Device::View<
+            const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>>
+            node_coordinate = self->node_coordinate_.view(element_index, this->number_);
+        Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1> partial_xi;
+        Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1> partial_eta;
+        partial_xi.setZero();
+        partial_eta.setZero();
+        for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
+          const Real gradient_xi = this->nodal_gradient_basis_function_(j * AdjacencyElementTrait::kDimension, n);
+          const Real gradient_eta = this->nodal_gradient_basis_function_(j * AdjacencyElementTrait::kDimension + 1, n);
           for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
-            Real sum_xi = 0.0_r;
-            Real sum_eta = 0.0_r;
-            for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
-              sum_xi += this->nodal_gradient_basis_function_(j * AdjacencyElementTrait::kDimension, n) *
-                        node_coordinate(m, n);
-              sum_eta += this->nodal_gradient_basis_function_(j * AdjacencyElementTrait::kDimension + 1, n) *
-                         node_coordinate(m, n);
-            }
-            partial_xi(m) = sum_xi;
-            partial_eta(m) = sum_eta;
+            const Real coordinate = node_coordinate(m, n);
+            partial_xi(m) += gradient_xi * coordinate;
+            partial_eta(m) += gradient_eta * coordinate;
           }
-          Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1> cross_product;
-          cross_product(0) = partial_xi(1) * partial_eta(2) - partial_xi(2) * partial_eta(1);
-          cross_product(1) = partial_xi(2) * partial_eta(0) - partial_xi(0) * partial_eta(2);
-          cross_product(2) = partial_xi(0) * partial_eta(1) - partial_xi(1) * partial_eta(0);
-          const Real norm = sycl::sqrt(cross_product(0) * cross_product(0) + cross_product(1) * cross_product(1) +
-                                       cross_product(2) * cross_product(2));
-          for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
-            normal_vector(m, j) = cross_product(m) / norm;
-          }
+        }
+        Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1> cross_product;
+        cross_product(0) = partial_xi(1) * partial_eta(2) - partial_xi(2) * partial_eta(1);
+        cross_product(1) = partial_xi(2) * partial_eta(0) - partial_xi(0) * partial_eta(2);
+        cross_product(2) = partial_xi(0) * partial_eta(1) - partial_xi(1) * partial_eta(0);
+        const Real norm = sycl::sqrt(cross_product(0) * cross_product(0) + cross_product(1) * cross_product(1) +
+                                     cross_product(2) * cross_product(2));
+        for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
+          normal_vector(m, j) = cross_product(m) / norm;
         }
       }
     });
@@ -808,17 +807,14 @@ AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFro
   }
   if (result_element_index < 0) {
     Real minimum_projection_distance_squared = kRealMax;
-    const Real reference_tolerance = kRealTolerance;  // Dimensionless reference-domain tolerance.
     for (Isize k = begin; k < end; k++) {
       const Isize candidate = this->interface_candidate_index_(k);
-      Eigen::Vector<Real, AdjacencyElementTrait::kDimension> local_coordinate;
+      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_value;
       // The inverse map reads current nodes, so use the original current query, not selection_coordinate.
-      this->computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(global_coordinate, local_coordinate, candidate);
-      if ((local_coordinate.array().abs() > 1.0_r + reference_tolerance).any()) {
+      if (!this->computeAdjacencyElementBasisFunctionFromGlobalCoordinate(global_coordinate, basis_function_value,
+                                                                          candidate)) {
         continue;
       }
-      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_value;
-      this->computeLagrangeValue(local_coordinate, basis_function_value);
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1> projected_coordinate =
           this->node_coordinate_(candidate) * basis_function_value;
       const Real distance_squared = (projected_coordinate - global_coordinate).squaredNorm();
@@ -912,24 +908,14 @@ AdjacencyElementMeshDevice<AdjacencyElementTrait>::getAdjacencyOppositeElementIn
   }
   if (result_element_index < 0) {
     Real minimum_projection_distance_squared = kRealMax;
-    const Real reference_tolerance = kRealTolerance;  // Dimensionless reference-domain tolerance.
     for (Isize k = begin; k < end; k++) {
       const Isize candidate = this->interface_candidate_index_(k);
-      Device::StaticVector<Real, AdjacencyElementTrait::kDimension> local_coordinate;
+      Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_value;
       // Match the current query to current nodes, as in the host fallback.
-      this->computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(global_coordinate, local_coordinate, candidate);
-      bool valid_local_coordinate = true;
-      for (Isize m = 0; m < AdjacencyElementTrait::kDimension; m++) {
-        if (sycl::fabs(local_coordinate(m)) > 1.0_r + reference_tolerance) {
-          valid_local_coordinate = false;
-          break;
-        }
-      }
-      if (!valid_local_coordinate) {
+      if (!this->computeAdjacencyElementBasisFunctionFromGlobalCoordinate(global_coordinate, basis_function_value,
+                                                                          candidate)) {
         continue;
       }
-      Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_value;
-      this->computeLagrangeValue(local_coordinate, basis_function_value);
       const Device::View<
           const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>>
           node_coordinate = this->node_coordinate_.view(candidate, this->number_);
@@ -952,11 +938,11 @@ AdjacencyElementMeshDevice<AdjacencyElementTrait>::getAdjacencyOppositeElementIn
 }
 
 template <typename AdjacencyElementTrait>
-inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
+inline bool AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
     const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-    Eigen::Vector<Real, AdjacencyElementTrait::kDimension>& adjacency_local_coordinate,
+    Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value,
     const Isize element_index) const {
-  Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_value;
+  Eigen::Vector<Real, AdjacencyElementTrait::kDimension> adjacency_local_coordinate;
   Eigen::Matrix<Real, AdjacencyElementTrait::kDimension, AdjacencyElementTrait::kBasisFunctionNumber>
       basis_function_gradient_value;
   Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1> difference_vector;
@@ -987,19 +973,20 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
     }
     residual.noalias() = hessian_inverse * b_vector;
     if (residual.norm() < kRealTolerance) {
-      return;
+      return (adjacency_local_coordinate.array().abs() <= 1.0_r + kRealTolerance).all();
     }
     adjacency_local_coordinate -= residual;
   }
+  this->computeLagrangeValue(adjacency_local_coordinate, basis_function_value);
+  return (adjacency_local_coordinate.array().abs() <= 1.0_r + kRealTolerance).all();
 }
 
 template <typename AdjacencyElementTrait>
-inline void
-AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
+inline bool AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
     const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-    Device::StaticVector<Real, AdjacencyElementTrait::kDimension>& adjacency_local_coordinate,
+    Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value,
     const Isize element_index) const {
-  Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_value;
+  Device::StaticVector<Real, AdjacencyElementTrait::kDimension> adjacency_local_coordinate;
   Device::StaticMatrix<Real, AdjacencyElementTrait::kDimension, AdjacencyElementTrait::kBasisFunctionNumber>
       basis_function_gradient_value;
   Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1> difference_vector;
@@ -1011,6 +998,14 @@ AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyElementLocalC
   const Device::View<
       const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>>
       node_coordinate = this->node_coordinate_.view(element_index, this->number_);
+  const auto is_inside_reference_element = [&]() -> bool {
+    for (Isize m = 0; m < AdjacencyElementTrait::kDimension; m++) {
+      if (!(sycl::fabs(adjacency_local_coordinate(m)) <= 1.0_r + kRealTolerance)) {
+        return false;
+      }
+    }
+    return true;
+  };
   adjacency_local_coordinate.setZero();
   for (Isize iteration = 0; iteration < 100; iteration++) {
     this->computeLagrangeValue(adjacency_local_coordinate, basis_function_value);
@@ -1070,12 +1065,14 @@ AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyElementLocalC
     }
     residual_norm = sycl::sqrt(residual_norm);
     if (residual_norm < kRealTolerance) {
-      return;
+      return is_inside_reference_element();
     }
     for (Isize m = 0; m < AdjacencyElementTrait::kDimension; m++) {
       adjacency_local_coordinate(m) -= residual(m);
     }
   }
+  this->computeLagrangeValue(adjacency_local_coordinate, basis_function_value);
+  return is_inside_reference_element();
 }
 
 }  // namespace SubrosaDG

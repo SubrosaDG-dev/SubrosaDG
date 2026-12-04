@@ -205,7 +205,7 @@ struct ElementBasisFunctionDevice {
     }
   }
 
-  void transferVolumeElementBasisFunctionToDevice(const ElementBasisFunction<ElementTrait>& element_basis_function) {
+  void transferElementBasisFunctionToDevice(const ElementBasisFunction<ElementTrait>& element_basis_function) {
     Utils::transferToDevice<Real, ElementTrait::kDimension, ElementTrait::kBasicNodeNumber>(
         element_basis_function.lagrange_basic_node_coordinate_, this->lagrange_basic_node_coordinate_);
     Utils::transferToDevice<Real, ElementTrait::kDimension, ElementTrait::kAllNodeNumber>(
@@ -327,7 +327,7 @@ struct VolumeElementBasisFunctionDevice : ElementBasisFunctionDevice<VolumeEleme
 
   void transferVolumeElementBasisFunctionToDevice(
       const VolumeElementBasisFunction<VolumeElementTrait>& volume_element_basis_function) {
-    this->ElementBasisFunctionDevice<VolumeElementTrait>::transferVolumeElementBasisFunctionToDevice(
+    this->ElementBasisFunctionDevice<VolumeElementTrait>::transferElementBasisFunctionToDevice(
         static_cast<const ElementBasisFunction<VolumeElementTrait>&>(volume_element_basis_function));
     Utils::transferToDevice<Real, VolumeElementTrait::kQuadratureNumber, VolumeElementTrait::kBasisFunctionNumber>(
         volume_element_basis_function.nodal_basis_function_, this->nodal_basis_function_);
@@ -390,7 +390,7 @@ struct AdjacencyElementBasisFunctionDevice : ElementBasisFunctionDevice<Adjacenc
 
   void transferAdjacencyElementBasisFunctionToDevice(
       const AdjacencyElementBasisFunction<AdjacencyElementTrait>& adjacency_element_basis_function) {
-    this->ElementBasisFunctionDevice<AdjacencyElementTrait>::transferVolumeElementBasisFunctionToDevice(
+    this->ElementBasisFunctionDevice<AdjacencyElementTrait>::transferElementBasisFunctionToDevice(
         static_cast<const ElementBasisFunction<AdjacencyElementTrait>&>(adjacency_element_basis_function));
     Utils::transferToDevice<Real, AdjacencyElementTrait::kQuadratureNumber,
                             AdjacencyElementTrait::kBasisFunctionNumber>(

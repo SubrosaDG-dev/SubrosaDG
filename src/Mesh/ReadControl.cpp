@@ -110,6 +110,7 @@ template <typename AdjacencyElementTrait>
 struct PerAdjacencyElementInformation {
   bool is_recorded_{false};
   Isize right_rotation_{0};
+  Isize gmsh_tag_{0};
   std::array<Isize, AdjacencyElementTrait::kAllNodeNumber> node_tag_;
   // for rotate adjacency element, the first parent is the left parent, and the second parent is the right parent.
   std::array<Isize, AdjacencyElementTrait::kAllNodeNumber> right_node_tag_;
@@ -152,6 +153,8 @@ struct AdjacencyElementMeshSupplemental {
 
   template <MeshModelEnum MeshModelType>
   inline void getAdjacencyElementMeshSupplemental(const MeshPhysical& physical);
+
+  inline void sortAdjacencyElementTag(const MeshPhysical& physical);
 };
 
 template <typename AdjacencyElementTrait>
@@ -216,6 +219,9 @@ struct ElementMeshDevice {
 
   void transferElementMeshToDevice(const ElementMesh<ElementTrait>& element_mesh) {
     this->number_ = element_mesh.number_;
+    if (this->number_ == 0) {
+      return;
+    }
     this->gmsh_tag_.resize(this->number_);
     Utils::transferToDevice<Isize, Device::Dynamic, 1>(element_mesh.gmsh_tag_, this->gmsh_tag_);
     this->gmsh_physical_index_.resize(this->number_);
@@ -298,7 +304,7 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
                 Device::Dynamic, 1>
       node_coordinate_initial_;
 
-  inline void computeVolumeElementJacobian([[maybe_unused]] /*const*/ bool is_initialization = true);
+  inline void computeVolumeElementJacobian();
 
   void transferVolumeElementMeshToDevice(const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh) {
     this->static_number_ = volume_element_mesh.static_number_;
@@ -309,6 +315,9 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
         static_cast<const ElementQuadrature<VolumeElementTrait>&>(volume_element_mesh));
     this->VolumeElementBasisFunctionDevice<VolumeElementTrait>::transferVolumeElementBasisFunctionToDevice(
         static_cast<const VolumeElementBasisFunction<VolumeElementTrait>&>(volume_element_mesh));
+    if (this->number_ == 0) {
+      return;
+    }
     this->node_coordinate_.resize(volume_element_mesh.number_);
     Utils::transferToDevice<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>(
         volume_element_mesh.node_coordinate_, this->node_coordinate_);
@@ -411,6 +420,16 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
       const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, Eigen::Dynamic>& node_coordinate,
       MeshPhysical& physical);
 
+  [[nodiscard]] Isize getRotateElementIndex(const Isize rotate_index) const {
+    if (rotate_index < this->interior_rotate_number_) {
+      return rotate_index + this->interior_static_number_;
+    }
+    if (rotate_index < this->interior_rotate_number_ + this->boundary_rotate_number_) {
+      return rotate_index + this->interior_static_number_ + this->boundary_static_number_;
+    }
+    return rotate_index + this->interior_static_number_ + this->boundary_static_number_ + this->interface_number_;
+  }
+
   inline void computeAdjacencyElementQuadratureNodeCoordinate(/*const*/ bool is_initialization = true);
 
   inline void computeAdjacencyElementJacobianDeterminant();
@@ -430,9 +449,9 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
       /*const*/ Isize interface_local_index) const;
 
-  inline void computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
+  inline bool computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      Eigen::Vector<Real, AdjacencyElementTrait::kDimension>& adjacency_local_coordinate,
+      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value,
       /*const*/ Isize element_index) const;
 };
 
@@ -490,9 +509,19 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
   Device::Array<Isize, Device::Dynamic, 1> interface_candidate_offset_;
   Device::Array<Isize, Device::Dynamic, 1> interface_candidate_index_;
 
-  inline void computeAdjacencyElementQuadratureNodeCoordinate([[maybe_unused]] /*const*/ bool is_initialization = true);
+  [[nodiscard]] Isize getRotateElementIndex(const Isize rotate_index) const {
+    if (rotate_index < this->interior_rotate_number_) {
+      return rotate_index + this->interior_static_number_;
+    }
+    if (rotate_index < this->interior_rotate_number_ + this->boundary_rotate_number_) {
+      return rotate_index + this->interior_static_number_ + this->boundary_static_number_;
+    }
+    return rotate_index + this->interior_static_number_ + this->boundary_static_number_ + this->interface_number_;
+  }
 
-  inline void computeAdjacencyElementNormalVector([[maybe_unused]] /*const*/ bool is_initialization = true);
+  inline void computeAdjacencyElementQuadratureNodeCoordinate();
+
+  inline void computeAdjacencyElementNormalVector();
 
   [[nodiscard]] inline Isize getAdjacencyOppositeElementIndexFromGlobalCoordinate(
       const Device::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
@@ -501,9 +530,9 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
       const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
       /*const*/ Isize interface_local_index) const;
 
-  inline void computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
+  inline bool computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
       const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      Device::StaticVector<Real, AdjacencyElementTrait::kDimension>& adjacency_local_coordinate,
+      Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value,
       /*const*/ Isize element_index) const;
 
   void transferAdjacencyElementMeshToDevice(const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh) {
@@ -522,6 +551,9 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
         static_cast<const ElementQuadrature<AdjacencyElementTrait>&>(adjacency_element_mesh));
     this->AdjacencyElementBasisFunctionDevice<AdjacencyElementTrait>::transferAdjacencyElementBasisFunctionToDevice(
         static_cast<const AdjacencyElementBasisFunction<AdjacencyElementTrait>&>(adjacency_element_mesh));
+    if (this->number_ == 0) {
+      return;
+    }
     this->node_coordinate_.resize(adjacency_element_mesh.number_);
     Utils::transferToDevice<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>(
         adjacency_element_mesh.node_coordinate_, this->node_coordinate_);

@@ -113,7 +113,10 @@ template <typename Scalar, int Rows, int Cols>
   requires(!Device::HasScalar<Scalar>)
 inline void transferToDevice(const Eigen::Array<Scalar, Eigen::Dynamic, 1>& array_host,
                              Device::Array<Scalar, Device::Dynamic, 1>& array_device) {
-  const auto size = static_cast<std::size_t>(array_host.size());
+  const std::size_t size = static_cast<std::size_t>(array_host.size());
+  if (size == 0) {
+    return;
+  }
   queue.memcpy(array_device.data(), array_host.data(), size * sizeof(Scalar)).wait();
 }
 
@@ -121,7 +124,10 @@ template <typename Scalar, int Rows, int Cols>
   requires(!Device::HasScalar<Scalar>)
 inline void transferToDevice(const Eigen::Array<Eigen::Matrix<Scalar, Rows, Cols>, Eigen::Dynamic, 1>& array_host,
                              Device::Array<Device::Matrix<Scalar, Rows, Cols>, Device::Dynamic, 1>& array_device) {
-  const auto size = static_cast<std::size_t>(array_host.size());
+  const std::size_t size = static_cast<std::size_t>(array_host.size());
+  if (size == 0) {
+    return;
+  }
   Scalar* array_span_host = sycl::malloc_host<Scalar>(size * Rows * Cols, queue);
   tbb::parallel_for(
       tbb::blocked_range<Isize>(0, static_cast<Isize>(size)), [&](const tbb::blocked_range<Isize>& range) -> void {
@@ -147,7 +153,10 @@ template <typename Scalar, int Rows, int Cols>
   requires(!Device::HasScalar<Scalar>)
 inline void transferToHost(const Device::Array<Scalar, Device::Dynamic, 1>& array_device,
                            Eigen::Array<Scalar, Eigen::Dynamic, 1>& array_host) {
-  const auto size = static_cast<std::size_t>(array_host.size());
+  const std::size_t size = static_cast<std::size_t>(array_host.size());
+  if (size == 0) {
+    return;
+  }
   queue.memcpy(array_host.data(), array_device.data(), size * sizeof(Scalar)).wait();
 }
 
@@ -155,7 +164,10 @@ template <typename Scalar, int Rows, int Cols>
   requires(!Device::HasScalar<Scalar>)
 inline void transferToHost(const Device::Array<Device::Matrix<Scalar, Rows, Cols>, Device::Dynamic, 1>& array_device,
                            Eigen::Array<Eigen::Matrix<Scalar, Rows, Cols>, Eigen::Dynamic, 1>& array_host) {
-  const auto size = static_cast<std::size_t>(array_host.size());
+  const std::size_t size = static_cast<std::size_t>(array_host.size());
+  if (size == 0) {
+    return;
+  }
   Scalar* array_span_host = sycl::malloc_host<Scalar>(size * Rows * Cols, queue);
   queue.memcpy(array_span_host, array_device.data(), size * Rows * Cols * sizeof(Scalar)).wait();
   tbb::parallel_for(
@@ -188,7 +200,10 @@ template <typename Scalar, int Rows, int Cols>
 inline void checkDeviceData(const Eigen::Array<Scalar, Eigen::Dynamic, 1>& array_host,
                             const Device::Array<Scalar, Device::Dynamic, 1>& array_device,
                             const std::string_view variable_name) {
-  const auto size = static_cast<std::size_t>(array_host.size());
+  const std::size_t size = static_cast<std::size_t>(array_host.size());
+  if (size == 0) {
+    return;
+  }
   Eigen::Array<Scalar, Eigen::Dynamic, 1> array_copy(size);
   queue.memcpy(array_copy.data(), array_device.data(), size * sizeof(Scalar)).wait();
   if (!array_host.isApprox(array_copy, kRealTolerance)) {
@@ -203,7 +218,10 @@ template <typename Scalar, int Rows, int Cols>
 inline void checkDeviceData(const Eigen::Array<Eigen::Matrix<Scalar, Rows, Cols>, Eigen::Dynamic, 1>& array_host,
                             const Device::Array<Device::Matrix<Scalar, Rows, Cols>, Device::Dynamic, 1>& array_device,
                             const std::string_view variable_name) {
-  const auto size = static_cast<std::size_t>(array_host.size());
+  const std::size_t size = static_cast<std::size_t>(array_host.size());
+  if (size == 0) {
+    return;
+  }
   Scalar* array_span_host = sycl::malloc_host<Scalar>(size * Rows * Cols, queue);
   queue.memcpy(array_span_host, array_device.data(), size * Rows * Cols * sizeof(Scalar)).wait();
   for (Isize i = 0; i < array_host.size(); i++) {

@@ -443,13 +443,13 @@ struct VolumeElementVariableDevice {
                                             VolumeElementTrait::kBasisFunctionNumber>>
         variable_basis_function_coefficient = volume_element_solver.variable_basis_function_coefficient_.view(
             element_index, volume_element_solver.number_);
-    for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-      Real sum = 0.0_r;
-      for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
-        sum += variable_basis_function_coefficient(m, n) *
-               volume_element_mesh.nodal_basis_function_(quadrature_sequence, n);
+    quadrature_node_conserved_variable.setZero();
+    for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
+      const Real basis_value = volume_element_mesh.nodal_basis_function_(quadrature_sequence, n);
+#pragma unroll
+      for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
+        quadrature_node_conserved_variable(m) += variable_basis_function_coefficient(m, n) * basis_value;
       }
-      quadrature_node_conserved_variable(m) = sum;
     }
   }
 
@@ -462,13 +462,13 @@ struct VolumeElementVariableDevice {
         const Device::Matrix<Real, SimulationControl::kDimension, VolumeElementTrait::kBasisFunctionNumber>>
         variable_rotation_velocity_coefficient = volume_element_solver.variable_rotation_velocity_coefficient_.view(
             element_index, volume_element_solver.number_);
-    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-      Real sum = 0.0_r;
-      for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
-        sum += variable_rotation_velocity_coefficient(m, n) *
-               volume_element_mesh.nodal_basis_function_(quadrature_sequence, n);
+    quadrature_node_rotation_velocity.setZero();
+    for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
+      const Real basis_value = volume_element_mesh.nodal_basis_function_(quadrature_sequence, n);
+#pragma unroll
+      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+        quadrature_node_rotation_velocity(m) += variable_rotation_velocity_coefficient(m, n) * basis_value;
       }
-      quadrature_node_rotation_velocity(m) = sum;
     }
   }
 };
@@ -902,6 +902,7 @@ struct VolumeElementVariableGradientDevice {
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
           quadrature_node_conserved_variable_gradient,
       const Isize element_index, const Isize quadrature_sequence) {
+    quadrature_node_conserved_variable_gradient.setZero();
     if constexpr (ViscousFluxType == ViscousFluxEnum::None) {
       const Device::View<
           const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
@@ -909,13 +910,13 @@ struct VolumeElementVariableGradientDevice {
           variable_volume_gradient_basis_function_coefficient =
               volume_element_solver.variable_volume_gradient_basis_function_coefficient_.view(
                   element_index, volume_element_solver.number_);
-      for (Isize m = 0; m < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension; m++) {
-        Real sum = 0.0_r;
-        for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
-          sum += variable_volume_gradient_basis_function_coefficient(m, n) *
-                 volume_element_mesh.nodal_basis_function_(quadrature_sequence, n);
+      for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
+        const Real basis_value = volume_element_mesh.nodal_basis_function_(quadrature_sequence, n);
+#pragma unroll
+        for (Isize m = 0; m < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension; m++) {
+          quadrature_node_conserved_variable_gradient(m) +=
+              variable_volume_gradient_basis_function_coefficient(m, n) * basis_value;
         }
-        quadrature_node_conserved_variable_gradient(m) = sum;
       }
     } else {
       const Device::View<
@@ -924,13 +925,13 @@ struct VolumeElementVariableGradientDevice {
           variable_gradient_basis_function_coefficient =
               volume_element_solver.variable_gradient_basis_function_coefficient_.view(element_index,
                                                                                        volume_element_solver.number_);
-      for (Isize m = 0; m < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension; m++) {
-        Real sum = 0.0_r;
-        for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
-          sum += variable_gradient_basis_function_coefficient(m, n) *
-                 volume_element_mesh.nodal_basis_function_(quadrature_sequence, n);
+      for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
+        const Real basis_value = volume_element_mesh.nodal_basis_function_(quadrature_sequence, n);
+#pragma unroll
+        for (Isize m = 0; m < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension; m++) {
+          quadrature_node_conserved_variable_gradient(m) +=
+              variable_gradient_basis_function_coefficient(m, n) * basis_value;
         }
-        quadrature_node_conserved_variable_gradient(m) = sum;
       }
     }
   }
