@@ -202,15 +202,15 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::copyVolumeElem
       if (i >= this->number_) {
         return;
       }
-      const Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                                        VolumeElementTrait::kAllBasisFunctionNumber>>
+      const Device::View<
+          Device::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>>
           variable_basis_function_coefficient = this->variable_basis_function_coefficient_.view(i, this->number_);
-      Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                                  VolumeElementTrait::kAllBasisFunctionNumber>>
+      Device::View<
+          Device::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>>
           variable_basis_function_coefficient_last =
               this->variable_basis_function_coefficient_last_.view(i, this->number_);
       for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-        for (Isize n = 0; n < VolumeElementTrait::kAllBasisFunctionNumber; n++) {
+        for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
           variable_basis_function_coefficient_last(m, n) = variable_basis_function_coefficient(m, n);
         }
       }
@@ -233,7 +233,7 @@ template <bool IsSubtract, int ComponentCount>
 inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::addAdjacencyQuadratureProjection(
     const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
     const Eigen::Matrix<Real, ComponentCount, VolumeElementTrait::kAllAdjacencyQuadratureNumber>& adjacency_quadrature,
-    Eigen::Matrix<Real, ComponentCount, VolumeElementTrait::kAllBasisFunctionNumber>& residual) const {
+    Eigen::Matrix<Real, ComponentCount, VolumeElementTrait::kBasisFunctionNumber>& residual) const {
   static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I> {
     const Eigen::Map<const Eigen::Matrix<Real, VolumeElementTrait::kPerAdjacencyQuadratureNumber[I],
                                          VolumeElementTrait::kPerAdjacencyNodeNumber[I]>>
@@ -263,7 +263,7 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVo
     const TimeIntegration<SimulationControl>& time_integration, const int rk_step) {
   tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
-      Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>&
+      Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>&
           variable_residual = this->variable_residual_(i);
       this->template addAdjacencyQuadratureProjection<true>(volume_element_mesh,
                                                             this->variable_adjacency_quadrature_(i), variable_residual);
@@ -304,7 +304,7 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::ad
     const Device::Array<Device::Matrix<Real, ComponentCount, VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
                         Device::Dynamic, 1>& adjacency_quadrature_array,
     const Isize component_base,
-    Device::SharedMatrix<Real, BatchSize, VolumeElementTrait::kAllBasisFunctionNumber, ElementBlock>& shared_residual)
+    Device::SharedMatrix<Real, BatchSize, VolumeElementTrait::kBasisFunctionNumber, ElementBlock>& shared_residual)
     const {
   for (Usize face = 0; face < VolumeElementTrait::kAdjacencyNumber; face++) {
     const Isize quadrature_start = VolumeElementTrait::kAdjacencyQuadratureSequence[face];
@@ -349,9 +349,9 @@ inline void
 VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeElementBasisFunctionCoefficient(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
     const TimeIntegration<SimulationControl>& time_integration, const int rk_step) {
-  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kAllBasisFunctionNumber>;
+  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
   using SharedResidual = Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
-                                              VolumeElementTrait::kAllBasisFunctionNumber, WorkGroup::kElementBlock>;
+                                              VolumeElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   const Real coeff_last = TimeIntegration<SimulationControl>::kStepCoefficients[static_cast<Usize>(rk_step)][0];
   const Real coeff_current = TimeIntegration<SimulationControl>::kStepCoefficients[static_cast<Usize>(rk_step)][1];
   const Real coeff_rhs = TimeIntegration<SimulationControl>::kStepCoefficients[static_cast<Usize>(rk_step)][2];
@@ -364,9 +364,9 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeEl
       const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>* self = this;
       if (work_item.isValid()) {
         const Device::View<const Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                                                VolumeElementTrait::kAllBasisFunctionNumber>>
+                                                VolumeElementTrait::kBasisFunctionNumber>>
             variable_residual = self->variable_residual_.view(work_item.element_index_, this->number_);
-        for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kAllBasisFunctionNumber;
+        for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
              basis_index += WorkGroup::kThreadPerElement) {
           for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
             shared_residual(component, basis_index) = variable_residual(component, basis_index);
@@ -382,7 +382,7 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeEl
                                                   VolumeElementTrait::kQuadratureNumber>>
               variable_source_quadrature =
                   self->variable_source_quadrature_.view(work_item.element_index_, this->number_);
-          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kAllBasisFunctionNumber;
+          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
                basis_index += WorkGroup::kThreadPerElement) {
             Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> source_sums;
             source_sums.setZero();
@@ -403,22 +403,22 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeEl
         work_item.barrier();
       }
       if (work_item.isValid()) {
-        Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                                    VolumeElementTrait::kAllBasisFunctionNumber>>
+        Device::View<
+            Device::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>>
             variable_residual = this->variable_residual_.view(work_item.element_index_, this->number_);
-        Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                                    VolumeElementTrait::kAllBasisFunctionNumber>>
+        Device::View<
+            Device::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>>
             variable_basis_function_coefficient =
                 this->variable_basis_function_coefficient_.view(work_item.element_index_, this->number_);
         const Device::View<const Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                                                VolumeElementTrait::kAllBasisFunctionNumber>>
+                                                VolumeElementTrait::kBasisFunctionNumber>>
             variable_basis_function_coefficient_last =
                 self->variable_basis_function_coefficient_last_.view(work_item.element_index_, this->number_);
-        const Device::View<const Device::Matrix<Real, VolumeElementTrait::kAllBasisFunctionNumber,
-                                                VolumeElementTrait::kAllBasisFunctionNumber>>
+        const Device::View<const Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber,
+                                                VolumeElementTrait::kBasisFunctionNumber>>
             local_mass_matrix_inverse =
                 volume_element_mesh.local_mass_matrix_inverse_.view(work_item.element_index_, this->number_);
-        for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kAllBasisFunctionNumber;
+        for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
              basis_index += WorkGroup::kThreadPerElement) {
           for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
             variable_residual(component, basis_index) = shared_residual(component, basis_index);
@@ -458,12 +458,11 @@ VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementG
     const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh) {
   tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
-      const Eigen::Matrix<Real, VolumeElementTrait::kAllBasisFunctionNumber,
-                          VolumeElementTrait::kAllBasisFunctionNumber>& mass_inverse =
-          volume_element_mesh.local_mass_matrix_inverse_(i);
+      const Eigen::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber, VolumeElementTrait::kBasisFunctionNumber>&
+          mass_inverse = volume_element_mesh.local_mass_matrix_inverse_(i);
       // Project and lift while the residual is local to the element.
       Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                    VolumeElementTrait::kAllBasisFunctionNumber>
+                    VolumeElementTrait::kBasisFunctionNumber>
           variable_gradient_residual;
       variable_gradient_residual = -this->variable_volume_gradient_residual_(i);
       this->template addAdjacencyQuadratureProjection<false>(
@@ -499,7 +498,7 @@ VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementG
             const Eigen::Map<const Eigen::Vector<Isize, VolumeElementTrait::kPerAdjacencyNodeNumber[I]>> node_index(
                 VolumeElementTrait::kPerAdjacencyNodeIndex.data() + VolumeElementTrait::kAdjacencyNodeSequence[I]);
             Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                          VolumeElementTrait::kAllBasisFunctionNumber>
+                          VolumeElementTrait::kBasisFunctionNumber>
                 face_lifting;
             face_lifting.noalias() = projection * mass_inverse(node_index, Eigen::placeholders::all);
             this->variable_interface_gradient_basis_function_coefficient_(i)(
@@ -528,9 +527,9 @@ inline void Solver<SimulationControl>::updateGradientBasisFunctionCoefficient(co
 template <typename VolumeElementTrait, typename SimulationControl>
 inline sycl::event VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeElementBaseGradient(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh) {
-  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kAllBasisFunctionNumber>;
+  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
   using SharedResidual = Device::SharedMatrix<Real, SimulationControl::kDimension,
-                                              VolumeElementTrait::kAllBasisFunctionNumber, WorkGroup::kElementBlock>;
+                                              VolumeElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   return queue.submit([&](sycl::handler& cgh) -> void {
     sycl::local_accessor<Real, 1> shared_residual_buffer{sycl::range<1>{SharedResidual::kBufferSize}, cgh};
     cgh.parallel_for(WorkGroup::getNdRange(this->number_), [=, this](sycl::nd_item<1> index) -> void {
@@ -543,10 +542,10 @@ inline sycl::event VolumeElementSolverDevice<VolumeElementTrait, SimulationContr
         if (work_item.isValid()) {
           const Device::View<
               const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                   VolumeElementTrait::kAllBasisFunctionNumber>>
+                                   VolumeElementTrait::kBasisFunctionNumber>>
               volume_gradient_residual =
                   self->variable_volume_gradient_residual_.view(work_item.element_index_, this->number_);
-          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kAllBasisFunctionNumber;
+          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
                basis_index += WorkGroup::kThreadPerElement) {
             for (Isize local_component = 0; local_component < SimulationControl::kDimension; local_component++) {
               shared_residual(local_component, basis_index) =
@@ -559,16 +558,16 @@ inline sycl::event VolumeElementSolverDevice<VolumeElementTrait, SimulationContr
             work_item, volume_element_mesh, self->variable_volume_gradient_adjacency_quadrature_, component_base,
             shared_residual);
         if (work_item.isValid()) {
-          const Device::View<const Device::Matrix<Real, VolumeElementTrait::kAllBasisFunctionNumber,
-                                                  VolumeElementTrait::kAllBasisFunctionNumber>>
+          const Device::View<const Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber,
+                                                  VolumeElementTrait::kBasisFunctionNumber>>
               local_mass_matrix_inverse =
                   volume_element_mesh.local_mass_matrix_inverse_.view(work_item.element_index_, this->number_);
           Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                      VolumeElementTrait::kAllBasisFunctionNumber>>
+                                      VolumeElementTrait::kBasisFunctionNumber>>
               variable_volume_gradient_basis_function_coefficient =
                   this->variable_volume_gradient_basis_function_coefficient_.view(work_item.element_index_,
                                                                                   this->number_);
-          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kAllBasisFunctionNumber;
+          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
                basis_index += WorkGroup::kThreadPerElement) {
             Device::StaticVector<Real, SimulationControl::kDimension> mass_sums;
             Device::multiplySharedResidualByMassInverse(shared_residual, local_mass_matrix_inverse, basis_index,
@@ -579,7 +578,7 @@ inline sycl::event VolumeElementSolverDevice<VolumeElementTrait, SimulationContr
               if constexpr (IsNS<SimulationControl::kEquationModel>) {
                 Device::View<
                     Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                   VolumeElementTrait::kAllBasisFunctionNumber>>
+                                   VolumeElementTrait::kBasisFunctionNumber>>
                     variable_gradient_basis_function_coefficient =
                         this->variable_gradient_basis_function_coefficient_.view(work_item.element_index_,
                                                                                  this->number_);
@@ -600,9 +599,9 @@ inline sycl::event VolumeElementSolverDevice<VolumeElementTrait, SimulationContr
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeElementBR1Gradient(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh, const sycl::event& base_event) {
-  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kAllBasisFunctionNumber>;
+  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
   using SharedResidual = Device::SharedMatrix<Real, SimulationControl::kDimension,
-                                              VolumeElementTrait::kAllBasisFunctionNumber, WorkGroup::kElementBlock>;
+                                              VolumeElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
     cgh.depends_on(base_event);
     sycl::local_accessor<Real, 1> shared_residual_buffer{sycl::range<1>{SharedResidual::kBufferSize}, cgh};
@@ -614,7 +613,7 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
            component_base < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension;
            component_base += SimulationControl::kDimension) {
         if (work_item.isValid()) {
-          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kAllBasisFunctionNumber;
+          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
                basis_index += WorkGroup::kThreadPerElement) {
             for (Isize local_component = 0; local_component < SimulationControl::kDimension; local_component++) {
               shared_residual(local_component, basis_index) = 0.0_r;
@@ -626,20 +625,20 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
             work_item, volume_element_mesh, self->variable_interface_gradient_adjacency_quadrature_, component_base,
             shared_residual);
         if (work_item.isValid()) {
-          const Device::View<const Device::Matrix<Real, VolumeElementTrait::kAllBasisFunctionNumber,
-                                                  VolumeElementTrait::kAllBasisFunctionNumber>>
+          const Device::View<const Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber,
+                                                  VolumeElementTrait::kBasisFunctionNumber>>
               local_mass_matrix_inverse =
                   volume_element_mesh.local_mass_matrix_inverse_.view(work_item.element_index_, this->number_);
           Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                      VolumeElementTrait::kAllBasisFunctionNumber>>
+                                      VolumeElementTrait::kBasisFunctionNumber>>
               variable_interface_gradient_basis_function_coefficient =
                   this->variable_interface_gradient_basis_function_coefficient_.view(work_item.element_index_,
                                                                                      this->number_);
           Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                      VolumeElementTrait::kAllBasisFunctionNumber>>
+                                      VolumeElementTrait::kBasisFunctionNumber>>
               variable_gradient_basis_function_coefficient =
                   this->variable_gradient_basis_function_coefficient_.view(work_item.element_index_, this->number_);
-          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kAllBasisFunctionNumber;
+          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
                basis_index += WorkGroup::kThreadPerElement) {
             Device::StaticVector<Real, SimulationControl::kDimension> mass_sums;
             Device::multiplySharedResidualByMassInverse(shared_residual, local_mass_matrix_inverse, basis_index,
@@ -664,7 +663,7 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeElementBR2Gradient(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh, const sycl::event& base_event) {
-  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kAllBasisFunctionNumber>;
+  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
   using SharedFaceProjection =
       Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                            VolumeElementTrait::kMaxAdjacencyNodeNumber, WorkGroup::kElementBlock>;
@@ -714,8 +713,8 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
         }
         work_item.barrier();
         if (work_item.isValid()) {
-          const Device::View<const Device::Matrix<Real, VolumeElementTrait::kAllBasisFunctionNumber,
-                                                  VolumeElementTrait::kAllBasisFunctionNumber>>
+          const Device::View<const Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber,
+                                                  VolumeElementTrait::kBasisFunctionNumber>>
               local_mass_matrix_inverse =
                   volume_element_mesh.local_mass_matrix_inverse_.view(work_item.element_index_, this->number_);
           Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
@@ -724,10 +723,10 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
                   this->variable_interface_gradient_basis_function_coefficient_.view(work_item.element_index_,
                                                                                      this->number_);
           Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                      VolumeElementTrait::kAllBasisFunctionNumber>>
+                                      VolumeElementTrait::kBasisFunctionNumber>>
               variable_gradient_basis_function_coefficient =
                   this->variable_gradient_basis_function_coefficient_.view(work_item.element_index_, this->number_);
-          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kAllBasisFunctionNumber;
+          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
                basis_index += WorkGroup::kThreadPerElement) {
             Device::StaticVector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
                 lift_sums;
@@ -744,7 +743,7 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
               }
             }
             const Isize face_node = VolumeElementTrait::kVolumeToAdjacencyNodeIndex[static_cast<Usize>(
-                static_cast<Isize>(face) * VolumeElementTrait::kAllBasisFunctionNumber + basis_index)];
+                static_cast<Isize>(face) * VolumeElementTrait::kBasisFunctionNumber + basis_index)];
             if (face_node >= 0) {
               const Isize trace_column = node_start + face_node;
 #pragma unroll
@@ -808,7 +807,7 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeV
           -> Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> {
         for (Isize i = range.begin(); i != range.end(); i++) {
           const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                              VolumeElementTrait::kAllBasisFunctionNumber>
+                              VolumeElementTrait::kBasisFunctionNumber>
               derivative = this->variable_residual_(i) * volume_element_mesh.local_mass_matrix_inverse_(i);
           const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kQuadratureNumber>
               quadrature_node_residual = derivative * volume_element_mesh.nodal_basis_function_.transpose();
@@ -854,10 +853,10 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
               }
               const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>* self = this;
               const Device::View<const Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                                                      VolumeElementTrait::kAllBasisFunctionNumber>>
+                                                      VolumeElementTrait::kBasisFunctionNumber>>
                   variable_residual = self->variable_residual_.view(i, this->number_);
-              const Device::View<const Device::Matrix<Real, VolumeElementTrait::kAllBasisFunctionNumber,
-                                                      VolumeElementTrait::kAllBasisFunctionNumber>>
+              const Device::View<const Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber,
+                                                      VolumeElementTrait::kBasisFunctionNumber>>
                   local_mass_matrix_inverse = volume_element_mesh.local_mass_matrix_inverse_.view(i, this->number_);
               const Device::View<const Device::Vector<Real, VolumeElementTrait::kQuadratureNumber>> weights =
                   volume_element_mesh.jacobian_determinant_multiply_weight_.view(i, this->number_);
@@ -866,10 +865,10 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
                 element_volume += weights(q);
               }
               for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-                Device::StaticVector<Real, VolumeElementTrait::kAllBasisFunctionNumber> derivative;
-                for (Isize n = 0; n < VolumeElementTrait::kAllBasisFunctionNumber; n++) {
+                Device::StaticVector<Real, VolumeElementTrait::kBasisFunctionNumber> derivative;
+                for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
                   Real coefficient = 0.0_r;
-                  for (Isize k = 0; k < VolumeElementTrait::kAllBasisFunctionNumber; k++) {
+                  for (Isize k = 0; k < VolumeElementTrait::kBasisFunctionNumber; k++) {
                     coefficient += variable_residual(m, k) * local_mass_matrix_inverse(k, n);
                   }
                   derivative(n) = coefficient;
@@ -877,7 +876,7 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
                 Real integral = 0.0_r;
                 for (Isize q = 0; q < VolumeElementTrait::kQuadratureNumber; q++) {
                   Real value = 0.0_r;
-                  for (Isize k = 0; k < VolumeElementTrait::kAllBasisFunctionNumber; k++) {
+                  for (Isize k = 0; k < VolumeElementTrait::kBasisFunctionNumber; k++) {
                     value += derivative(k) * volume_element_mesh.nodal_basis_function_(q, k);
                   }
                   integral += weights(q) * sycl::fabs(value);
@@ -929,7 +928,7 @@ inline void SolverDevice<SimulationControl>::computeMeanAbsoluteResidual(const M
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::transferVolumeElementCoefficientToHost(
     VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver) {
-  Utils::transferToHost<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>(
+  Utils::transferToHost<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>(
       this->variable_basis_function_coefficient_, volume_element_solver.variable_basis_function_coefficient_);
 }
 

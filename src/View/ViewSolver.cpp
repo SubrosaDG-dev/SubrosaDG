@@ -330,15 +330,14 @@ AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>::computeAdj
   const AdjacencyParent& parent = adjacency_element_mesh.left_parent_(element_index);
   const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
       solver.*Solver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
-  const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>&
+  const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>&
       variable_basis_function_coefficient = volume_element_solver.variable_basis_function_coefficient_(parent.index_);
   Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, AdjacencyElementTrait::kAllNodeNumber>
       all_conserved_variable;
   Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                 AdjacencyElementTrait::kAllNodeNumber>
       all_conserved_variable_gradient;
-  const Isize node_start =
-      VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(parent.adjacency_sequence_)];
+  const Isize node_start = VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(parent.adjacency_sequence_)];
   for (Isize i = 0; i < AdjacencyElementTrait::kAllNodeNumber; i++) {
     const Isize volume_node = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_start + i)];
     all_conserved_variable.col(i) = variable_basis_function_coefficient.col(volume_node);

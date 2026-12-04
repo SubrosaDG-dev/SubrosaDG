@@ -41,7 +41,7 @@ struct InitialCondition {
   static void getVariableBasisFunctionCoefficient(
       const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
       Eigen::Array<
-          Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>,
+          Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>,
           Eigen::Dynamic, 1>& variable_basis_function_coefficient,
       std::stringstream& raw_binary_ss) {
     if constexpr (SimulationControl::kInitialCondition == InitialConditionEnum::Function) {
@@ -72,7 +72,7 @@ struct InitialCondition {
       for (Isize i = 0; i < volume_element_mesh.number_; i++) {
         raw_binary_ss.read(
             reinterpret_cast<char*>(variable_basis_function_coefficient(i).data()),
-            SimulationControl::kConservedVariableNumber * VolumeElementTrait::kAllBasisFunctionNumber * kRealSize);
+            SimulationControl::kConservedVariableNumber * VolumeElementTrait::kBasisFunctionNumber * kRealSize);
       }
     } else if constexpr (SimulationControl::kInitialCondition == InitialConditionEnum::LowOrder) {
       constexpr int kLowOrderBasisFunctionNumber{
@@ -162,8 +162,7 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::tr
   if constexpr (SimulationControl::kSourceTerm == SourceTermEnum::Boussinesq) {
     this->variable_source_quadrature_.resize(this->number_);
   }
-  Utils::transferToDevice<Real, SimulationControl::kConservedVariableNumber,
-                          VolumeElementTrait::kAllBasisFunctionNumber>(
+  Utils::transferToDevice<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>(
       volume_element_solver.variable_basis_function_coefficient_, this->variable_basis_function_coefficient_);
   Utils::transferToDevice<Real, SimulationControl::kDimension, VolumeElementTrait::kAllNodeNumber>(
       volume_element_solver.variable_rotation_velocity_coefficient_, this->variable_rotation_velocity_coefficient_);

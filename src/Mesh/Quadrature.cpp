@@ -16,7 +16,6 @@
 #include <gmsh.h>
 
 #include <Eigen/Core>
-#include <cmath>
 #include <format>
 #include <utility>
 #include <vector>
@@ -33,7 +32,7 @@ struct GaussLegendre {
     const Isize beta = 0;
     std::vector<Real> points = Jacobi::roots(degree, alpha, beta);
     std::vector<Real> weights(static_cast<Usize>(degree), 0.0_r);
-    const Real factor = std::pow(2, alpha + beta + 1) * gamma(alpha + degree + 1) * gamma(beta + degree + 1) /
+    const Real factor = power(2, alpha + beta + 1) * gamma(alpha + degree + 1) * gamma(beta + degree + 1) /
                         (gamma(degree + 1) * gamma(alpha + beta + degree + 1));
     for (Isize i = 0; i < degree; i++) {
       const Real pp = (degree + alpha + beta + 1) *
@@ -53,7 +52,7 @@ struct GaussLobattoLegendre {
     points.insert(points.begin(), -1.0_r);
     points.push_back(1.0_r);
     std::vector<Real> weights(static_cast<Usize>(degree), 0.0_r);
-    const Real factor = std::pow(2, alpha + beta + 1) * gamma(alpha + degree) * gamma(beta + degree) /
+    const Real factor = power(2, alpha + beta + 1) * gamma(alpha + degree) * gamma(beta + degree) /
                         ((degree - 1) * gamma(degree) * gamma(alpha + beta + degree + 1));
     for (Isize i = 0; i < degree; i++) {
       const Real s = Jacobi::value(degree - 1, alpha, beta, points[static_cast<Usize>(i)]);
@@ -72,7 +71,7 @@ struct GaussRadauLegendre {
     std::vector<Real> points = Jacobi::roots(degree - 1, alpha, beta + 1);
     points.insert(points.begin(), -1.0_r);
     std::vector<Real> weights(static_cast<Usize>(degree), 0.0_r);
-    const Real factor = std::pow(2, alpha + beta) * gamma(alpha + degree) * gamma(beta + degree) /
+    const Real factor = power(2, alpha + beta) * gamma(alpha + degree) * gamma(beta + degree) /
                         ((beta + degree) * gamma(degree) * gamma(alpha + beta + degree + 1));
     for (Isize i = 0; i < degree; i++) {
       const Real s = Jacobi::value(degree - 1, alpha, beta, points[static_cast<Usize>(i)]);
