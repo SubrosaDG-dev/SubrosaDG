@@ -817,7 +817,7 @@ AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFro
       if ((local_coordinate.array().abs() > 1.0_r + reference_tolerance).any()) {
         continue;
       }
-      Eigen::Vector<Real, AdjacencyElementTrait::kAllBasisFunctionNumber> basis_function_value;
+      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_value;
       this->computeLagrangeValue(local_coordinate, basis_function_value);
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1> projected_coordinate =
           this->node_coordinate_(candidate) * basis_function_value;
@@ -928,7 +928,7 @@ AdjacencyElementMeshDevice<AdjacencyElementTrait>::getAdjacencyOppositeElementIn
       if (!valid_local_coordinate) {
         continue;
       }
-      Device::StaticVector<Real, AdjacencyElementTrait::kAllBasisFunctionNumber> basis_function_value;
+      Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_value;
       this->computeLagrangeValue(local_coordinate, basis_function_value);
       const Device::View<
           const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>>
@@ -956,8 +956,8 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
     const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
     Eigen::Vector<Real, AdjacencyElementTrait::kDimension>& adjacency_local_coordinate,
     const Isize element_index) const {
-  Eigen::Vector<Real, AdjacencyElementTrait::kAllBasisFunctionNumber> basis_function_value;
-  Eigen::Matrix<Real, AdjacencyElementTrait::kDimension, AdjacencyElementTrait::kAllBasisFunctionNumber>
+  Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_value;
+  Eigen::Matrix<Real, AdjacencyElementTrait::kDimension, AdjacencyElementTrait::kBasisFunctionNumber>
       basis_function_gradient_value;
   Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1> difference_vector;
   Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension> jacobian;
@@ -999,8 +999,8 @@ AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyElementLocalC
     const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
     Device::StaticVector<Real, AdjacencyElementTrait::kDimension>& adjacency_local_coordinate,
     const Isize element_index) const {
-  Device::StaticVector<Real, AdjacencyElementTrait::kAllBasisFunctionNumber> basis_function_value;
-  Device::StaticMatrix<Real, AdjacencyElementTrait::kDimension, AdjacencyElementTrait::kAllBasisFunctionNumber>
+  Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_value;
+  Device::StaticMatrix<Real, AdjacencyElementTrait::kDimension, AdjacencyElementTrait::kBasisFunctionNumber>
       basis_function_gradient_value;
   Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1> difference_vector;
   Device::StaticMatrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension> jacobian;

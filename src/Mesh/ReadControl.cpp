@@ -244,9 +244,8 @@ struct VolumeElementMesh : ElementMesh<VolumeElementTrait>,
   Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kQuadratureNumber>,
                Eigen::Dynamic, 1>
       quadrature_node_coordinate_;
-  Eigen::Array<
-      Eigen::Matrix<Real, VolumeElementTrait::kAllBasisFunctionNumber, VolumeElementTrait::kAllBasisFunctionNumber>,
-      Eigen::Dynamic, 1>
+  Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber, VolumeElementTrait::kBasisFunctionNumber>,
+               Eigen::Dynamic, 1>
       local_mass_matrix_inverse_;
   Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension,
                              VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>,
@@ -286,7 +285,7 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
                 Device::Dynamic, 1>
       quadrature_node_coordinate_;
   Device::Array<
-      Device::Matrix<Real, VolumeElementTrait::kAllBasisFunctionNumber, VolumeElementTrait::kAllBasisFunctionNumber>,
+      Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber, VolumeElementTrait::kBasisFunctionNumber>,
       Device::Dynamic, 1>
       local_mass_matrix_inverse_;
   Device::Array<Device::Matrix<Real, VolumeElementTrait::kDimension,
@@ -317,9 +316,8 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
     Utils::transferToDevice<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kQuadratureNumber>(
         volume_element_mesh.quadrature_node_coordinate_, this->quadrature_node_coordinate_);
     this->local_mass_matrix_inverse_.resize(volume_element_mesh.number_);
-    Utils::transferToDevice<Real, VolumeElementTrait::kAllBasisFunctionNumber,
-                            VolumeElementTrait::kAllBasisFunctionNumber>(volume_element_mesh.local_mass_matrix_inverse_,
-                                                                         this->local_mass_matrix_inverse_);
+    Utils::transferToDevice<Real, VolumeElementTrait::kBasisFunctionNumber, VolumeElementTrait::kBasisFunctionNumber>(
+        volume_element_mesh.local_mass_matrix_inverse_, this->local_mass_matrix_inverse_);
     this->jacobian_transpose_inverse_multiply_determinate_and_weight_.resize(volume_element_mesh.number_);
     Utils::transferToDevice<Real, VolumeElementTrait::kDimension,
                             VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>(
@@ -376,9 +374,10 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
 
   Eigen::Array<Eigen::Vector<Isize, AdjacencyElementTrait::kQuadratureNumber>, Eigen::Dynamic, 1>
       interface_opposite_element_index_;
-  Eigen::Array<Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>,
-               Eigen::Dynamic, 1>
-      interface_volume_local_coordinate_;
+  Eigen::Array<
+      Eigen::Matrix<Real, AdjacencyElementTrait::kBasisFunctionNumber, AdjacencyElementTrait::kQuadratureNumber>,
+      Eigen::Dynamic, 1>
+      interface_basis_function_;
 
   // for 1d interface elements
   Eigen::Array<Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>, Eigen::Dynamic, 1> center_node_coordinate_;
@@ -473,9 +472,10 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
 
   Device::Array<Device::Vector<Isize, AdjacencyElementTrait::kQuadratureNumber>, Device::Dynamic, 1>
       interface_opposite_element_index_;
-  Device::Array<Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>,
-                Device::Dynamic, 1>
-      interface_volume_local_coordinate_;
+  Device::Array<
+      Device::Matrix<Real, AdjacencyElementTrait::kBasisFunctionNumber, AdjacencyElementTrait::kQuadratureNumber>,
+      Device::Dynamic, 1>
+      interface_basis_function_;
 
   // for 1d interface elements
   Device::Array<Device::Vector<Real, AdjacencyElementTrait::kDimension + 1>, Device::Dynamic, 1>
@@ -549,9 +549,10 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
     this->interface_opposite_element_index_.resize(2 * adjacency_element_mesh.interface_number_);
     Utils::transferToDevice<Isize, AdjacencyElementTrait::kQuadratureNumber, 1>(
         adjacency_element_mesh.interface_opposite_element_index_, this->interface_opposite_element_index_);
-    this->interface_volume_local_coordinate_.resize(2 * adjacency_element_mesh.interface_number_);
-    Utils::transferToDevice<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>(
-        adjacency_element_mesh.interface_volume_local_coordinate_, this->interface_volume_local_coordinate_);
+    this->interface_basis_function_.resize(2 * adjacency_element_mesh.interface_number_);
+    Utils::transferToDevice<Real, AdjacencyElementTrait::kBasisFunctionNumber,
+                            AdjacencyElementTrait::kQuadratureNumber>(adjacency_element_mesh.interface_basis_function_,
+                                                                      this->interface_basis_function_);
     this->center_node_coordinate_.resize(2 * adjacency_element_mesh.interface_number_);
     Utils::transferToDevice<Real, AdjacencyElementTrait::kDimension + 1, 1>(
         adjacency_element_mesh.center_node_coordinate_, this->center_node_coordinate_);

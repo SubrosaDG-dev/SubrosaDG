@@ -67,7 +67,7 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::readVolu
   for (Isize i = 0; i < this->number_; i++) {
     raw_binary_ss.read(
         reinterpret_cast<char*>(this->variable_basis_function_coefficient_(i).data()),
-        SimulationControl::kConservedVariableNumber * VolumeElementTrait::kAllBasisFunctionNumber * kRealSize);
+        SimulationControl::kConservedVariableNumber * VolumeElementTrait::kBasisFunctionNumber * kRealSize);
   }
 }
 
@@ -90,7 +90,7 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::writeVol
   for (Isize i = 0; i < this->number_; i++) {
     raw_binary_ss.write(
         reinterpret_cast<const char*>(this->variable_basis_function_coefficient_(i).data()),
-        SimulationControl::kConservedVariableNumber * VolumeElementTrait::kAllBasisFunctionNumber * kRealSize);
+        SimulationControl::kConservedVariableNumber * VolumeElementTrait::kBasisFunctionNumber * kRealSize);
   }
 }
 

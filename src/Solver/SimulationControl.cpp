@@ -1147,8 +1147,7 @@ struct ElementTrait {
   static constexpr int kGmshTypeNumber{getElementGmshTypeNumber<ElementType, PolynomialOrder>()};
   static constexpr int kBasicNodeNumber{getElementNodeNumber<ElementType, 1>()};
   static constexpr int kAllNodeNumber{getElementNodeNumber<ElementType, PolynomialOrder>()};
-  static constexpr int kP1BasisFunctionNumber{getElementBasisFunctionNumber<ElementType, 1>()};
-  static constexpr int kAllBasisFunctionNumber{getElementBasisFunctionNumber<ElementType, PolynomialOrder>()};
+  static constexpr int kBasisFunctionNumber{getElementBasisFunctionNumber<ElementType, PolynomialOrder>()};
   static constexpr int kVtkElementNumber{getElementVtkElementNumber<ElementType>()};
   static constexpr int kVtkAllNodeNumber{getElementVtkAllNodeNumber<ElementType, PolynomialOrder>()};
 };
@@ -1173,8 +1172,7 @@ struct VolumeElementTrait : ElementTrait<ElementType, PolynomialOrder> {
       getVolumeElementPerAdjacencyQuadratureNumber<ElementType, PolynomialOrder>()};
   static constexpr std::array<Isize, kAllAdjacencyNodeNumber> kPerAdjacencyNodeIndex{
       getVolumeElementPerAdjacencyNodeIndex<ElementType, PolynomialOrder>()};
-  static constexpr std::array<int,
-                              kAdjacencyNumber * ElementTrait<ElementType, PolynomialOrder>::kAllBasisFunctionNumber>
+  static constexpr std::array<int, kAdjacencyNumber * ElementTrait<ElementType, PolynomialOrder>::kBasisFunctionNumber>
       kVolumeToAdjacencyNodeIndex{getVolumeElementToAdjacencyNodeIndex<ElementType, PolynomialOrder>()};
   static constexpr std::array<int, kAdjacencyNumber + 1> kAdjacencyNodeSequence{
       getVolumeElementAdjacencyNodeSequence<ElementType, PolynomialOrder>()};

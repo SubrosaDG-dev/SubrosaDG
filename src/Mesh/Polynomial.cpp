@@ -26,6 +26,14 @@
 
 namespace SubrosaDG {
 
+inline Real power(const Real x, const Isize exponent) {
+  Real result = 1.0_r;
+  for (Isize i = 0; i < exponent; i++) {
+    result *= x;
+  }
+  return result;
+}
+
 Real gamma(const Isize n) {
   Real result = static_cast<Real>(n - 1);
   for (Isize i = n - 2; i > 0; i--) {
@@ -98,7 +106,7 @@ struct Bernstein {
     for (Isize i = 1; i <= index; i++) {
       coefficient *= static_cast<Real>(PolynomialOrder - i + 1) / static_cast<Real>(i);
     }
-    return coefficient * std::pow(coordinate, index) * std::pow(1.0_r - coordinate, PolynomialOrder - index);
+    return coefficient * power(coordinate, index) * power(1.0_r - coordinate, PolynomialOrder - index);
   }
 };
 

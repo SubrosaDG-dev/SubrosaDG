@@ -125,11 +125,11 @@ struct VolumeElementSolverBase;
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementSolverBase<VolumeElementTrait, SimulationControl, EquationModelEnum::Euler> {
   Eigen::Array<
-      Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>,
+      Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>,
       Eigen::Dynamic, 1>
       variable_basis_function_coefficient_last_;
   Eigen::Array<
-      Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>,
+      Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>,
       Eigen::Dynamic, 1>
       variable_basis_function_coefficient_;
 
@@ -139,7 +139,7 @@ struct VolumeElementSolverBase<VolumeElementTrait, SimulationControl, EquationMo
       variable_adjacency_quadrature_;
 
   Eigen::Array<
-      Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>,
+      Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>,
       Eigen::Dynamic, 1>
       variable_residual_;
 
@@ -152,7 +152,7 @@ template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementSolverBase<VolumeElementTrait, SimulationControl, EquationModelEnum::NS>
     : VolumeElementSolverBase<VolumeElementTrait, SimulationControl, EquationModelEnum::Euler> {
   Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                             VolumeElementTrait::kAllBasisFunctionNumber>,
+                             VolumeElementTrait::kBasisFunctionNumber>,
                Eigen::Dynamic, 1>
       variable_gradient_basis_function_coefficient_;
 };
@@ -164,11 +164,11 @@ struct VolumeElementSolverDeviceBase;
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementSolverDeviceBase<VolumeElementTrait, SimulationControl, EquationModelEnum::Euler> {
   Device::Array<
-      Device::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>,
+      Device::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>,
       Device::Dynamic, 1>
       variable_basis_function_coefficient_last_;
   Device::Array<
-      Device::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>,
+      Device::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>,
       Device::Dynamic, 1>
       variable_basis_function_coefficient_;
 
@@ -178,7 +178,7 @@ struct VolumeElementSolverDeviceBase<VolumeElementTrait, SimulationControl, Equa
       variable_adjacency_quadrature_;
 
   Device::Array<
-      Device::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kAllBasisFunctionNumber>,
+      Device::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>,
       Device::Dynamic, 1>
       variable_residual_;
 
@@ -191,7 +191,7 @@ template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementSolverDeviceBase<VolumeElementTrait, SimulationControl, EquationModelEnum::NS>
     : VolumeElementSolverDeviceBase<VolumeElementTrait, SimulationControl, EquationModelEnum::Euler> {
   Device::Array<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                               VolumeElementTrait::kAllBasisFunctionNumber>,
+                               VolumeElementTrait::kBasisFunctionNumber>,
                 Device::Dynamic, 1>
       variable_gradient_basis_function_coefficient_;
 };
@@ -203,12 +203,12 @@ struct VolumeElementGradientSolver;
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, ViscousFluxEnum::None> {
   Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                             VolumeElementTrait::kAllBasisFunctionNumber>,
+                             VolumeElementTrait::kBasisFunctionNumber>,
                Eigen::Dynamic, 1>
       variable_volume_gradient_basis_function_coefficient_;
 
   Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                             VolumeElementTrait::kAllBasisFunctionNumber>,
+                             VolumeElementTrait::kBasisFunctionNumber>,
                Eigen::Dynamic, 1>
       variable_volume_gradient_residual_;
   Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
@@ -221,7 +221,7 @@ template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, ViscousFluxEnum::BR1>
     : VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, ViscousFluxEnum::None> {
   Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                             VolumeElementTrait::kAllBasisFunctionNumber>,
+                             VolumeElementTrait::kBasisFunctionNumber>,
                Eigen::Dynamic, 1>
       variable_interface_gradient_basis_function_coefficient_;
 
@@ -252,12 +252,12 @@ struct VolumeElementGradientSolverDevice;
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, ViscousFluxEnum::None> {
   Device::Array<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                               VolumeElementTrait::kAllBasisFunctionNumber>,
+                               VolumeElementTrait::kBasisFunctionNumber>,
                 Device::Dynamic, 1>
       variable_volume_gradient_basis_function_coefficient_;
 
   Device::Array<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                               VolumeElementTrait::kAllBasisFunctionNumber>,
+                               VolumeElementTrait::kBasisFunctionNumber>,
                 Device::Dynamic, 1>
       variable_volume_gradient_residual_;
   Device::Array<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
@@ -270,7 +270,7 @@ template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, ViscousFluxEnum::BR1>
     : VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, ViscousFluxEnum::None> {
   Device::Array<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                               VolumeElementTrait::kAllBasisFunctionNumber>,
+                               VolumeElementTrait::kBasisFunctionNumber>,
                 Device::Dynamic, 1>
       variable_interface_gradient_basis_function_coefficient_;
 
@@ -409,7 +409,7 @@ struct VolumeElementSolver : VolumeElementSolverData<VolumeElementTrait, Simulat
       const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
       const Eigen::Matrix<Real, ComponentCount, VolumeElementTrait::kAllAdjacencyQuadratureNumber>&
           adjacency_quadrature,
-      Eigen::Matrix<Real, ComponentCount, VolumeElementTrait::kAllBasisFunctionNumber>& residual) const;
+      Eigen::Matrix<Real, ComponentCount, VolumeElementTrait::kBasisFunctionNumber>& residual) const;
 
   inline void updateVolumeElementBasisFunctionCoefficient(
       const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
@@ -458,7 +458,7 @@ struct VolumeElementSolverDevice : VolumeElementSolverDataDevice<VolumeElementTr
       const Device::Array<Device::Matrix<Real, ComponentCount, VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
                           Device::Dynamic, 1>& adjacency_quadrature_array,
       /*const*/ Isize component_base,
-      Device::SharedMatrix<Real, BatchSize, VolumeElementTrait::kAllBasisFunctionNumber, ElementBlock>& shared_residual)
+      Device::SharedMatrix<Real, BatchSize, VolumeElementTrait::kBasisFunctionNumber, ElementBlock>& shared_residual)
       const;
 
   inline void updateVolumeElementBasisFunctionCoefficient(

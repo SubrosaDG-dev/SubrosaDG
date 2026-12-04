@@ -669,10 +669,31 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementInte
   std::vector<std::size_t> interface_gmsh_tag(2 * static_cast<Usize>(this->interface_number_));
   std::vector<std::size_t> interface_node_tag(
       2 * static_cast<Usize>(this->interface_number_ * AdjacencyElementTrait::kAllNodeNumber));
+  const auto get_interface_sort_key = [&](const Isize tag) -> std::array<Isize, 4> {
+    const PerAdjacencyElementInformation<AdjacencyElementTrait>& adjacency_element_information =
+        adjacency_element_mesh_supplemental.information_map_.at(tag);
+    const Usize static_parent =
+        adjacency_element_information.parent_interior_condition_type_[0] == InteriorConditionEnum::Static ? 0 : 1;
+    const Usize rotate_parent = 1 - static_parent;
+    return {
+        adjacency_element_information.parent_gmsh_type_[static_parent],
+        adjacency_element_information.adjacency_sequence_[static_parent],
+        physical.gmsh_tag_to_element_physical_information_
+            .at(adjacency_element_information.parent_gmsh_tag_[static_parent])
+            .element_index_,
+        physical.gmsh_tag_to_element_physical_information_
+            .at(adjacency_element_information.parent_gmsh_tag_[rotate_parent])
+            .element_index_,
+    };
+  };
+  std::vector<Isize> sorted_interface_tag = adjacency_element_mesh_supplemental.interface_tag_;
+  std::sort(sorted_interface_tag.begin(), sorted_interface_tag.end(),
+            [&](const Isize left_tag, const Isize right_tag) -> bool {
+              return get_interface_sort_key(left_tag) < get_interface_sort_key(right_tag);
+            });
   for (Isize i = 0; i < this->interface_number_; i++) {
     const PerAdjacencyElementInformation<AdjacencyElementTrait>& adjacency_element_information =
-        adjacency_element_mesh_supplemental.information_map_.at(
-            adjacency_element_mesh_supplemental.interface_tag_[static_cast<Usize>(i)]);
+        adjacency_element_mesh_supplemental.information_map_.at(sorted_interface_tag[static_cast<Usize>(i)]);
     for (Usize parent = 0; parent < 2; parent++) {
       const bool is_static =
           adjacency_element_information.parent_interior_condition_type_[parent] == InteriorConditionEnum::Static;
@@ -738,7 +759,7 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementMesh
   this->normal_vector_.resize(this->number_);
   this->node_coordinate_initial_.resize(this->number_);
   this->interface_opposite_element_index_.resize(2 * this->interface_number_);
-  this->interface_volume_local_coordinate_.resize(2 * this->interface_number_);
+  this->interface_basis_function_.resize(2 * this->interface_number_);
   this->center_node_coordinate_.resize(2 * this->interface_number_);
   this->vertical_vector_.resize(2 * this->interface_number_);
   this->edge_normal_vector_.resize(2 * this->interface_number_);

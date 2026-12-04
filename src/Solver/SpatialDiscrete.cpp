@@ -126,9 +126,9 @@ template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::computeVolumeElementQuadrature(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
     [[maybe_unused]] const SourceTermDevice<SimulationControl>& source_term) {
-  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kAllBasisFunctionNumber>;
+  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
   constexpr Isize kQuadratureTile = WorkGroup::kThreadPerElement;
-  constexpr Isize kColumnsPerThread = WorkGroup::getColumnsPerThread(VolumeElementTrait::kAllBasisFunctionNumber);
+  constexpr Isize kColumnsPerThread = WorkGroup::getColumnsPerThread(VolumeElementTrait::kBasisFunctionNumber);
   using SharedFlux =
       Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                            kQuadratureTile, WorkGroup::kElementBlock>;
@@ -225,7 +225,7 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
 #pragma unroll
               for (Isize column_index = 0; column_index < kColumnsPerThread; column_index++) {
                 const Isize basis_index = work_item.local_thread_ + column_index * WorkGroup::kThreadPerElement;
-                if (basis_index < VolumeElementTrait::kAllBasisFunctionNumber) {
+                if (basis_index < VolumeElementTrait::kBasisFunctionNumber) {
                   const Real gradient_basis =
                       volume_element_mesh.nodal_gradient_basis_function_transpose_(basis_index, gradient_row);
 #pragma unroll
@@ -242,12 +242,12 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
         }
       }
       if (work_item.isValid()) {
-        Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                                    VolumeElementTrait::kAllBasisFunctionNumber>>
+        Device::View<
+            Device::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>>
             variable_residual = this->variable_residual_.view(work_item.element_index_, this->number_);
         for (Isize column_index = 0; column_index < kColumnsPerThread; column_index++) {
           const Isize basis_index = work_item.local_thread_ + column_index * WorkGroup::kThreadPerElement;
-          if (basis_index < VolumeElementTrait::kAllBasisFunctionNumber) {
+          if (basis_index < VolumeElementTrait::kBasisFunctionNumber) {
             for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
               variable_residual(component, basis_index) = residual_accumulator(component, column_index);
             }
@@ -278,12 +278,12 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeV
   tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
       Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                    VolumeElementTrait::kAllBasisFunctionNumber>& volume_gradient_residual =
+                    VolumeElementTrait::kBasisFunctionNumber>& volume_gradient_residual =
           this->variable_volume_gradient_residual_(i);
       volume_gradient_residual.setZero();
       for (Isize j = 0; j < VolumeElementTrait::kQuadratureNumber; j++) {
         Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_conserved_variable;
-        Eigen::Matrix<Real, SimulationControl::kDimension, VolumeElementTrait::kAllBasisFunctionNumber>
+        Eigen::Matrix<Real, SimulationControl::kDimension, VolumeElementTrait::kBasisFunctionNumber>
             weighted_gradient_basis;
         VolumeElementVariable<VolumeElementTrait, SimulationControl>::get(volume_element_mesh, *this,
                                                                           quadrature_node_conserved_variable, i, j);
@@ -322,9 +322,9 @@ inline void Solver<SimulationControl>::computeVolumeGradientQuadrature(const Mes
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::computeVolumeElementGradientQuadrature(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh) {
-  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kAllBasisFunctionNumber>;
+  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
   constexpr Isize kQuadratureTile = WorkGroup::kThreadPerElement;
-  constexpr Isize kColumnsPerThread = WorkGroup::getColumnsPerThread(VolumeElementTrait::kAllBasisFunctionNumber);
+  constexpr Isize kColumnsPerThread = WorkGroup::getColumnsPerThread(VolumeElementTrait::kBasisFunctionNumber);
   using SharedConserved = Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber, kQuadratureTile,
                                                WorkGroup::kElementBlock>;
   using SharedJacobian = Device::SharedMatrix<Real, SimulationControl::kDimension * SimulationControl::kDimension,
@@ -390,7 +390,7 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
 #pragma unroll
             for (Isize column_index = 0; column_index < kColumnsPerThread; column_index++) {
               const Isize basis_index = work_item.local_thread_ + column_index * WorkGroup::kThreadPerElement;
-              if (basis_index < VolumeElementTrait::kAllBasisFunctionNumber) {
+              if (basis_index < VolumeElementTrait::kBasisFunctionNumber) {
                 Device::StaticVector<Real, SimulationControl::kDimension> gradient_basis;
 #pragma unroll
                 for (Isize direction = 0; direction < SimulationControl::kDimension; direction++) {
@@ -420,12 +420,12 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
       }
       if (work_item.isValid()) {
         Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                    VolumeElementTrait::kAllBasisFunctionNumber>>
+                                    VolumeElementTrait::kBasisFunctionNumber>>
             volume_gradient_residual =
                 this->variable_volume_gradient_residual_.view(work_item.element_index_, this->number_);
         for (Isize column_index = 0; column_index < kColumnsPerThread; column_index++) {
           const Isize basis_index = work_item.local_thread_ + column_index * WorkGroup::kThreadPerElement;
-          if (basis_index < VolumeElementTrait::kAllBasisFunctionNumber) {
+          if (basis_index < VolumeElementTrait::kBasisFunctionNumber) {
             for (Isize gradient_component = 0;
                  gradient_component < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension;
                  gradient_component++) {
@@ -772,7 +772,7 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeI
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
   using SharedBufferMatrix =
       Device::SharedMatrix<Real, getAdjacencySharedRowNumber<SimulationControl>(),
-                           AdjacencyElementTrait::kAllBasisFunctionNumber, WorkGroup::kElementBlock>;
+                           AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
     sycl::local_accessor<Real, 1> shared_buffer{sycl::range<1>{SharedBufferMatrix::kBufferSize}, cgh};
     cgh.parallel_for(WorkGroup::getNdRange(this->interior_number_), [=, this](sycl::nd_item<1> index) -> void {
@@ -897,7 +897,7 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeB
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
   using SharedBufferMatrix =
       Device::SharedMatrix<Real, getAdjacencySharedRowNumber<SimulationControl>(),
-                           AdjacencyElementTrait::kAllBasisFunctionNumber, WorkGroup::kElementBlock>;
+                           AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
     sycl::local_accessor<Real, 1> shared_buffer{sycl::range<1>{SharedBufferMatrix::kBufferSize}, cgh};
     cgh.parallel_for(WorkGroup::getNdRange(this->boundary_number_), [=, this](sycl::nd_item<1> index) -> void {
@@ -999,7 +999,7 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeI
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
   using SharedBufferMatrix =
       Device::SharedMatrix<Real, getAdjacencySharedRowNumber<SimulationControl>(),
-                           AdjacencyElementTrait::kAllBasisFunctionNumber, WorkGroup::kElementBlock>;
+                           AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
     sycl::local_accessor<Real, 1> shared_buffer{sycl::range<1>{SharedBufferMatrix::kBufferSize}, cgh};
     cgh.parallel_for(WorkGroup::getNdRange(2 * this->interface_number_), [=, this](sycl::nd_item<1> index) -> void {
@@ -1401,9 +1401,8 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
   const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh =
       mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
-  using SharedConserved =
-      Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
-                           AdjacencyElementTrait::kAllBasisFunctionNumber, WorkGroup::kElementBlock>;
+  using SharedConserved = Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
+                                               AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
     sycl::local_accessor<Real, 1> shared_buffer{sycl::range<1>{SharedConserved::kBufferSize}, cgh};
     cgh.parallel_for(WorkGroup::getNdRange(this->interior_number_), [=, this](sycl::nd_item<1> index) -> void {
@@ -1494,7 +1493,7 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
   using SharedBufferMatrix =
       Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
-                           AdjacencyElementTrait::kAllBasisFunctionNumber, WorkGroup::kElementBlock>;
+                           AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
     sycl::local_accessor<Real, 1> shared_buffer{sycl::range<1>{SharedBufferMatrix::kBufferSize}, cgh};
     cgh.parallel_for(WorkGroup::getNdRange(this->boundary_number_), [=, this](sycl::nd_item<1> index) -> void {
@@ -1574,9 +1573,8 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
   const AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh =
       mesh.*MeshDevice<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
-  using SharedConserved =
-      Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
-                           AdjacencyElementTrait::kAllBasisFunctionNumber, WorkGroup::kElementBlock>;
+  using SharedConserved = Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
+                                               AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
     sycl::local_accessor<Real, 1> shared_buffer{sycl::range<1>{SharedConserved::kBufferSize}, cgh};
     cgh.parallel_for(WorkGroup::getNdRange(2 * this->interface_number_), [=, this](sycl::nd_item<1> index) -> void {
