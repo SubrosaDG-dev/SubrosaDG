@@ -373,10 +373,38 @@ struct ElementWorkGroup {
   }
 };
 
+template <int BasisFunctionNumber, int SharedRows = 0, int SharedCols = BasisFunctionNumber>
+consteval int getVolumeElementBlock() {
+  if constexpr (SharedRows > 0 && BasisFunctionNumber <= 64 &&
+                static_cast<Usize>(SharedRows * SharedCols * 8) * sizeof(Real) <= kSharedMemoryBudget) {
+    return 8;
+  } else {
+    return 4;
+  }
+}
+
+template <int BasisFunctionNumber, int SharedRows = 0, int SharedCols = BasisFunctionNumber>
+using VolumeWorkGroup = ElementWorkGroup<getVolumeElementBlock<BasisFunctionNumber, SharedRows, SharedCols>(),
+                                         (BasisFunctionNumber > 64) ? 64 : 32>;
+
+template <int ConservedNumber, int Dimension, int Cols, int ElementBlock>
+consteval int getGradientBatchSize() {
+  constexpr Usize kRowBytes = static_cast<Usize>(Cols * ElementBlock) * sizeof(Real);
+  if constexpr (static_cast<Usize>(ConservedNumber * Dimension) * kRowBytes <= kSharedMemoryBudget) {
+    return ConservedNumber * Dimension;
+  } else if constexpr (static_cast<Usize>(ConservedNumber) * kRowBytes <= kSharedMemoryBudget) {
+    return ConservedNumber;
+  } else if constexpr (static_cast<Usize>(Dimension) * kRowBytes <= kSharedMemoryBudget) {
+    return Dimension;
+  } else {
+    return 1;
+  }
+}
+
 template <int QuadratureNumber>
 consteval int getAdjacencyElementBlock() {
   if constexpr (QuadratureNumber == 1) {
-    return 32;
+    return 64;
   } else if constexpr (QuadratureNumber <= 8) {
     return 8;
   } else {
@@ -400,9 +428,6 @@ consteval int getAdjacencyThreadPerElement() {
     return 128;
   }
 }
-
-template <int BasisFunctionNumber>
-using VolumeWorkGroup = ElementWorkGroup<4, (BasisFunctionNumber > 64) ? 64 : 32>;
 
 template <int QuadratureNumber>
 using AdjacencyWorkGroup =

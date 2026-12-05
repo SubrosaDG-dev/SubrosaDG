@@ -41,6 +41,8 @@ const sycl::device kDevice = sycl::device(sycl::gpu_selector_v);
 
 sycl::queue queue(kDevice, sycl::property::queue::in_order{});
 
+inline constexpr Usize kSharedMemoryBudget{32768};
+
 inline namespace Literals {
 
 constexpr Real operator""_deg(long double x) { return static_cast<Real>(x) * kPi / 180.0_r; }
