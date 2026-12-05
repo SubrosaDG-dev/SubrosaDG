@@ -338,7 +338,8 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeEl
   if (this->number_ == 0) {
     return;
   }
-  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
+  using WorkGroup =
+      Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber, SimulationControl::kConservedVariableNumber>;
   using SharedResidual = Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
                                               VolumeElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   const Real coeff_last = TimeIntegration<SimulationControl>::kStepCoefficients[static_cast<Usize>(rk_step)][0];
@@ -492,9 +493,14 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
   if (this->number_ == 0) {
     return;
   }
-  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
-  using SharedResidual = Device::SharedMatrix<Real, SimulationControl::kDimension,
-                                              VolumeElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
+  using WorkGroup =
+      Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber,
+                              SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>;
+  constexpr Isize kBatchSize =
+      Device::getGradientBatchSize<SimulationControl::kConservedVariableNumber, SimulationControl::kDimension,
+                                   VolumeElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>();
+  using SharedResidual =
+      Device::SharedMatrix<Real, kBatchSize, VolumeElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
     sycl::local_accessor<Real, 1> shared_residual_buffer{sycl::range<1>{SharedResidual::kBufferSize}, cgh};
     cgh.parallel_for(WorkGroup::getNdRange(this->number_), [=, this](sycl::nd_item<1> index) -> void {
@@ -503,7 +509,7 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
       const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>* self = this;
       for (Isize component_base = 0;
            component_base < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension;
-           component_base += SimulationControl::kDimension) {
+           component_base += kBatchSize) {
         if (work_item.isValid()) {
           const Device::View<
               const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
@@ -512,7 +518,7 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
                   self->variable_volume_gradient_residual_.view(work_item.element_index_, this->number_);
           for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
                basis_index += WorkGroup::kThreadPerElement) {
-            for (Isize local_component = 0; local_component < SimulationControl::kDimension; local_component++) {
+            for (Isize local_component = 0; local_component < kBatchSize; local_component++) {
               shared_residual(local_component, basis_index) =
                   -volume_gradient_residual(component_base + local_component, basis_index);
             }
@@ -534,26 +540,17 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
                                                                                   this->number_);
           for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
                basis_index += WorkGroup::kThreadPerElement) {
-            Device::StaticVector<Real, SimulationControl::kDimension> mass_sums;
+            Device::StaticVector<Real, kBatchSize> mass_sums;
             Device::multiplySharedResidualByMassInverse(shared_residual, local_mass_matrix_inverse, basis_index,
                                                         mass_sums);
-            for (Isize local_component = 0; local_component < SimulationControl::kDimension; local_component++) {
-              const Isize component = component_base + local_component;
-              variable_volume_gradient_basis_function_coefficient(component, basis_index) = mass_sums(local_component);
-              if constexpr (IsNS<SimulationControl::kEquationModel>) {
-                Device::View<
-                    Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                   VolumeElementTrait::kBasisFunctionNumber>>
-                    variable_gradient_basis_function_coefficient =
-                        this->variable_gradient_basis_function_coefficient_.view(work_item.element_index_,
-                                                                                 this->number_);
-                variable_gradient_basis_function_coefficient(component, basis_index) = mass_sums(local_component);
-              }
+#pragma unroll
+            for (Isize local_component = 0; local_component < kBatchSize; local_component++) {
+              variable_volume_gradient_basis_function_coefficient(component_base + local_component, basis_index) =
+                  mass_sums(local_component);
             }
           }
         }
-        if (component_base + SimulationControl::kDimension <
-            SimulationControl::kConservedVariableNumber * SimulationControl::kDimension) {
+        if (component_base + kBatchSize < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension) {
           work_item.barrier();
         }
       }
@@ -567,9 +564,14 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
   if (this->number_ == 0) {
     return;
   }
-  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
-  using SharedResidual = Device::SharedMatrix<Real, SimulationControl::kDimension,
-                                              VolumeElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
+  using WorkGroup =
+      Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber,
+                              SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>;
+  constexpr Isize kBatchSize =
+      Device::getGradientBatchSize<SimulationControl::kConservedVariableNumber, SimulationControl::kDimension,
+                                   VolumeElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>();
+  using SharedResidual =
+      Device::SharedMatrix<Real, kBatchSize, VolumeElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
     sycl::local_accessor<Real, 1> shared_residual_buffer{sycl::range<1>{SharedResidual::kBufferSize}, cgh};
     cgh.parallel_for(WorkGroup::getNdRange(this->number_), [=, this](sycl::nd_item<1> index) -> void {
@@ -578,11 +580,11 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
       const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>* self = this;
       for (Isize component_base = 0;
            component_base < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension;
-           component_base += SimulationControl::kDimension) {
+           component_base += kBatchSize) {
         if (work_item.isValid()) {
           for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
                basis_index += WorkGroup::kThreadPerElement) {
-            for (Isize local_component = 0; local_component < SimulationControl::kDimension; local_component++) {
+            for (Isize local_component = 0; local_component < kBatchSize; local_component++) {
               shared_residual(local_component, basis_index) = 0.0_r;
             }
           }
@@ -596,6 +598,12 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
                                                   VolumeElementTrait::kBasisFunctionNumber>>
               local_mass_matrix_inverse =
                   volume_element_mesh.local_mass_matrix_inverse_.view(work_item.element_index_, this->number_);
+          const Device::View<
+              const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                                   VolumeElementTrait::kBasisFunctionNumber>>
+              variable_volume_gradient_basis_function_coefficient =
+                  self->variable_volume_gradient_basis_function_coefficient_.view(work_item.element_index_,
+                                                                                  this->number_);
           Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                                       VolumeElementTrait::kBasisFunctionNumber>>
               variable_interface_gradient_basis_function_coefficient =
@@ -607,19 +615,21 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
                   this->variable_gradient_basis_function_coefficient_.view(work_item.element_index_, this->number_);
           for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
                basis_index += WorkGroup::kThreadPerElement) {
-            Device::StaticVector<Real, SimulationControl::kDimension> mass_sums;
+            Device::StaticVector<Real, kBatchSize> mass_sums;
             Device::multiplySharedResidualByMassInverse(shared_residual, local_mass_matrix_inverse, basis_index,
                                                         mass_sums);
-            for (Isize local_component = 0; local_component < SimulationControl::kDimension; local_component++) {
+#pragma unroll
+            for (Isize local_component = 0; local_component < kBatchSize; local_component++) {
               const Isize component = component_base + local_component;
               variable_interface_gradient_basis_function_coefficient(component, basis_index) =
                   mass_sums(local_component);
-              variable_gradient_basis_function_coefficient(component, basis_index) += mass_sums(local_component);
+              variable_gradient_basis_function_coefficient(component, basis_index) =
+                  variable_volume_gradient_basis_function_coefficient(component, basis_index) +
+                  mass_sums(local_component);
             }
           }
         }
-        if (component_base + SimulationControl::kDimension <
-            SimulationControl::kConservedVariableNumber * SimulationControl::kDimension) {
+        if (component_base + kBatchSize < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension) {
           work_item.barrier();
         }
       }
@@ -633,103 +643,118 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
   if (this->number_ == 0) {
     return;
   }
-  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
+  using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber,
+                                            SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                                            VolumeElementTrait::kMaxAdjacencyNodeNumber>;
+  constexpr Isize kBatchSize =
+      Device::getGradientBatchSize<SimulationControl::kConservedVariableNumber, SimulationControl::kDimension,
+                                   VolumeElementTrait::kMaxAdjacencyNodeNumber, WorkGroup::kElementBlock>();
   using SharedFaceProjection =
-      Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                           VolumeElementTrait::kMaxAdjacencyNodeNumber, WorkGroup::kElementBlock>;
+      Device::SharedMatrix<Real, kBatchSize, VolumeElementTrait::kMaxAdjacencyNodeNumber, WorkGroup::kElementBlock>;
   queue.submit([&](sycl::handler& cgh) -> void {
     sycl::local_accessor<Real, 1> shared_face_buffer{sycl::range<1>{SharedFaceProjection::kBufferSize}, cgh};
     cgh.parallel_for(WorkGroup::getNdRange(this->number_), [=, this](sycl::nd_item<1> index) -> void {
       const typename WorkGroup::WorkItem work_item{index, this->number_};
       SharedFaceProjection shared_face_projection{shared_face_buffer, work_item.local_element_};
       const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>* self = this;
-      for (Usize face = 0; face < VolumeElementTrait::kAdjacencyNumber; face++) {
-        const Isize quadrature_start = VolumeElementTrait::kAdjacencyQuadratureSequence[face];
-        const Isize quadrature_number = VolumeElementTrait::kPerAdjacencyQuadratureNumber[face];
-        const Isize basis_start = VolumeElementTrait::kAdjacencyBasisValueSequence[face];
-        const Isize node_start = VolumeElementTrait::kAdjacencyNodeSequence[face];
-        const Isize node_number = VolumeElementTrait::kPerAdjacencyNodeNumber[face];
-        if (work_item.isValid()) {
-          const Device::View<
-              const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                   VolumeElementTrait::kAllAdjacencyQuadratureNumber>>
-              variable_interface_gradient_adjacency_quadrature =
-                  self->variable_interface_gradient_adjacency_quadrature_.view(work_item.element_index_, this->number_);
-          for (Isize face_node = work_item.local_thread_; face_node < node_number;
-               face_node += WorkGroup::kThreadPerElement) {
-            const Isize value_start = basis_start + face_node * quadrature_number;
-            Device::StaticVector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
-                face_sums;
-            face_sums.setZero();
-            for (Isize quadrature_index = 0; quadrature_index < quadrature_number; quadrature_index++) {
-              const Real basis_value =
-                  volume_element_mesh.nodal_adjacency_basis_function_(value_start + quadrature_index);
-#pragma unroll
-              for (Isize component = 0;
-                   component < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension;
-                   component++) {
-                face_sums(component) +=
-                    variable_interface_gradient_adjacency_quadrature(component, quadrature_start + quadrature_index) *
-                    basis_value;
+      for (Isize component_base = 0;
+           component_base < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension;
+           component_base += kBatchSize) {
+        for (Usize face = 0; face < VolumeElementTrait::kAdjacencyNumber; face++) {
+          const Isize quadrature_start = VolumeElementTrait::kAdjacencyQuadratureSequence[face];
+          const Isize quadrature_number = VolumeElementTrait::kPerAdjacencyQuadratureNumber[face];
+          const Isize basis_start = VolumeElementTrait::kAdjacencyBasisValueSequence[face];
+          const Isize node_start = VolumeElementTrait::kAdjacencyNodeSequence[face];
+          const Isize node_number = VolumeElementTrait::kPerAdjacencyNodeNumber[face];
+          if (work_item.isValid()) {
+            const Device::View<
+                const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                                     VolumeElementTrait::kAllAdjacencyQuadratureNumber>>
+                variable_interface_gradient_adjacency_quadrature =
+                    self->variable_interface_gradient_adjacency_quadrature_.view(work_item.element_index_,
+                                                                                 this->number_);
+            const Isize total_entries = kBatchSize * node_number;
+            for (Isize entry = work_item.local_thread_; entry < total_entries; entry += WorkGroup::kThreadPerElement) {
+              const Isize local_component = entry / node_number;
+              const Isize face_node = entry % node_number;
+              const Isize value_start = basis_start + face_node * quadrature_number;
+              Real face_sum = 0.0_r;
+              for (Isize quadrature_index = 0; quadrature_index < quadrature_number; quadrature_index++) {
+                face_sum += variable_interface_gradient_adjacency_quadrature(component_base + local_component,
+                                                                             quadrature_start + quadrature_index) *
+                            volume_element_mesh.nodal_adjacency_basis_function_(value_start + quadrature_index);
               }
-            }
-#pragma unroll
-            for (Isize component = 0;
-                 component < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension; component++) {
-              shared_face_projection(component, face_node) = face_sums(component);
+              shared_face_projection(local_component, face_node) = face_sum;
             }
           }
-        }
-        work_item.barrier();
-        if (work_item.isValid()) {
-          const Device::View<const Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber,
-                                                  VolumeElementTrait::kBasisFunctionNumber>>
-              local_mass_matrix_inverse =
-                  volume_element_mesh.local_mass_matrix_inverse_.view(work_item.element_index_, this->number_);
-          Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                      VolumeElementTrait::kAllAdjacencyNodeNumber>>
-              variable_interface_gradient_basis_function_coefficient =
-                  this->variable_interface_gradient_basis_function_coefficient_.view(work_item.element_index_,
-                                                                                     this->number_);
-          Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                      VolumeElementTrait::kBasisFunctionNumber>>
-              variable_gradient_basis_function_coefficient =
-                  this->variable_gradient_basis_function_coefficient_.view(work_item.element_index_, this->number_);
-          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
-               basis_index += WorkGroup::kThreadPerElement) {
-            Device::StaticVector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
-                lift_sums;
-            lift_sums.setZero();
-            for (Isize face_node = 0; face_node < node_number; face_node++) {
-              const Isize row_index =
-                  VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_start + face_node)];
-              const Real mass_inverse = local_mass_matrix_inverse(row_index, basis_index);
+          work_item.barrier();
+          if (work_item.isValid()) {
+            const Device::View<const Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber,
+                                                    VolumeElementTrait::kBasisFunctionNumber>>
+                local_mass_matrix_inverse =
+                    volume_element_mesh.local_mass_matrix_inverse_.view(work_item.element_index_, this->number_);
+            const Device::View<
+                const Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                                     VolumeElementTrait::kBasisFunctionNumber>>
+                variable_volume_gradient_basis_function_coefficient =
+                    self->variable_volume_gradient_basis_function_coefficient_.view(work_item.element_index_,
+                                                                                    this->number_);
+            Device::View<
+                Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                               VolumeElementTrait::kAllAdjacencyNodeNumber>>
+                variable_interface_gradient_basis_function_coefficient =
+                    this->variable_interface_gradient_basis_function_coefficient_.view(work_item.element_index_,
+                                                                                       this->number_);
+            Device::View<
+                Device::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                               VolumeElementTrait::kBasisFunctionNumber>>
+                variable_gradient_basis_function_coefficient =
+                    this->variable_gradient_basis_function_coefficient_.view(work_item.element_index_, this->number_);
+            for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
+                 basis_index += WorkGroup::kThreadPerElement) {
+              Device::StaticVector<Real, kBatchSize> lift_sums;
+              lift_sums.setZero();
+              for (Isize face_node = 0; face_node < node_number; face_node++) {
+                const Isize row_index =
+                    VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_start + face_node)];
+                const Real mass_inverse = local_mass_matrix_inverse(row_index, basis_index);
 #pragma unroll
-              for (Isize component = 0;
-                   component < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension;
-                   component++) {
-                lift_sums(component) += shared_face_projection(component, face_node) * mass_inverse;
+                for (Isize local_component = 0; local_component < kBatchSize; local_component++) {
+                  lift_sums(local_component) += shared_face_projection(local_component, face_node) * mass_inverse;
+                }
               }
-            }
-            const Isize face_node = VolumeElementTrait::kVolumeToAdjacencyNodeIndex[static_cast<Usize>(
-                static_cast<Isize>(face) * VolumeElementTrait::kBasisFunctionNumber + basis_index)];
-            if (face_node >= 0) {
-              const Isize trace_column = node_start + face_node;
+              const Isize face_node = VolumeElementTrait::kVolumeToAdjacencyNodeIndex[static_cast<Usize>(
+                  static_cast<Isize>(face) * VolumeElementTrait::kBasisFunctionNumber + basis_index)];
+              if (face_node >= 0) {
+                const Isize trace_column = node_start + face_node;
 #pragma unroll
-              for (Isize component = 0;
-                   component < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension;
-                   component++) {
-                variable_interface_gradient_basis_function_coefficient(component, trace_column) = lift_sums(component);
+                for (Isize local_component = 0; local_component < kBatchSize; local_component++) {
+                  variable_interface_gradient_basis_function_coefficient(component_base + local_component,
+                                                                         trace_column) = lift_sums(local_component);
+                }
               }
-            }
+              if (face == 0) {
 #pragma unroll
-            for (Isize component = 0;
-                 component < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension; component++) {
-              variable_gradient_basis_function_coefficient(component, basis_index) += lift_sums(component);
+                for (Isize local_component = 0; local_component < kBatchSize; local_component++) {
+                  const Isize component = component_base + local_component;
+                  variable_gradient_basis_function_coefficient(component, basis_index) =
+                      variable_volume_gradient_basis_function_coefficient(component, basis_index) +
+                      lift_sums(local_component);
+                }
+              } else {
+#pragma unroll
+                for (Isize local_component = 0; local_component < kBatchSize; local_component++) {
+                  variable_gradient_basis_function_coefficient(component_base + local_component, basis_index) +=
+                      lift_sums(local_component);
+                }
+              }
             }
           }
+          if (face + 1 < VolumeElementTrait::kAdjacencyNumber) {
+            work_item.barrier();
+          }
         }
-        if (face + 1 < VolumeElementTrait::kAdjacencyNumber) {
+        if (component_base + kBatchSize < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension) {
           work_item.barrier();
         }
       }
@@ -813,12 +838,16 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
   if (this->number_ == 0) {
     return;
   }
-  using WorkGroup = Device::ElementWorkGroup<1, (VolumeElementTrait::kBasisFunctionNumber > 64) ? 64 : 32>;
+  using WorkGroup =
+      Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber, SimulationControl::kConservedVariableNumber>;
   constexpr Isize kColumnsPerThread = WorkGroup::getColumnsPerThread(VolumeElementTrait::kBasisFunctionNumber);
   using SharedDerivative = Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
                                                 VolumeElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
+  using SharedReduction = Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber + 1,
+                                               WorkGroup::kThreadPerElement, WorkGroup::kElementBlock>;
+  constexpr Usize kSharedBufferSize = std::max(SharedDerivative::kBufferSize, SharedReduction::kBufferSize);
   queue.submit([&](sycl::handler& cgh) -> void {
-    sycl::local_accessor<Real, 1> shared_buffer{sycl::range<1>{SharedDerivative::kBufferSize}, cgh};
+    sycl::local_accessor<Real, 1> shared_buffer{sycl::range<1>{kSharedBufferSize}, cgh};
     cgh.parallel_for(
         WorkGroup::getNdRange(this->number_),
         sycl::reduction(sycl::span<Real, SimulationControl::kConservedVariableNumber>(
@@ -828,42 +857,48 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
           const typename WorkGroup::WorkItem work_item{index, this->number_};
           SharedDerivative shared_matrix{shared_buffer, work_item.local_element_};
           const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>* self = this;
-          const Device::View<const Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                                                  VolumeElementTrait::kBasisFunctionNumber>>
-              variable_residual = self->variable_residual_.view(work_item.element_index_, this->number_);
-          for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
-               basis_index += WorkGroup::kThreadPerElement) {
-            for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
-              shared_matrix(component, basis_index) = variable_residual(component, basis_index);
-            }
-          }
-          work_item.barrier();
-          Device::StaticMatrix<Real, SimulationControl::kConservedVariableNumber, kColumnsPerThread> derivative_columns;
-          const Device::View<const Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber,
-                                                  VolumeElementTrait::kBasisFunctionNumber>>
-              local_mass_matrix_inverse =
-                  volume_element_mesh.local_mass_matrix_inverse_.view(work_item.element_index_, this->number_);
-#pragma unroll
-          for (Isize column_index = 0; column_index < kColumnsPerThread; column_index++) {
-            const Isize basis_index = work_item.local_thread_ + column_index * WorkGroup::kThreadPerElement;
-            if (basis_index < VolumeElementTrait::kBasisFunctionNumber) {
-              Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> mass_sums;
-              Device::multiplySharedResidualByMassInverse(shared_matrix, local_mass_matrix_inverse, basis_index,
-                                                          mass_sums);
-#pragma unroll
+          if (work_item.isValid()) {
+            const Device::View<const Device::Matrix<Real, SimulationControl::kConservedVariableNumber,
+                                                    VolumeElementTrait::kBasisFunctionNumber>>
+                variable_residual = self->variable_residual_.view(work_item.element_index_, this->number_);
+            for (Isize basis_index = work_item.local_thread_; basis_index < VolumeElementTrait::kBasisFunctionNumber;
+                 basis_index += WorkGroup::kThreadPerElement) {
               for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
-                derivative_columns(component, column_index) = mass_sums(component);
+                shared_matrix(component, basis_index) = variable_residual(component, basis_index);
               }
             }
           }
           work_item.barrier();
+          Device::StaticMatrix<Real, SimulationControl::kConservedVariableNumber, kColumnsPerThread> derivative_columns;
+          if (work_item.isValid()) {
+            const Device::View<const Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber,
+                                                    VolumeElementTrait::kBasisFunctionNumber>>
+                local_mass_matrix_inverse =
+                    volume_element_mesh.local_mass_matrix_inverse_.view(work_item.element_index_, this->number_);
 #pragma unroll
-          for (Isize column_index = 0; column_index < kColumnsPerThread; column_index++) {
-            const Isize basis_index = work_item.local_thread_ + column_index * WorkGroup::kThreadPerElement;
-            if (basis_index < VolumeElementTrait::kBasisFunctionNumber) {
+            for (Isize column_index = 0; column_index < kColumnsPerThread; column_index++) {
+              const Isize basis_index = work_item.local_thread_ + column_index * WorkGroup::kThreadPerElement;
+              if (basis_index < VolumeElementTrait::kBasisFunctionNumber) {
+                Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> mass_sums;
+                Device::multiplySharedResidualByMassInverse(shared_matrix, local_mass_matrix_inverse, basis_index,
+                                                            mass_sums);
 #pragma unroll
-              for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
-                shared_matrix(component, basis_index) = derivative_columns(component, column_index);
+                for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
+                  derivative_columns(component, column_index) = mass_sums(component);
+                }
+              }
+            }
+          }
+          work_item.barrier();
+          if (work_item.isValid()) {
+#pragma unroll
+            for (Isize column_index = 0; column_index < kColumnsPerThread; column_index++) {
+              const Isize basis_index = work_item.local_thread_ + column_index * WorkGroup::kThreadPerElement;
+              if (basis_index < VolumeElementTrait::kBasisFunctionNumber) {
+#pragma unroll
+                for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
+                  shared_matrix(component, basis_index) = derivative_columns(component, column_index);
+                }
               }
             }
           }
@@ -871,32 +906,55 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
           Real local_volume = 0.0_r;
           Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> local_integral;
           local_integral.setZero();
-          const Device::View<const Device::Vector<Real, VolumeElementTrait::kQuadratureNumber>> weights =
-              volume_element_mesh.jacobian_determinant_multiply_weight_.view(work_item.element_index_, this->number_);
-          for (Isize q = work_item.local_thread_; q < VolumeElementTrait::kQuadratureNumber;
-               q += WorkGroup::kThreadPerElement) {
-            const Real weight = weights(q);
-            local_volume += weight;
-            Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> values;
-            values.setZero();
-            for (Isize k = 0; k < VolumeElementTrait::kBasisFunctionNumber; k++) {
-              const Real basis_value = volume_element_mesh.nodal_basis_function_(q, k);
+          if (work_item.isValid()) {
+            const Device::View<const Device::Vector<Real, VolumeElementTrait::kQuadratureNumber>> weights =
+                volume_element_mesh.jacobian_determinant_multiply_weight_.view(work_item.element_index_, this->number_);
+            for (Isize q = work_item.local_thread_; q < VolumeElementTrait::kQuadratureNumber;
+                 q += WorkGroup::kThreadPerElement) {
+              const Real weight = weights(q);
+              local_volume += weight;
+              Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> values;
+              values.setZero();
+              for (Isize k = 0; k < VolumeElementTrait::kBasisFunctionNumber; k++) {
+                const Real basis_value = volume_element_mesh.nodal_basis_function_(q, k);
+#pragma unroll
+                for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
+                  values(m) += shared_matrix(m, k) * basis_value;
+                }
+              }
 #pragma unroll
               for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-                values(m) += shared_matrix(m, k) * basis_value;
+                local_integral(m) += weight * sycl::fabs(values(m));
               }
             }
+          }
+          work_item.barrier();
+          SharedReduction shared_reduction{shared_buffer, work_item.local_element_};
+          if (work_item.isValid()) {
 #pragma unroll
-            for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-              local_integral(m) += weight * sycl::fabs(values(m));
+            for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
+              shared_reduction(component, work_item.local_thread_) = local_integral(component);
+            }
+            shared_reduction(SimulationControl::kConservedVariableNumber, work_item.local_thread_) = local_volume;
+          }
+          work_item.barrier();
+          for (Isize stride = WorkGroup::kThreadPerElement / 2; stride > 0; stride /= 2) {
+            if (work_item.isValid() && work_item.local_thread_ < stride) {
+#pragma unroll
+              for (Isize row = 0; row < SimulationControl::kConservedVariableNumber + 1; row++) {
+                shared_reduction(row, work_item.local_thread_) +=
+                    shared_reduction(row, work_item.local_thread_ + stride);
+              }
+            }
+            if (stride > 1) {
+              work_item.barrier();
             }
           }
-          const Real element_volume = sycl::reduce_over_group(index.get_group(), local_volume, sycl::plus<Real>{});
-          for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-            const Real element_integral =
-                sycl::reduce_over_group(index.get_group(), local_integral(m), sycl::plus<Real>{});
-            if (work_item.local_thread_ == 0) {
-              sum[static_cast<Usize>(m)].combine(element_integral / element_volume);
+          if (work_item.isValid() && work_item.local_thread_ == 0) {
+            const Real element_volume = shared_reduction(SimulationControl::kConservedVariableNumber, 0);
+#pragma unroll
+            for (Isize component = 0; component < SimulationControl::kConservedVariableNumber; component++) {
+              sum[static_cast<Usize>(component)].combine(shared_reduction(component, 0) / element_volume);
             }
           }
         });
