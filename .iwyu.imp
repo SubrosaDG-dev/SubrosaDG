@@ -4,7 +4,7 @@
     { "include": ["@<Eigen/src/plugins/.*>", "private", "<Eigen/Core>", "public"] },
     # Map the SYCL components used by SubrosaDG to the standard SYCL header.
     { "include": [
-        "@<sycl/(detail/.*|info/device|accessor|event|group(_barrier)?)[.]hpp>",
+        "@<sycl/(detail/.*|properties/.*|property_list|info/device|accessor|event|group(_barrier)?)[.]hpp>",
         "private", "<sycl/sycl.hpp>", "public"
     ] },
     { "include": [
