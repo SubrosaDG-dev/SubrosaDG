@@ -1,6 +1,6 @@
 /**
  * @file MatrixDevice.cpp
- * @brief The head file of SubrosaDG device matrix.
+ * @brief The header file of SubrosaDG device matrix.
  *
  * @author Yufei.Liu, Calm.Liu@outlook.com | Chenyu.Bao, bcynuaa@163.com
  * @date 2025-12-18
@@ -16,480 +16,538 @@
 #include <cstddef>
 #include <sycl/sycl.hpp>
 #include <type_traits>
+#include <utility>
 
 #include "Utils/BasicDataType.cpp"
 #include "Utils/Constant.cpp"
+#include "Utils/Enum.cpp"
 
 namespace SubrosaDG::Device {
 
-// NOLINTBEGIN(readability-identifier-naming)
-
-[[maybe_unused]] constexpr int Dynamic = -1;
-
-[[maybe_unused]] constexpr bool Transpose = true;
-[[maybe_unused]] constexpr bool NoTranspose = false;
-
-template <typename T, typename = void>
-struct ScalarOf {
-  using Type = T;
-};
-
-template <typename T>
-struct ScalarOf<T, std::void_t<typename T::Scalar>> {
-  using Type = T::Scalar;
-};
-
-template <typename T>
-concept HasScalar = requires { typename T::Scalar; };
-
-template <typename Scalar_, int Rows_, int Cols_>
-struct StaticMatrix;
-
 template <int Extent>
 struct Slice {
-  const Isize start_;
+  Isize start_{0};
 
-  static constexpr Slice all() { return Slice{.start_ = 0}; }
+  [[nodiscard]] static constexpr Slice all() { return Slice{.start_ = 0}; }
 
-  static constexpr Slice seqN(const Isize start) { return Slice{.start_ = start}; }
+  [[nodiscard]] static constexpr Slice seqN(const Isize start) { return Slice{.start_ = start}; }
 
   [[nodiscard]] constexpr Isize index(const Isize offset) const { return this->start_ + offset; }
 };
 
-template <typename T>
-struct View {
-  using Scalar = T::Scalar;
-  using Pointer = std::conditional_t<std::is_const_v<T>, const Scalar*, Scalar*>;
-  static constexpr int Rows = T::Rows;
-  static constexpr int Cols = T::Cols;
+template <typename ScalarType, int RowCount, int ColCount = 1, LayoutEnum Layout = LayoutEnum::Strided>
+struct MatrixView;
 
-  Pointer data_;
-  const Isize outer_stride_;
-  const Isize inner_stride_;
+template <typename ScalarType, int RowCount, int ColCount>
+struct MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Dense> {
+  using Scalar = std::remove_const_t<ScalarType>;
+  static constexpr int kRows = RowCount;
+  static constexpr int kCols = ColCount;
+  static constexpr LayoutEnum kLayout = LayoutEnum::Dense;
+  static constexpr bool kIsConst = std::is_const_v<ScalarType>;
 
-  View(Pointer data, const Isize outer_stride, const Isize inner_stride)
-      : data_(data), outer_stride_(outer_stride), inner_stride_(inner_stride) {}
+  ScalarType* data_{nullptr};
 
-  [[nodiscard]] constexpr Isize rows() const { return Rows; }
+  constexpr MatrixView() = default;
 
-  [[nodiscard]] constexpr Isize cols() const { return Cols; }
+  constexpr explicit MatrixView(ScalarType* data) noexcept : data_(data) {}
 
-  Scalar& operator()(const Isize row, const Isize col = 0)
-    requires(!std::is_const_v<T>)
-  {
-    return this->data_[row * this->inner_stride_ + col * this->outer_stride_];
+  // Allow mutable Dense -> const Dense implicit conversion.
+  template <typename OtherScalar>
+    requires(kIsConst && std::is_same_v<OtherScalar, Scalar>)
+  constexpr MatrixView(const MatrixView<OtherScalar, RowCount, ColCount, LayoutEnum::Dense>& other) noexcept
+      : data_(other.data_) {}
+
+  [[nodiscard]] constexpr ScalarType* data() const { return this->data_; }
+
+  [[nodiscard]] constexpr Isize rows() const { return kRows; }
+
+  [[nodiscard]] constexpr Isize cols() const { return kCols; }
+
+  [[nodiscard]] constexpr ScalarType& operator()(const Isize row, const Isize col = 0) const {
+    return this->data_[row + col * kRows];
   }
 
-  const Scalar& operator()(const Isize row, const Isize col = 0) const {
-    return this->data_[row * this->inner_stride_ + col * this->outer_stride_];
-  }
-
-  void setZero()
-    requires(!std::is_const_v<T>)
+  void setZero() const
+    requires(!kIsConst)
   {
-    for (Isize m = 0; m < Rows; m++) {
-      for (Isize n = 0; n < Cols; n++) {
-        (*this)(m, n) = Scalar(0);
+    for (Isize col = 0; col < kCols; col++) {
+      for (Isize row = 0; row < kRows; row++) {
+        (*this)(row, col) = Scalar(0);
       }
     }
   }
 
-  Scalar squaredNorm() const {
+  [[nodiscard]] Scalar squaredNorm() const {
     Scalar result = Scalar(0);
-    for (Isize m = 0; m < Rows; m++) {
-      for (Isize n = 0; n < Cols; n++) {
-        result += (*this)(m, n) * (*this)(m, n);
+    for (Isize col = 0; col < kCols; col++) {
+      for (Isize row = 0; row < kRows; row++) {
+        const Scalar value = (*this)(row, col);
+        result += value * value;
       }
     }
     return result;
   }
 
-  template <int NewRows, int NewCols = 1>
-  [[nodiscard]] View<StaticMatrix<Scalar, NewRows, NewCols>> reshaped()
-    requires(!std::is_const_v<T>)
-  {
-    return View<StaticMatrix<Scalar, NewRows, NewCols>>{this->data_, this->inner_stride_ * NewRows,
-                                                        this->inner_stride_};
+  template <int SliceRows, int SliceCols = 1>
+  [[nodiscard]] constexpr MatrixView<ScalarType, SliceRows, SliceCols,
+                                     (SliceCols == 1 || SliceRows == kRows) ? LayoutEnum::Dense : LayoutEnum::Strided>
+  slice(const Slice<SliceRows> row_slice = Slice<SliceRows>::all(),
+        const Slice<SliceCols> col_slice = Slice<SliceCols>::all()) const {
+    static_assert(SliceRows <= kRows && SliceCols <= kCols, "Slice exceeds MatrixView dimensions.");
+    if constexpr (SliceCols == 1 || SliceRows == kRows) {
+      return MatrixView<ScalarType, SliceRows, SliceCols, LayoutEnum::Dense>{this->data_ + row_slice.start_ +
+                                                                             col_slice.start_ * kRows};
+    } else {
+      return MatrixView<ScalarType, SliceRows, SliceCols, LayoutEnum::Strided>{
+          this->data_ + row_slice.start_ + col_slice.start_ * kRows, kRows, 1};
+    }
   }
 
   template <int NewRows, int NewCols = 1>
-  [[nodiscard]] View<const StaticMatrix<Scalar, NewRows, NewCols>> reshaped() const {
-    return View<const StaticMatrix<Scalar, NewRows, NewCols>>{this->data_, this->inner_stride_ * NewRows,
-                                                              this->inner_stride_};
+  [[nodiscard]] constexpr MatrixView<ScalarType, NewRows, NewCols, LayoutEnum::Dense> reshaped() const {
+    static_assert(NewRows * NewCols == kRows * kCols, "Reshaped MatrixView must preserve element count.");
+    return MatrixView<ScalarType, NewRows, NewCols, LayoutEnum::Dense>{this->data_};
   }
 };
 
-template <typename T>
-const sycl::stream& operator<<(const sycl::stream& sout, const View<T>& view) {
-  for (Isize m = 0; m < view.rows(); m++) {
-    for (Isize n = 0; n < view.cols(); n++) {
-      sout << view(m, n) << " ";
-    }
-    sout << sycl::endl;
+template <typename ScalarType, int RowCount, int ColCount>
+struct MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Strided> {
+  using Scalar = std::remove_const_t<ScalarType>;
+  static constexpr int kRows = RowCount;
+  static constexpr int kCols = ColCount;
+  static constexpr LayoutEnum kLayout = LayoutEnum::Strided;
+  static constexpr bool kIsConst = std::is_const_v<ScalarType>;
+
+  ScalarType* data_{nullptr};
+  Isize outer_stride_{kRows};
+  Isize inner_stride_{1};
+
+  constexpr MatrixView() = default;
+
+  constexpr MatrixView(ScalarType* data, const Isize outer_stride, const Isize inner_stride) noexcept
+      : data_(data), outer_stride_(outer_stride), inner_stride_(inner_stride) {}
+
+  template <typename OtherScalar>
+    requires(std::is_same_v<std::remove_const_t<OtherScalar>, Scalar> && (kIsConst || !std::is_const_v<OtherScalar>))
+  constexpr MatrixView(const MatrixView<OtherScalar, RowCount, ColCount, LayoutEnum::Dense>& other) noexcept
+      : data_(other.data_) {}
+
+  template <typename OtherScalar>
+    requires(kIsConst && std::is_same_v<OtherScalar, Scalar>)
+  constexpr MatrixView(const MatrixView<OtherScalar, RowCount, ColCount, LayoutEnum::Strided>& other) noexcept
+      : data_(other.data_), outer_stride_(other.outer_stride_), inner_stride_(other.inner_stride_) {}
+
+  [[nodiscard]] constexpr ScalarType* data() const { return this->data_; }
+
+  [[nodiscard]] constexpr Isize rows() const { return kRows; }
+
+  [[nodiscard]] constexpr Isize cols() const { return kCols; }
+
+  [[nodiscard]] constexpr ScalarType& operator()(const Isize row, const Isize col = 0) const {
+    return this->data_[row * this->inner_stride_ + col * this->outer_stride_];
   }
-  return sout;
-}
 
-template <typename Scalar_, int Rows_>
-using StaticVector = StaticMatrix<Scalar_, Rows_, 1>;
-
-template <typename Scalar_, int Rows_, int Cols_>
-struct StaticMatrix {
-  using Scalar = Scalar_;
-  static constexpr int Rows = Rows_;
-  static constexpr int Cols = Cols_;
-
-  Scalar data_[Rows_ * Cols_];
-
-  Scalar* data() { return this->data_; }
-
-  [[nodiscard]] const Scalar* data() const { return this->data_; }
-
-  [[nodiscard]] constexpr Isize rows() const { return Rows_; }
-
-  [[nodiscard]] constexpr Isize cols() const { return Cols_; }
-
-  Scalar& operator()(const Isize row, const Isize col = 0) { return this->data_[row + col * Rows_]; }
-
-  const Scalar& operator()(const Isize row, const Isize col = 0) const { return this->data_[row + col * Rows_]; }
-
-  void setZero() {
-    for (Isize m = 0; m < Rows; m++) {
-      for (Isize n = 0; n < Cols; n++) {
-        (*this)(m, n) = Scalar(0);
+  void setZero() const
+    requires(!kIsConst)
+  {
+    for (Isize col = 0; col < kCols; col++) {
+      for (Isize row = 0; row < kRows; row++) {
+        (*this)(row, col) = Scalar(0);
       }
     }
   }
 
-  template <int SliceRows, int SliceCols = 1>
-  [[nodiscard]] View<StaticMatrix<Scalar_, SliceRows, SliceCols>> slice(
-      const Slice<SliceRows> row_slice = Slice<SliceRows>::all(),
-      const Slice<SliceCols> col_slice = Slice<SliceCols>::all()) {
-    return View<StaticMatrix<Scalar_, SliceRows, SliceCols>>{this->data_ + row_slice.start_ + col_slice.start_ * Rows_,
-                                                             Rows_, 1};
+  [[nodiscard]] Scalar squaredNorm() const {
+    Scalar result = Scalar(0);
+    for (Isize col = 0; col < kCols; col++) {
+      for (Isize row = 0; row < kRows; row++) {
+        const Scalar value = (*this)(row, col);
+        result += value * value;
+      }
+    }
+    return result;
   }
 
   template <int SliceRows, int SliceCols = 1>
-  [[nodiscard]] View<const StaticMatrix<Scalar_, SliceRows, SliceCols>> slice(
+  [[nodiscard]] constexpr MatrixView<ScalarType, SliceRows, SliceCols, LayoutEnum::Strided> slice(
       const Slice<SliceRows> row_slice = Slice<SliceRows>::all(),
       const Slice<SliceCols> col_slice = Slice<SliceCols>::all()) const {
-    return View<const StaticMatrix<Scalar_, SliceRows, SliceCols>>{
-        this->data_ + row_slice.start_ + col_slice.start_ * Rows_, Rows_, 1};
+    static_assert(SliceRows <= kRows && SliceCols <= kCols, "Slice exceeds MatrixView dimensions.");
+    return MatrixView<ScalarType, SliceRows, SliceCols, LayoutEnum::Strided>{
+        this->data_ + row_slice.start_ * this->inner_stride_ + col_slice.start_ * this->outer_stride_,
+        this->outer_stride_, this->inner_stride_};
+  }
+
+  template <int NewRows, int NewCols = 1>
+  [[nodiscard]] constexpr MatrixView<ScalarType, NewRows, NewCols, LayoutEnum::Strided> reshaped() const {
+    static_assert(kCols == 1, "Strided reshape requires a 1D vector view.");
+    static_assert(NewRows * NewCols == kRows, "Reshaped MatrixView must preserve element count.");
+    return MatrixView<ScalarType, NewRows, NewCols, LayoutEnum::Strided>{this->data_, this->inner_stride_ * NewRows,
+                                                                         this->inner_stride_};
   }
 };
 
-template <typename Scalar_, int Rows_, int Cols_>
-const sycl::stream& operator<<(const sycl::stream& sout, const StaticMatrix<Scalar_, Rows_, Cols_>& matrix) {
-  for (Isize m = 0; m < matrix.rows(); m++) {
-    for (Isize n = 0; n < matrix.cols(); n++) {
-      sout << matrix(m, n) << " ";
+template <typename ScalarType, int RowCount, LayoutEnum Layout = LayoutEnum::Strided>
+using VectorView = MatrixView<ScalarType, RowCount, 1, Layout>;
+
+template <typename ScalarType, int RowCount, int ColCount>
+using DenseMatrixView = MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Dense>;
+
+template <typename ScalarType, int RowCount>
+using DenseVectorView = VectorView<ScalarType, RowCount, LayoutEnum::Dense>;
+
+template <typename ScalarType, int RowCount, int ColCount, LayoutEnum Layout>
+const sycl::stream& operator<<(const sycl::stream& sout,
+                               const MatrixView<ScalarType, RowCount, ColCount, Layout>& view) {
+  for (Isize row = 0; row < view.rows(); row++) {
+    for (Isize col = 0; col < view.cols(); col++) {
+      sout << view(row, col) << " ";
     }
     sout << sycl::endl;
   }
   return sout;
 }
 
-template <typename Scalar_, int Rows_, int Cols_, int ElementBlock>
-struct SharedMatrix {
-  using Scalar = Scalar_;
-  static constexpr int Rows = Rows_;
-  static constexpr int Cols = Cols_;
-  static constexpr Isize kElementBlock = ElementBlock;
-  static constexpr Usize kBufferSize = static_cast<Usize>(Rows * Cols * ElementBlock);
+template <typename ScalarType, int RowCount = 0, int ColCount = 1>
+struct ArrayView {
+  using Scalar = std::remove_const_t<ScalarType>;
+  static constexpr int kRows = RowCount;
+  static constexpr int kCols = ColCount;
+  static constexpr bool kIsScalar = (RowCount == 0);
+  static constexpr bool kIsConst = std::is_const_v<ScalarType>;
 
-  const sycl::local_accessor<Scalar, 1>& buffer_;
+  ScalarType* data_{nullptr};
+
+  constexpr ArrayView() = default;
+
+  constexpr explicit ArrayView(ScalarType* data) noexcept : data_(data) {}
+
+  template <typename OtherScalar>
+    requires(kIsConst && std::is_same_v<OtherScalar, Scalar>)
+  constexpr ArrayView(const ArrayView<OtherScalar, RowCount, ColCount>& other) noexcept : data_(other.data_) {}
+
+  [[nodiscard]] constexpr ScalarType* data() const { return this->data_; }
+
+  [[nodiscard]] constexpr ScalarType& operator()(const Isize index) const
+    requires kIsScalar
+  {
+    return this->data_[index];
+  }
+
+  [[nodiscard]] constexpr MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Strided> view(
+      const Isize batch_index, const Isize batch_size) const
+    requires(!kIsScalar)
+  {
+    return MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Strided>{this->data_ + batch_index,
+                                                                           batch_size * kRows, batch_size};
+  }
+
+  template <int SliceRows, int SliceCols = 1>
+  [[nodiscard]] constexpr MatrixView<ScalarType, SliceRows, SliceCols, LayoutEnum::Strided> slice(
+      const Isize batch_index, const Isize batch_size, const Slice<SliceRows> row_slice = Slice<SliceRows>::all(),
+      const Slice<SliceCols> col_slice = Slice<SliceCols>::all()) const
+    requires(!kIsScalar)
+  {
+    static_assert(SliceRows <= kRows && SliceCols <= kCols, "Slice exceeds ArrayView matrix dimensions.");
+    return MatrixView<ScalarType, SliceRows, SliceCols, LayoutEnum::Strided>{
+        this->data_ + batch_index + (row_slice.start_ + col_slice.start_ * kRows) * batch_size, batch_size * kRows,
+        batch_size};
+  }
+};
+
+template <typename ScalarType, int RowCount, int ColCount>
+struct StaticMatrix {
+  static_assert(!std::is_const_v<ScalarType>, "StaticMatrix scalar type must be non-const.");
+  static_assert(RowCount > 0 && ColCount > 0, "StaticMatrix dimensions must be positive.");
+
+  using Scalar = ScalarType;
+  static constexpr int kRows = RowCount;
+  static constexpr int kCols = ColCount;
+
+  ScalarType data_[RowCount * ColCount];
+
+  [[nodiscard]] constexpr ScalarType* data() { return this->data_; }
+
+  [[nodiscard]] constexpr const ScalarType* data() const { return this->data_; }
+
+  [[nodiscard]] constexpr Isize rows() const { return kRows; }
+
+  [[nodiscard]] constexpr Isize cols() const { return kCols; }
+
+  [[nodiscard]] constexpr ScalarType& operator()(const Isize row, const Isize col = 0) {
+    return this->data_[row + col * kRows];
+  }
+
+  [[nodiscard]] constexpr const ScalarType& operator()(const Isize row, const Isize col = 0) const {
+    return this->data_[row + col * kRows];
+  }
+
+  void setZero() {
+    for (Isize col = 0; col < kCols; col++) {
+      for (Isize row = 0; row < kRows; row++) {
+        (*this)(row, col) = ScalarType(0);
+      }
+    }
+  }
+
+  [[nodiscard]] ScalarType squaredNorm() const {
+    ScalarType result = ScalarType(0);
+    for (Isize col = 0; col < kCols; col++) {
+      for (Isize row = 0; row < kRows; row++) {
+        const ScalarType value = (*this)(row, col);
+        result += value * value;
+      }
+    }
+    return result;
+  }
+
+  [[nodiscard]] constexpr MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Dense> view() {
+    return MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Dense>{this->data_};
+  }
+
+  [[nodiscard]] constexpr MatrixView<const ScalarType, RowCount, ColCount, LayoutEnum::Dense> view() const {
+    return MatrixView<const ScalarType, RowCount, ColCount, LayoutEnum::Dense>{this->data_};
+  }
+
+  template <int SliceRows, int SliceCols = 1>
+  [[nodiscard]] constexpr MatrixView<ScalarType, SliceRows, SliceCols,
+                                     (SliceCols == 1 || SliceRows == kRows) ? LayoutEnum::Dense : LayoutEnum::Strided>
+  slice(const Slice<SliceRows> row_slice = Slice<SliceRows>::all(),
+        const Slice<SliceCols> col_slice = Slice<SliceCols>::all()) {
+    return this->view().template slice<SliceRows, SliceCols>(row_slice, col_slice);
+  }
+
+  template <int SliceRows, int SliceCols = 1>
+  [[nodiscard]] constexpr MatrixView<const ScalarType, SliceRows, SliceCols,
+                                     (SliceCols == 1 || SliceRows == kRows) ? LayoutEnum::Dense : LayoutEnum::Strided>
+  slice(const Slice<SliceRows> row_slice = Slice<SliceRows>::all(),
+        const Slice<SliceCols> col_slice = Slice<SliceCols>::all()) const {
+    return this->view().template slice<SliceRows, SliceCols>(row_slice, col_slice);
+  }
+};
+
+template <typename ScalarType, int RowCount>
+using StaticVector = StaticMatrix<ScalarType, RowCount, 1>;
+
+template <typename ScalarType, int RowCount, int ColCount>
+const sycl::stream& operator<<(const sycl::stream& sout, const StaticMatrix<ScalarType, RowCount, ColCount>& matrix) {
+  return sout << matrix.view();
+}
+
+template <typename ScalarType, int RowCount, int ColCount, int ElementBlock>
+struct SharedMatrix {
+  using Scalar = ScalarType;
+  static constexpr int kRows = RowCount;
+  static constexpr int kCols = ColCount;
+  static constexpr Isize kElementBlock = ElementBlock;
+  static constexpr Usize kBufferSize = static_cast<Usize>(kRows * kCols * kElementBlock);
+
+  const sycl::local_accessor<ScalarType, 1>& buffer_;
   const Isize local_element_;
 
-  SharedMatrix(const sycl::local_accessor<Scalar, 1>& buffer, const Isize local_element)
+  SharedMatrix(const sycl::local_accessor<ScalarType, 1>& buffer, const Isize local_element)
       : buffer_(buffer), local_element_(local_element) {}
 
-  Scalar& operator()(const Isize row, const Isize col) {
-    return this->buffer_[static_cast<Usize>((row * Cols + col) * kElementBlock) + this->local_element_];
+  [[nodiscard]] constexpr Isize rows() const { return kRows; }
+
+  [[nodiscard]] constexpr Isize cols() const { return kCols; }
+
+  [[nodiscard]] ScalarType& operator()(const Isize row, const Isize col) {
+    return this->buffer_[static_cast<Usize>((row * kCols + col) * kElementBlock + this->local_element_)];
   }
 
-  const Scalar& operator()(const Isize row, const Isize col) const {
-    return this->buffer_[static_cast<Usize>((row * Cols + col) * kElementBlock) + this->local_element_];
+  [[nodiscard]] const ScalarType& operator()(const Isize row, const Isize col) const {
+    return this->buffer_[static_cast<Usize>((row * kCols + col) * kElementBlock + this->local_element_)];
   }
 };
 
-template <typename Scalar_, int Rows_, int Cols_>
+template <typename ScalarType>
+struct UsmBuffer {
+  using Scalar = ScalarType;
+
+  ScalarType* data_{nullptr};
+  std::size_t count_{0};
+
+  UsmBuffer() = default;
+
+  UsmBuffer(const UsmBuffer&) = delete;
+
+  UsmBuffer& operator=(const UsmBuffer&) = delete;
+
+  UsmBuffer(UsmBuffer&& other) noexcept
+      : data_(std::exchange(other.data_, nullptr)), count_(std::exchange(other.count_, 0)) {}
+
+  UsmBuffer& operator=(UsmBuffer&& other) noexcept {
+    if (this != &other) {
+      this->reset();
+      this->data_ = std::exchange(other.data_, nullptr);
+      this->count_ = std::exchange(other.count_, 0);
+    }
+    return *this;
+  }
+
+  ~UsmBuffer() noexcept {
+    try {
+      this->reset();
+    } catch (...) {
+    }
+  }
+
+  void allocate(const std::size_t count) {
+    if (count == this->count_) {
+      return;
+    }
+    this->reset();
+    if (count > 0) {
+      this->data_ = sycl::malloc_device<ScalarType>(count, queue);
+      this->count_ = count;
+    }
+  }
+
+  void reset() {
+    if (this->data_ != nullptr) {
+      queue.wait();
+      sycl::free(this->data_, queue);
+      this->data_ = nullptr;
+      this->count_ = 0;
+    }
+  }
+
+  [[nodiscard]] ScalarType* data() { return this->data_; }
+
+  [[nodiscard]] const ScalarType* data() const { return this->data_; }
+
+  [[nodiscard]] std::size_t count() const { return this->count_; }
+
+  [[nodiscard]] bool empty() const { return this->count_ == 0; }
+};
+
+template <typename ScalarType, int RowCount, int ColCount>
 struct Matrix {
-  using Scalar = Scalar_;
-  static constexpr int Rows = Rows_;
-  static constexpr int Cols = Cols_;
+  using Scalar = ScalarType;
+  static constexpr int kRows = RowCount;
+  static constexpr int kCols = ColCount;
 
-  Scalar* data_;
+  UsmBuffer<ScalarType> buffer_;
 
-  Matrix() { this->data_ = sycl::malloc_device<Scalar>(Rows * Cols, queue); }
+  Matrix() = default;
 
-  // ~Matrix() { sycl::free(this->data_, queue); }
+  Matrix(const Matrix&) = delete;
 
-  Scalar* data() { return this->data_; }
+  Matrix& operator=(const Matrix&) = delete;
 
-  [[nodiscard]] const Scalar* data() const { return this->data_; }
+  Matrix(Matrix&&) noexcept = default;
 
-  [[nodiscard]] constexpr Isize rows() const { return Rows; }
+  Matrix& operator=(Matrix&&) noexcept = default;
 
-  [[nodiscard]] constexpr Isize cols() const { return Cols; }
+  ~Matrix() = default;
 
-  Scalar& operator()(const Isize row, const Isize col = 0) { return this->data_[row + col * Rows]; }
+  void allocate() { this->buffer_.allocate(static_cast<std::size_t>(kRows) * static_cast<std::size_t>(kCols)); }
 
-  const Scalar& operator()(const Isize row, const Isize col = 0) const { return this->data_[row + col * Rows]; }
+  void reset() { this->buffer_.reset(); }
 
-  template <int OtherRows, int OtherCols = 1>
-  [[nodiscard]] View<Matrix<Scalar_, OtherRows, OtherCols>> slice(
-      const Slice<OtherRows> row_slice = Slice<OtherRows>::all(),
-      const Slice<OtherCols> col_slice = Slice<OtherCols>::all()) {
-    return View<Matrix<Scalar_, OtherRows, OtherCols>>{this->data_ + row_slice.start_ + col_slice.start_ * Rows, Rows,
-                                                       1};
+  [[nodiscard]] bool empty() const { return this->buffer_.empty(); }
+
+  [[nodiscard]] static constexpr std::size_t byteSize() {
+    return static_cast<std::size_t>(kRows) * static_cast<std::size_t>(kCols) * sizeof(ScalarType);
   }
 
-  template <int OtherRows, int OtherCols = 1>
-  [[nodiscard]] View<const Matrix<Scalar_, OtherRows, OtherCols>> slice(
-      const Slice<OtherRows> row_slice = Slice<OtherRows>::all(),
-      const Slice<OtherCols> col_slice = Slice<OtherCols>::all()) const {
-    return View<const Matrix<Scalar_, OtherRows, OtherCols>>{this->data_ + row_slice.start_ + col_slice.start_ * Rows,
-                                                             Rows, 1};
+  [[nodiscard]] ScalarType* data() { return this->buffer_.data(); }
+
+  [[nodiscard]] const ScalarType* data() const { return this->buffer_.data(); }
+
+  [[nodiscard]] constexpr Isize rows() const { return kRows; }
+
+  [[nodiscard]] constexpr Isize cols() const { return kCols; }
+
+  [[nodiscard]] MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Dense> view() {
+    return MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Dense>{this->buffer_.data()};
+  }
+
+  [[nodiscard]] MatrixView<const ScalarType, RowCount, ColCount, LayoutEnum::Dense> view() const {
+    return MatrixView<const ScalarType, RowCount, ColCount, LayoutEnum::Dense>{this->buffer_.data()};
+  }
+
+  template <int SliceRows, int SliceCols = 1>
+  [[nodiscard]] MatrixView<ScalarType, SliceRows, SliceCols,
+                           (SliceCols == 1 || SliceRows == kRows) ? LayoutEnum::Dense : LayoutEnum::Strided>
+  slice(const Slice<SliceRows> row_slice = Slice<SliceRows>::all(),
+        const Slice<SliceCols> col_slice = Slice<SliceCols>::all()) {
+    return this->view().template slice<SliceRows, SliceCols>(row_slice, col_slice);
+  }
+
+  template <int SliceRows, int SliceCols = 1>
+  [[nodiscard]] MatrixView<const ScalarType, SliceRows, SliceCols,
+                           (SliceCols == 1 || SliceRows == kRows) ? LayoutEnum::Dense : LayoutEnum::Strided>
+  slice(const Slice<SliceRows> row_slice = Slice<SliceRows>::all(),
+        const Slice<SliceCols> col_slice = Slice<SliceCols>::all()) const {
+    return this->view().template slice<SliceRows, SliceCols>(row_slice, col_slice);
   }
 };
 
-template <typename Scalar_, int Rows_>
-using Vector = Matrix<Scalar_, Rows_, 1>;
+template <typename ScalarType, int RowCount>
+using Vector = Matrix<ScalarType, RowCount, 1>;
 
-template <typename T, int Rows_, int Cols_>
+template <typename ScalarType, int RowCount = 0, int ColCount = 1>
 struct Array {
-  using Scalar = ScalarOf<T>::Type;
+  using Scalar = ScalarType;
+  static constexpr int kRows = RowCount;
+  static constexpr int kCols = ColCount;
+  static constexpr bool kIsScalar = (RowCount == 0);
 
-  Scalar* data_{nullptr};
+  UsmBuffer<ScalarType> buffer_;
+  Isize size_{0};
 
-  // ~Array() { sycl::free(this->data_, queue); }
+  Array() = default;
 
-  void resize(const Isize size)
-    requires(!HasScalar<T>)
-  {
-    if (size == 0) {
-      this->data_ = nullptr;
-      return;
+  Array(const Array&) = delete;
+
+  Array& operator=(const Array&) = delete;
+
+  Array(Array&& other) noexcept : buffer_(std::move(other.buffer_)), size_(std::exchange(other.size_, 0)) {}
+
+  Array& operator=(Array&& other) noexcept {
+    if (this != &other) {
+      this->buffer_ = std::move(other.buffer_);
+      this->size_ = std::exchange(other.size_, 0);
     }
-    this->data_ = sycl::malloc_device<Scalar>(static_cast<Usize>(size), queue);
+    return *this;
   }
 
-  void resize(const Isize size)
-    requires(HasScalar<T>)
-  {
-    if (size == 0) {
-      this->data_ = nullptr;
-      return;
-    }
-    this->data_ = sycl::malloc_device<Scalar>(static_cast<Usize>(size * T::Rows * T::Cols), queue);
+  ~Array() = default;
+
+  void resize(const Isize size) {
+    this->size_ = (size > 0) ? size : 0;
+    const std::size_t element_count = kIsScalar ? static_cast<std::size_t>(this->size_)
+                                                : static_cast<std::size_t>(this->size_) *
+                                                      static_cast<std::size_t>(kRows) * static_cast<std::size_t>(kCols);
+    this->buffer_.allocate(element_count);
   }
 
-  Scalar* data() { return this->data_; }
-
-  [[nodiscard]] const Scalar* data() const { return this->data_; }
-
-  Scalar& operator()(const Isize index)
-    requires(!HasScalar<T>)
-  {
-    return this->data_[index];
+  void reset() {
+    this->buffer_.reset();
+    this->size_ = 0;
   }
 
-  const Scalar& operator()(const Isize index) const
-    requires(!HasScalar<T>)
-  {
-    return this->data_[index];
+  [[nodiscard]] Isize size() const { return this->size_; }
+
+  [[nodiscard]] bool empty() const { return this->size_ == 0; }
+
+  [[nodiscard]] std::size_t byteSize() const { return this->buffer_.count() * sizeof(ScalarType); }
+
+  [[nodiscard]] ScalarType* data() { return this->buffer_.data(); }
+
+  [[nodiscard]] const ScalarType* data() const { return this->buffer_.data(); }
+
+  [[nodiscard]] ArrayView<ScalarType, RowCount, ColCount> view() {
+    return ArrayView<ScalarType, RowCount, ColCount>{this->buffer_.data()};
   }
 
-  [[nodiscard]] View<T> view(const Isize batch_index, const Isize batch_size)
-    requires(HasScalar<T>)
-  {
-    return View<T>{this->data_ + batch_index, batch_size * T::Rows, batch_size};
-  }
-
-  [[nodiscard]] View<const T> view(const Isize batch_index, const Isize batch_size) const
-    requires(HasScalar<T>)
-  {
-    return View<const T>{this->data_ + batch_index, batch_size * T::Rows, batch_size};
-  }
-
-  template <int OtherRows, int OtherCols = 1>
-  [[nodiscard]] View<Matrix<Scalar, OtherRows, OtherCols>> slice(
-      const Isize batch_index, const Isize batch_size, const Slice<OtherRows> row_slice = Slice<OtherRows>::all(),
-      const Slice<OtherCols> col_slice = Slice<OtherCols>::all())
-    requires(HasScalar<T>)
-  {
-    return View<Matrix<Scalar, OtherRows, OtherCols>>{
-        this->data_ + batch_index + (row_slice.start_ + col_slice.start_ * T::Rows) * batch_size, batch_size * T::Rows,
-        batch_size};
-  }
-
-  template <int OtherRows, int OtherCols = 1>
-  [[nodiscard]] View<const Matrix<Scalar, OtherRows, OtherCols>> slice(
-      const Isize batch_index, const Isize batch_size, const Slice<OtherRows> row_slice = Slice<OtherRows>::all(),
-      const Slice<OtherCols> col_slice = Slice<OtherCols>::all()) const
-    requires(HasScalar<T>)
-  {
-    return View<const Matrix<Scalar, OtherRows, OtherCols>>{
-        this->data_ + batch_index + (row_slice.start_ + col_slice.start_ * T::Rows) * batch_size, batch_size * T::Rows,
-        batch_size};
+  [[nodiscard]] ArrayView<const ScalarType, RowCount, ColCount> view() const {
+    return ArrayView<const ScalarType, RowCount, ColCount>{this->buffer_.data()};
   }
 };
-
-template <int ElementBlock, int ThreadPerElement>
-struct ElementWorkItem {
-  const sycl::nd_item<1> item_;
-  const Isize local_element_;
-  const Isize local_thread_;
-  const Isize element_index_;
-  const bool valid_element_;
-
-  ElementWorkItem(const sycl::nd_item<1> item, const Isize element_number)
-      : item_(item),
-        local_element_(static_cast<Isize>(item.get_local_id(0)) % ElementBlock),
-        local_thread_(static_cast<Isize>(item.get_local_id(0)) / ElementBlock),
-        element_index_(static_cast<Isize>(item.get_group_linear_id()) * ElementBlock + this->local_element_),
-        valid_element_(this->element_index_ < element_number) {}
-
-  [[nodiscard]] bool isValid() const { return this->valid_element_; }
-
-  void barrier() const { sycl::group_barrier(this->item_.get_group()); }
-};
-
-template <int ElementBlock, int ThreadPerElement>
-struct ElementWorkGroup {
-  using WorkItem = ElementWorkItem<ElementBlock, ThreadPerElement>;
-  static constexpr Isize kElementBlock = ElementBlock;
-  static constexpr Isize kThreadPerElement = ThreadPerElement;
-  static constexpr Isize kWorkGroupSize = ElementBlock * ThreadPerElement;
-
-  [[nodiscard]] static consteval Isize getColumnsPerThread(const Isize basis_number) {
-    return (basis_number + kThreadPerElement - 1) / kThreadPerElement;
-  }
-
-  [[nodiscard]] static sycl::nd_range<1> getNdRange(const Isize element_number) {
-    const std::size_t group_count = static_cast<std::size_t>((element_number + kElementBlock - 1) / kElementBlock);
-    return {sycl::range<1>{group_count * static_cast<std::size_t>(kWorkGroupSize)},
-            sycl::range<1>{static_cast<std::size_t>(kWorkGroupSize)}};
-  }
-};
-
-template <int BasisFunctionNumber, int SharedRows = 0, int SharedCols = BasisFunctionNumber>
-consteval int getVolumeElementBlock() {
-  if constexpr (SharedRows > 0 && BasisFunctionNumber <= 64 &&
-                static_cast<Usize>(SharedRows * SharedCols * 8) * sizeof(Real) <= kSharedMemoryBudget) {
-    return 8;
-  } else {
-    return 4;
-  }
-}
-
-template <int BasisFunctionNumber, int SharedRows = 0, int SharedCols = BasisFunctionNumber>
-using VolumeWorkGroup = ElementWorkGroup<getVolumeElementBlock<BasisFunctionNumber, SharedRows, SharedCols>(),
-                                         (BasisFunctionNumber > 64) ? 64 : 32>;
-
-template <int ConservedNumber, int Dimension, int Cols, int ElementBlock>
-consteval int getGradientBatchSize() {
-  constexpr Usize kRowBytes = static_cast<Usize>(Cols * ElementBlock) * sizeof(Real);
-  if constexpr (static_cast<Usize>(ConservedNumber * Dimension) * kRowBytes <= kSharedMemoryBudget) {
-    return ConservedNumber * Dimension;
-  } else if constexpr (static_cast<Usize>(ConservedNumber) * kRowBytes <= kSharedMemoryBudget) {
-    return ConservedNumber;
-  } else if constexpr (static_cast<Usize>(Dimension) * kRowBytes <= kSharedMemoryBudget) {
-    return Dimension;
-  } else {
-    return 1;
-  }
-}
-
-template <int QuadratureNumber>
-consteval int getAdjacencyElementBlock() {
-  if constexpr (QuadratureNumber == 1) {
-    return 64;
-  } else if constexpr (QuadratureNumber <= 8) {
-    return 8;
-  } else {
-    return 4;
-  }
-}
-
-template <int QuadratureNumber>
-consteval int getAdjacencyThreadPerElement() {
-  if constexpr (QuadratureNumber == 1) {
-    return 1;
-  } else if constexpr (QuadratureNumber <= 8) {
-    return 8;
-  } else if constexpr (QuadratureNumber <= 16) {
-    return 16;
-  } else if constexpr (QuadratureNumber <= 32) {
-    return 32;
-  } else if constexpr (QuadratureNumber <= 64) {
-    return 64;
-  } else {
-    return 128;
-  }
-}
-
-template <int QuadratureNumber>
-using AdjacencyWorkGroup =
-    ElementWorkGroup<getAdjacencyElementBlock<QuadratureNumber>(), getAdjacencyThreadPerElement<QuadratureNumber>()>;
-
-template <typename Scalar_, int BasisFunctionNumber, int BatchSize, int ElementBlock>
-inline void multiplySharedResidualByMassInverse(
-    const SharedMatrix<Scalar_, BatchSize, BasisFunctionNumber, ElementBlock>& shared_residual,
-    const View<const Matrix<Scalar_, BasisFunctionNumber, BasisFunctionNumber>>& local_mass_matrix_inverse,
-    const Isize basis_index, StaticVector<Scalar_, BatchSize>& result) {
-  result.setZero();
-  for (Isize row_index = 0; row_index < BasisFunctionNumber; row_index++) {
-    const Scalar_ mass_inverse = local_mass_matrix_inverse(row_index, basis_index);
-#pragma unroll
-    for (Isize local_component = 0; local_component < BatchSize; local_component++) {
-      result(local_component) += shared_residual(local_component, row_index) * mass_inverse;
-    }
-  }
-}
-
-// These two functions are example functions only, do not call them.
-
-// BLAS Level 2
-
-template <typename T, typename U, typename V, bool TransposeA = NoTranspose>
-inline void gemv(const T& a, const U& b, V& c) {
-  using Scalar = T::Scalar;
-  constexpr Isize m = TransposeA ? a.cols() : a.rows();
-  constexpr Isize n = TransposeA ? a.rows() : a.cols();
-  for (Isize i = 0; i < m; i++) {
-    Scalar sum = Scalar(0);
-    for (Isize j = 0; j < n; j++) {
-      const Scalar a_value = TransposeA ? a(j, i) : a(i, j);
-      const Scalar b_value = b(j);
-      sum += a_value * b_value;
-    }
-    c(i) = sum;
-  }
-}
-
-// BLAS Level 3
-
-template <typename T, typename U, typename V, bool TransposeA = NoTranspose, bool TransposeB = NoTranspose>
-inline void gemm(const T& a, const U& b, V& c) {
-  using Scalar = T::Scalar;
-  constexpr Isize m = TransposeA ? a.cols() : a.rows();
-  constexpr Isize k = TransposeA ? a.rows() : a.cols();
-  constexpr Isize n = TransposeB ? b.cols() : b.rows();
-  for (Isize i = 0; i < m; i++) {
-    for (Isize j = 0; j < n; j++) {
-      Scalar sum = Scalar(0);
-      for (Isize p = 0; p < k; p++) {
-        const Scalar a_value = TransposeA ? a(p, i) : a(i, p);
-        const Scalar b_value = TransposeB ? b(j, p) : b(p, j);
-        sum += a_value * b_value;
-      }
-      c(i, j) = sum;
-    }
-  }
-}
-
-// NOLINTEND(readability-identifier-naming)
 
 }  // namespace SubrosaDG::Device
 

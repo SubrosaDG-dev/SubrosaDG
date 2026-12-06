@@ -15,6 +15,7 @@
 
 #include <gmsh.h>
 
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -112,6 +113,9 @@ struct Bernstein {
 
 template <ElementEnum ElementType, int PolynomialOrder>
 struct Lagrange {
+  static constexpr int kDimension{getElementDimension<ElementType>()};
+  static constexpr int kBasisFunctionNumber{getElementBasisFunctionNumber<ElementType, PolynomialOrder>()};
+
   static std::vector<Real> points() {
     constexpr int kElementGmshTypeNumber{getElementGmshTypeNumber<ElementType, PolynomialOrder>()};
     std::string element_name;
@@ -177,6 +181,79 @@ struct Lagrange {
       }
     }
     return monomials;
+  }
+
+  template <typename LocalCoordinate, typename MonomialMatrix>
+  static Real monomialValue(const LocalCoordinate& local_coordinate, const MonomialMatrix& lagrange_monomial,
+                            const Isize index) {
+    Real product = 1.0_r;
+    for (Isize i = 0; i < kDimension; i++) {
+      product *= power(local_coordinate(i), lagrange_monomial(i, index));
+    }
+    if constexpr (ElementType == ElementEnum::Pyramid) {
+      const Isize exponent_x = lagrange_monomial(0, index);
+      const Isize exponent_y = lagrange_monomial(1, index);
+      const Isize denominator_exponent = (exponent_x < exponent_y) ? exponent_x : exponent_y;
+      if (denominator_exponent > 0) {
+        const Real one_minus_z = 1.0_r - local_coordinate(2);
+        // At the apex, x and y shrink with 1 - z, so the rational monomial tends to zero.
+        return one_minus_z == 0.0_r ? 0.0_r : product / power(one_minus_z, denominator_exponent);
+      }
+    }
+    return product;
+  }
+
+  template <typename LocalCoordinate, typename MonomialMatrix, typename CoefficientMatrix, typename BasisFunctionValue>
+  static void value(const LocalCoordinate& local_coordinate, const MonomialMatrix& lagrange_monomial,
+                    const CoefficientMatrix& lagrange_coefficient_matrix, BasisFunctionValue& basis_function_value) {
+    std::array<Real, kBasisFunctionNumber> monomial_value;
+    for (Isize i = 0; i < kBasisFunctionNumber; i++) {
+      monomial_value[static_cast<Usize>(i)] = monomialValue(local_coordinate, lagrange_monomial, i);
+    }
+    for (Isize m = 0; m < kBasisFunctionNumber; m++) {
+      Real sum = 0.0_r;
+      for (Isize n = 0; n < kBasisFunctionNumber; n++) {
+        sum += lagrange_coefficient_matrix(n, m) * monomial_value[static_cast<Usize>(n)];
+      }
+      basis_function_value(m) = sum;
+    }
+  }
+
+  // The interface gradient differentiates only the polynomial monomials.
+  template <typename LocalCoordinate, typename MonomialMatrix, typename CoefficientMatrix,
+            typename BasisFunctionGradientValue>
+  static void gradient(const LocalCoordinate& local_coordinate, const MonomialMatrix& lagrange_monomial,
+                       const CoefficientMatrix& lagrange_coefficient_matrix,
+                       BasisFunctionGradientValue& basis_function_gradient_value) {
+    std::array<std::array<Real, kDimension>, kBasisFunctionNumber> monomial_gradient_value;
+    for (Isize i = 0; i < kBasisFunctionNumber; i++) {
+      for (Isize j = 0; j < kDimension; j++) {
+        if (lagrange_monomial(j, i) == 0) {
+          monomial_gradient_value[static_cast<Usize>(i)][static_cast<Usize>(j)] = 0.0_r;
+          continue;
+        }
+        Real product = 1.0_r;
+        for (Isize k = 0; k < kDimension; k++) {
+          if (k == j) {
+            product *=
+                static_cast<Real>(lagrange_monomial(j, i)) * power(local_coordinate(k), lagrange_monomial(k, i) - 1);
+          } else {
+            product *= power(local_coordinate(k), lagrange_monomial(k, i));
+          }
+        }
+        monomial_gradient_value[static_cast<Usize>(i)][static_cast<Usize>(j)] = product;
+      }
+    }
+    for (Isize m = 0; m < kDimension; m++) {
+      for (Isize n = 0; n < kBasisFunctionNumber; n++) {
+        Real sum = 0.0_r;
+        for (Isize k = 0; k < kBasisFunctionNumber; k++) {
+          sum +=
+              monomial_gradient_value[static_cast<Usize>(k)][static_cast<Usize>(m)] * lagrange_coefficient_matrix(k, n);
+        }
+        basis_function_gradient_value(m, n) = sum;
+      }
+    }
   }
 };
 

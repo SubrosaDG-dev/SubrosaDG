@@ -1301,6 +1301,7 @@ struct CompressibleEulerVariable {
   static constexpr EquationOfStateEnum kEquationOfState{EquationOfStateType};
   static constexpr TransportModelEnum kTransportModel{TransportModelEnum::None};
   static constexpr ConvectiveFluxEnum kConvectiveFlux{ConvectiveFluxType};
+  static constexpr ViscousFluxEnum kViscousFlux{ViscousFluxEnum::None};
 };
 
 template <ThermodynamicModelEnum ThermodynamicModelType, EquationOfStateEnum EquationOfStateType,
@@ -1322,6 +1323,7 @@ struct IncompressibleEulerVariable {
   static constexpr EquationOfStateEnum kEquationOfState{EquationOfStateType};
   static constexpr TransportModelEnum kTransportModel{TransportModelEnum::None};
   static constexpr ConvectiveFluxEnum kConvectiveFlux{ConvectiveFluxType};
+  static constexpr ViscousFluxEnum kViscousFlux{ViscousFluxEnum::None};
 };
 
 template <ThermodynamicModelEnum ThermodynamicModelType, EquationOfStateEnum EquationOfStateType,

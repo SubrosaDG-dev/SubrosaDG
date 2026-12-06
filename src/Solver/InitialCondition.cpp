@@ -161,10 +161,10 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::tr
     this->variable_interface_gradient_basis_function_coefficient_.resize(this->number_);
     this->variable_interface_gradient_adjacency_quadrature_.resize(this->number_);
   }
-  Utils::transferToDevice<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>(
-      volume_element_solver.variable_basis_function_coefficient_, this->variable_basis_function_coefficient_);
-  Utils::transferToDevice<Real, SimulationControl::kDimension, VolumeElementTrait::kAllNodeNumber>(
-      volume_element_solver.variable_rotation_velocity_coefficient_, this->variable_rotation_velocity_coefficient_);
+  Utils::transferToDevice(volume_element_solver.variable_basis_function_coefficient_,
+                          this->variable_basis_function_coefficient_);
+  Utils::transferToDevice(volume_element_solver.variable_rotation_velocity_coefficient_,
+                          this->variable_rotation_velocity_coefficient_);
 }
 
 template <typename AdjacencyElementTrait, typename SimulationControl>
@@ -212,10 +212,8 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::transfer
   }
   this->boundary_dummy_right_computational_variable_.resize(this->boundary_number_);
   if constexpr (SimulationControl::kBoundaryTime == BoundaryTimeEnum::Steady) {
-    Utils::transferToDevice<Real, SimulationControl::kComputationalVariableNumber,
-                            AdjacencyElementTrait::kQuadratureNumber>(
-        adjacency_element_solver.boundary_dummy_right_computational_variable_,
-        this->boundary_dummy_right_computational_variable_);
+    Utils::transferToDevice(adjacency_element_solver.boundary_dummy_right_computational_variable_,
+                            this->boundary_dummy_right_computational_variable_);
   }
 }
 
@@ -266,9 +264,11 @@ inline void SolverDevice<SimulationControl>::transferSolverToDevice(const Solver
         solver.*Solver<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
     adjacency_element_solver_device.transferAdjacencyElementSolverToDevice(adjacency_element_solver);
   });
-  Utils::transferToDevice<Real, SimulationControl::kDimension>(solver.rotation_center_, this->rotation_center_);
-  Utils::transferToDevice<Real, 3>(solver.rotation_axis_, this->rotation_axis_);
+  Utils::transferToDevice(solver.rotation_center_, this->rotation_center_);
+  Utils::transferToDevice(solver.rotation_axis_, this->rotation_axis_);
   this->rotation_angular_velocity_ = solver.rotation_angular_velocity_;
+  this->rotation_matrix_.allocate();
+  this->residual_.allocate();
 }
 
 }  // namespace SubrosaDG

@@ -17,6 +17,11 @@
 
 namespace SubrosaDG {
 
+enum class LayoutEnum : std::uint8_t {
+  Dense,
+  Strided,
+};
+
 enum class CommandLineEnum : std::uint8_t {
   Tui,
   Agent,
