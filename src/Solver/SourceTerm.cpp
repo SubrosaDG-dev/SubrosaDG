@@ -59,13 +59,20 @@ struct SourceTerm<SimulationControl, SourceTermEnum::Boussinesq> {
 };
 
 template <typename SimulationControl>
-struct SourceTermDevice<SimulationControl, SourceTermEnum::None> {};
+struct SourceTermDevice<SimulationControl, SourceTermEnum::None> {
+  void transferSourceTermToDevice([[maybe_unused]] const SourceTerm<SimulationControl>& source_term) {}
+};
 
 template <typename SimulationControl>
 struct SourceTermDevice<SimulationControl, SourceTermEnum::Boussinesq> {
   static constexpr Real kGravity = static_cast<Real>(1.0);
   Real thermal_expansion_coefficient_;
   Real reference_temperature_;
+
+  void transferSourceTermToDevice(const SourceTerm<SimulationControl>& source_term) {
+    this->thermal_expansion_coefficient_ = source_term.thermal_expansion_coefficient_;
+    this->reference_temperature_ = source_term.reference_temperature_;
+  }
 
   void computeSourceQuadrature(
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&

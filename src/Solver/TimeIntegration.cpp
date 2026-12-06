@@ -255,9 +255,6 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVo
           variable_residual = this->variable_residual_(i);
       this->template addAdjacencyQuadratureProjection<true>(volume_element_mesh,
                                                             this->variable_adjacency_quadrature_(i), variable_residual);
-      if constexpr (SimulationControl::kSourceTerm != SourceTermEnum::None) {
-        variable_residual.noalias() += this->variable_source_quadrature_(i) * volume_element_mesh.nodal_basis_function_;
-      }
       // NOTE: Here we split the calculation to trigger eigen's noalias to avoid intermediate variables.
       this->variable_basis_function_coefficient_(i) *=
           TimeIntegration<SimulationControl>::kStepCoefficients[static_cast<Usize>(rk_step)][1];
@@ -464,8 +461,6 @@ VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementG
       this->variable_volume_gradient_basis_function_coefficient_(i).noalias() =
           variable_gradient_residual * mass_inverse;
       if constexpr (IsNS<SimulationControl::kEquationModel>) {
-        this->variable_gradient_basis_function_coefficient_(i).noalias() =
-            this->variable_volume_gradient_basis_function_coefficient_(i);
         if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR1) {
           variable_gradient_residual.setZero();
           this->template addAdjacencyQuadratureProjection<false>(
@@ -473,7 +468,8 @@ VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementG
               variable_gradient_residual);
           this->variable_interface_gradient_basis_function_coefficient_(i).noalias() =
               variable_gradient_residual * mass_inverse;
-          this->variable_gradient_basis_function_coefficient_(i).noalias() +=
+          this->variable_gradient_basis_function_coefficient_(i).noalias() =
+              this->variable_volume_gradient_basis_function_coefficient_(i) +
               this->variable_interface_gradient_basis_function_coefficient_(i);
         } else if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
           static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I> {
@@ -499,7 +495,12 @@ VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementG
                 Eigen::placeholders::all, Eigen::seqN(Eigen::fix<VolumeElementTrait::kAdjacencyNodeSequence[I]>,
                                                       Eigen::fix<VolumeElementTrait::kPerAdjacencyNodeNumber[I]>)) =
                 face_lifting(Eigen::placeholders::all, node_index);
-            this->variable_gradient_basis_function_coefficient_(i) += face_lifting;
+            if constexpr (I == 0) {
+              this->variable_gradient_basis_function_coefficient_(i).noalias() =
+                  this->variable_volume_gradient_basis_function_coefficient_(i) + face_lifting;
+            } else {
+              this->variable_gradient_basis_function_coefficient_(i) += face_lifting;
+            }
           });
         }
       }

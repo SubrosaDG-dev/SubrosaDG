@@ -306,20 +306,6 @@ struct VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, 
       variable_interface_gradient_adjacency_quadrature_;
 };
 
-template <typename VolumeElementTrait, typename SimulationControl,
-          SourceTermEnum SourceTermType = SimulationControl::kSourceTerm>
-struct VolumeElementSourceSolver;
-
-template <typename VolumeElementTrait, typename SimulationControl>
-struct VolumeElementSourceSolver<VolumeElementTrait, SimulationControl, SourceTermEnum::None> {};
-
-template <typename VolumeElementTrait, typename SimulationControl>
-struct VolumeElementSourceSolver<VolumeElementTrait, SimulationControl, SourceTermEnum::Boussinesq> {
-  Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kQuadratureNumber>,
-               Eigen::Dynamic, 1>
-      variable_source_quadrature_;
-};
-
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementSolverData
     : VolumeElementSolverBase<VolumeElementTrait, SimulationControl,
@@ -327,8 +313,7 @@ struct VolumeElementSolverData
                                                                       : EquationModelEnum::Euler>,
       VolumeElementGradientSolver<VolumeElementTrait, SimulationControl,
                                   IsNS<SimulationControl::kEquationModel> ? SimulationControl::kViscousFlux
-                                                                          : ViscousFluxEnum::None>,
-      VolumeElementSourceSolver<VolumeElementTrait, SimulationControl> {};
+                                                                          : ViscousFluxEnum::None> {};
 
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementSolverDataDevice
@@ -598,8 +583,7 @@ struct AdjacencyInterfaceParentViewDevice : AdjacencyParentGradientViewDevice<Vo
 };
 
 template <typename VolumeElementTrait, typename SimulationControl,
-          bool HasInterfaceGradient =
-              IsNS<SimulationControl::kEquationModel> && (SimulationControl::kViscousFlux != ViscousFluxEnum::None)>
+          bool HasInterfaceGradient = IsNS<SimulationControl::kEquationModel>>
 struct AdjacencyFluxParentGradientViewDevice {};
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -637,7 +621,7 @@ struct AdjacencyFluxParentViewDevice : AdjacencyInterfaceParentViewDevice<Volume
     view.variable_adjacency_quadrature_ = volume_element_solver.variable_adjacency_quadrature_.view();
     view.variable_volume_gradient_adjacency_quadrature_ =
         volume_element_solver.variable_volume_gradient_adjacency_quadrature_.view();
-    if constexpr (IsNS<SimulationControl::kEquationModel> && SimulationControl::kViscousFlux != ViscousFluxEnum::None) {
+    if constexpr (IsNS<SimulationControl::kEquationModel>) {
       view.variable_interface_gradient_adjacency_quadrature_ =
           volume_element_solver.variable_interface_gradient_adjacency_quadrature_.view();
     }

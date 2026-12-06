@@ -1306,6 +1306,7 @@ struct CompressibleEulerVariable {
 
 template <ThermodynamicModelEnum ThermodynamicModelType, EquationOfStateEnum EquationOfStateType,
           TransportModelEnum TransportModelType, ConvectiveFluxEnum ConvectiveFluxType, ViscousFluxEnum ViscousFluxType>
+  requires(ViscousFluxType != ViscousFluxEnum::None)
 struct CompressibleNSVariable {
   static constexpr EquationModelEnum kEquationModel{EquationModelEnum::CompressibleNS};
   static constexpr ThermodynamicModelEnum kThermodynamicModel{ThermodynamicModelType};
@@ -1328,6 +1329,7 @@ struct IncompressibleEulerVariable {
 
 template <ThermodynamicModelEnum ThermodynamicModelType, EquationOfStateEnum EquationOfStateType,
           TransportModelEnum TransportModelType, ConvectiveFluxEnum ConvectiveFluxType, ViscousFluxEnum ViscousFluxType>
+  requires(ViscousFluxType != ViscousFluxEnum::None)
 struct IncompressibleNSVariable {
   static constexpr EquationModelEnum kEquationModel{EquationModelEnum::IncompressibleNS};
   static constexpr ThermodynamicModelEnum kThermodynamicModel{ThermodynamicModelType};
@@ -1340,6 +1342,7 @@ struct IncompressibleNSVariable {
 template <ThermodynamicModelEnum ThermodynamicModelType, EquationOfStateEnum EquationOfStateType,
           TransportModelEnum TransportModelType, TurbulenceModelEnum TurbulenceModelType,
           ConvectiveFluxEnum ConvectiveFluxType, ViscousFluxEnum ViscousFluxType>
+  requires(ViscousFluxType != ViscousFluxEnum::None)
 struct CompressibleRANSVariable {
   static constexpr EquationModelEnum kEquationModel{EquationModelEnum::CompressibleRANS};
   static constexpr ThermodynamicModelEnum kThermodynamicModel{ThermodynamicModelType};

@@ -126,10 +126,6 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::initiali
     this->variable_interface_gradient_basis_function_coefficient_.resize(this->number_);
     this->variable_interface_gradient_adjacency_quadrature_.resize(this->number_);
   }
-  // VolumeElementSourceSolver
-  if constexpr (SimulationControl::kSourceTerm == SourceTermEnum::Boussinesq) {
-    this->variable_source_quadrature_.resize(this->number_);
-  }
   for (Isize i = 0; i < this->number_; i++) {
     this->variable_rotation_velocity_coefficient_(i).setZero();
   }

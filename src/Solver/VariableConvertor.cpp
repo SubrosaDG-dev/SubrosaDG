@@ -867,14 +867,15 @@ struct VariableGradientDevice {
       const Device::DenseVectorView<Real, SimulationControl::kDimension> temperature_gradient =
           VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
               primitive_variable_gradient);
+      const Real internal_energy =
+          VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+              computational_variable);
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+        const Real internal_energy_gradient =
+            (density_internal_energy_gradient(m) - density_gradient(m) * internal_energy) / density;
         temperature_gradient(m) =
             PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
-                density_internal_energy_gradient(m) -
-                density_gradient(m) *
-                    VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                        computational_variable)) /
-            density;
+                internal_energy_gradient);
       }
     }
   }
@@ -942,12 +943,7 @@ struct AdjacencyElementVariableGradient {
               mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
           const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
               solver.*Solver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
-          if constexpr (ViscousFluxType == ViscousFluxEnum::None) {
-            interpolateVolumeFaceNodes<AdjacencyElementTrait, VolumeElementTrait>(
-                volume_element_mesh,
-                volume_element_solver.variable_volume_gradient_basis_function_coefficient_(parent.index_),
-                conserved_variable_gradient, parent.adjacency_sequence_);
-          } else if constexpr (ViscousFluxType == ViscousFluxEnum::BR1) {
+          if constexpr (ViscousFluxType == ViscousFluxEnum::BR1) {
             interpolateVolumeFaceNodes<AdjacencyElementTrait, VolumeElementTrait>(
                 volume_element_mesh, volume_element_solver.variable_gradient_basis_function_coefficient_(parent.index_),
                 conserved_variable_gradient, parent.adjacency_sequence_);

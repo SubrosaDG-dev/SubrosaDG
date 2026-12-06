@@ -86,6 +86,9 @@ template <typename AdjacencyElementTrait>
 inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElementQuadratureNodeCoordinate(
     const bool is_initialization) {
   const Isize end = is_initialization ? this->number_ : this->rotate_number_;
+  if (end == 0) {
+    return;
+  }
   tbb::parallel_for(tbb::blocked_range<Isize>(0, end), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
       const Isize element_index = is_initialization ? i : this->getRotateElementIndex(i);
@@ -143,6 +146,9 @@ inline void AdjacencyElementMeshDevice<AdjacencyElementTrait>::computeAdjacencyE
 template <typename VolumeElementTrait>
 inline void VolumeElementMesh<VolumeElementTrait>::computeVolumeElementJacobian(const bool is_initialization) {
   const Isize end = is_initialization ? this->number_ : this->rotate_number_;
+  if (end == 0) {
+    return;
+  }
   tbb::parallel_for(tbb::blocked_range<Isize>(0, end), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
       const Isize element_index = is_initialization ? i : i + this->static_number_;
@@ -281,7 +287,7 @@ inline void VolumeElementMeshDevice<VolumeElementTrait>::computeVolumeElementJac
                 jacobian(0, 0) * jacobian(1, 1) - jacobian(1, 0) * jacobian(0, 1);
             jacobian_determinant = 0.0_r;
             for (Isize m = 0; m < VolumeElementTrait::kDimension; m++) {
-              jacobian_determinant += jacobian_inverse_multiply_determinate(m, 0) * jacobian(0, m);
+              jacobian_determinant += jacobian_inverse_multiply_determinate(0, m) * jacobian(m, 0);
             }
           }
           const Real weight = quadrature_weight(j);
@@ -343,6 +349,9 @@ template <typename AdjacencyElementTrait>
 inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElementNormalVector(
     const bool is_initialization) {
   const Isize end = is_initialization ? this->number_ : this->rotate_number_;
+  if (end == 0) {
+    return;
+  }
   tbb::parallel_for(tbb::blocked_range<Isize>(0, end), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
       const Isize element_index = is_initialization ? i : this->getRotateElementIndex(i);

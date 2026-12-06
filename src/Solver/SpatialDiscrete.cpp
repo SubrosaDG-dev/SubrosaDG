@@ -60,6 +60,8 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeV
       Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber,
                     VolumeElementTrait::kQuadratureNumber * SimulationControl::kDimension>
           variable_quadrature;
+      [[maybe_unused]] Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber,
+                                     VolumeElementTrait::kQuadratureNumber> variable_source_quadrature;
       for (Isize j = 0; j < VolumeElementTrait::kQuadratureNumber; j++) {
         Eigen::Vector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
         Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_conserved_variable;
@@ -105,12 +107,15 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeV
         }
         if constexpr (SimulationControl::kSourceTerm != SourceTermEnum::None) {
           Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>>
-              quadrature_node_source_quadrature = this->variable_source_quadrature_(i).col(j);
+              quadrature_node_source_quadrature = variable_source_quadrature.col(j);
           source_term.computeSourceQuadrature(quadrature_node_computational_variable, quadrature_node_source_quadrature,
                                               volume_element_mesh.jacobian_determinant_multiply_weight_(i)(j));
         }
       }
       this->variable_residual_(i).noalias() = variable_quadrature * volume_element_mesh.nodal_gradient_basis_function_;
+      if constexpr (SimulationControl::kSourceTerm != SourceTermEnum::None) {
+        this->variable_residual_(i).noalias() += variable_source_quadrature * volume_element_mesh.nodal_basis_function_;
+      }
     }
   });
 }
@@ -165,12 +170,7 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
       const Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
       VolumeElementTrait::kBasisFunctionNumber> variable_gradient_basis_function_coefficient_array;
   if constexpr (IsNS<SimulationControl::kEquationModel>) {
-    if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::None) {
-      variable_gradient_basis_function_coefficient_array =
-          this->variable_volume_gradient_basis_function_coefficient_.view();
-    } else {
-      variable_gradient_basis_function_coefficient_array = this->variable_gradient_basis_function_coefficient_.view();
-    }
+    variable_gradient_basis_function_coefficient_array = this->variable_gradient_basis_function_coefficient_.view();
   }
   const Device::ArrayView<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>
       variable_residual_array = this->variable_residual_.view();
@@ -835,6 +835,7 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeI
       Device::SharedMatrix<Real, getAdjacencySharedRowNumber<SimulationControl>(),
                            AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   const Isize interior_number = this->interior_number_;
+  const Isize interior_static_number = this->interior_static_number_;
   const Isize interior_rotate_number = this->interior_rotate_number_;
   const Isize adjacency_element_number = adjacency_element_mesh.number_;
   const Device::ArrayView<const AdjacencyParent> left_parent_array = adjacency_element_mesh.left_parent_.view();
@@ -871,8 +872,9 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeI
           valid_quadrature);
 
       Device::StaticVector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
+      const Isize group_end = (static_cast<Isize>(index.get_group_linear_id()) + 1) * WorkGroup::kElementBlock;
       // Keep the condition workgroup-uniform because loadAndInterpolateRotationVelocity calls a group barrier.
-      if (interior_rotate_number > 0) {
+      if (interior_rotate_number > 0 && group_end > interior_static_number) {
         AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::loadAndInterpolateRotationVelocity(
             parent_pack, work_item, shared_buffer, quadrature_node_rotation_velocity, left_parent, quadrature_index,
             valid_quadrature);
@@ -973,6 +975,7 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeB
                            AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   const Isize boundary_number = this->boundary_number_;
   const Isize interior_number = this->interior_number_;
+  const Isize boundary_static_number = this->boundary_static_number_;
   const Isize boundary_rotate_number = this->boundary_rotate_number_;
   const Isize adjacency_element_number = adjacency_element_mesh.number_;
   const Device::ArrayView<const AdjacencyParent> left_parent_array = adjacency_element_mesh.left_parent_.view();
@@ -1002,8 +1005,9 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeB
           parent_pack, work_item, shared_buffer, left_quadrature_node_conserved_variable, left_parent, quadrature_index,
           valid_quadrature);
       Device::StaticVector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
+      const Isize group_end = (static_cast<Isize>(index.get_group_linear_id()) + 1) * WorkGroup::kElementBlock;
       // Keep the condition workgroup-uniform because loadAndInterpolateRotationVelocity calls a group barrier.
-      if (boundary_rotate_number > 0) {
+      if (boundary_rotate_number > 0 && group_end > boundary_static_number) {
         AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::loadAndInterpolateRotationVelocity(
             parent_pack, work_item, shared_buffer, quadrature_node_rotation_velocity, left_parent, quadrature_index,
             valid_quadrature);
@@ -1087,6 +1091,7 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeI
   using SharedBufferMatrix =
       Device::SharedMatrix<Real, getAdjacencySharedRowNumber<SimulationControl>(),
                            AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
+  const Isize interface_number = this->interface_number_;
   const Isize total_interface_number = 2 * this->interface_number_;
   const Isize interface_element_offset = this->interior_number_ + this->boundary_number_;
   const Isize adjacency_element_number = adjacency_element_mesh.number_;
@@ -1121,9 +1126,15 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeI
           parent_pack, work_item, shared_buffer, left_quadrature_node_conserved_variable, left_parent, quadrature_index,
           valid_quadrature);
       Device::StaticVector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
-      AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::loadAndInterpolateRotationVelocity(
-          parent_pack, work_item, shared_buffer, quadrature_node_rotation_velocity, left_parent, quadrature_index,
-          valid_quadrature);
+      const Isize group_end = (static_cast<Isize>(index.get_group_linear_id()) + 1) * WorkGroup::kElementBlock;
+      // Keep the condition workgroup-uniform because loadAndInterpolateRotationVelocity calls a group barrier.
+      if (group_end > interface_number) {
+        AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::loadAndInterpolateRotationVelocity(
+            parent_pack, work_item, shared_buffer, quadrature_node_rotation_velocity, left_parent, quadrature_index,
+            valid_quadrature);
+      } else if (valid_quadrature) {
+        quadrature_node_rotation_velocity.setZero();
+      }
       [[maybe_unused]] Device::StaticVector<Real,
                                             SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
           left_quadrature_node_conserved_variable_gradient;
@@ -1567,6 +1578,7 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
                                                AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
   const Isize boundary_number = this->boundary_number_;
   const Isize interior_number = this->interior_number_;
+  [[maybe_unused]] const Isize boundary_static_number = this->boundary_static_number_;
   [[maybe_unused]] const Isize boundary_rotate_number = this->boundary_rotate_number_;
   const Isize adjacency_element_number = adjacency_element_mesh.number_;
   const Device::ArrayView<const AdjacencyParent> left_parent_array = adjacency_element_mesh.left_parent_.view();
@@ -1597,8 +1609,9 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
           valid_quadrature);
       [[maybe_unused]] Device::StaticVector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
       if constexpr (IsNS<SimulationControl::kEquationModel>) {
+        const Isize group_end = (static_cast<Isize>(index.get_group_linear_id()) + 1) * WorkGroup::kElementBlock;
         // Keep the condition workgroup-uniform because loadAndInterpolateRotationVelocity calls a group barrier.
-        if (boundary_rotate_number > 0) {
+        if (boundary_rotate_number > 0 && group_end > boundary_static_number) {
           AdjacencyElementVariableDevice<AdjacencyElementTrait, SimulationControl>::loadAndInterpolateRotationVelocity(
               parent_pack, work_item, shared_buffer, quadrature_node_rotation_velocity, left_parent, quadrature_index,
               valid_quadrature);
@@ -1660,6 +1673,7 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
   using SharedConserved = Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
                                                AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
+  const Isize interface_number = this->interface_number_;
   const Isize total_interface_number = 2 * this->interface_number_;
   const Isize interface_element_offset = this->interior_number_ + this->boundary_number_;
   const Isize adjacency_element_number = adjacency_element_mesh.number_;

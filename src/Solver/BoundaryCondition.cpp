@@ -140,13 +140,13 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::RiemannFa
           const Real specific_heat_ratio = PhysicalModel<SimulationControl, PhysicalModelData>::getSpecificHeatRatio();
           const Real left_toward_riemann_invariant =
               right_normal_velocity -
-              2.0 *
+              2.0_r *
                   PhysicalModel<SimulationControl, PhysicalModelData>::computeSoundSpeedFromDensityPressure(
                       right_density, right_pressure) /
                   (specific_heat_ratio - 1.0_r);
           const Real right_toward_riemann_invariant =
               left_normal_velocity +
-              2.0 *
+              2.0_r *
                   PhysicalModel<SimulationControl, PhysicalModelData>::computeSoundSpeedFromDensityPressure(
                       left_density, left_pressure) /
                   (specific_heat_ratio - 1.0_r);
@@ -502,6 +502,72 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::VelocityI
 };
 
 template <typename SimulationControl>
+struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::VelocityInflow> {
+  static void computeBoundaryVariable(const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
+                                      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kDimension>&
+                                          quadrature_node_rotation_velocity,
+                                      const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+                                          left_quadrature_node_computational_variable,
+                                      const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+                                          right_quadrature_node_computational_variable,
+                                      Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+                                          boundary_quadrature_node_computational_variable) {
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> left_velocity =
+        VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
+            left_quadrature_node_computational_variable);
+    Real normal_velocity = 0.0_r;
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      normal_velocity += left_velocity(m) * normal_vector(m);
+    }
+    const Real normal_mach_number =
+        normal_velocity /
+        PhysicalModel<SimulationControl, PhysicalModelData>::computeSoundSpeedFromDensityPressure(
+            VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+                left_quadrature_node_computational_variable),
+            VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+                left_quadrature_node_computational_variable));
+    for (Isize m = 0; m < SimulationControl::kComputationalVariableNumber; m++) {
+      boundary_quadrature_node_computational_variable(m) = right_quadrature_node_computational_variable(m);
+    }
+    if (normal_mach_number > -1.0_r) {  // Subsonic inflow
+      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+          boundary_quadrature_node_computational_variable) =
+          VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+              left_quadrature_node_computational_variable);
+    }
+  }
+
+  static void modifyBoundaryVariableForViscousFlux(
+      [[maybe_unused]] Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+          left_quadrature_node_computational_variable,
+      const Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
+          left_quadrature_node_primitive_variable_gradient,
+      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+          boundary_quadrature_node_computational_variable,
+      Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
+          boundary_quadrature_node_primitive_variable_gradient) {
+    for (Isize m = 0; m < SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension; m++) {
+      boundary_quadrature_node_primitive_variable_gradient(m) = left_quadrature_node_primitive_variable_gradient(m);
+    }
+  }
+
+  static void computeBoundaryGradientVariable(
+      [[maybe_unused]] const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
+      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kDimension>&
+          quadrature_node_rotation_velocity,
+      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
+          left_quadrature_node_conserved_variable,
+      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+          right_quadrature_node_computational_variable,
+      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
+          boundary_quadrature_node_interface_gradient_variable) {
+    for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
+      boundary_quadrature_node_interface_gradient_variable(m) = 0.0_r;
+    }
+  }
+};
+
+template <typename SimulationControl>
 struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::PressureOutflow> {
   static void computeBoundaryVariable(
       const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
@@ -553,6 +619,72 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::PressureO
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
           boundary_quadrature_node_interface_gradient_variable) {
     boundary_quadrature_node_interface_gradient_variable.setZero();
+  }
+};
+
+template <typename SimulationControl>
+struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::PressureOutflow> {
+  static void computeBoundaryVariable(const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
+                                      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kDimension>&
+                                          quadrature_node_rotation_velocity,
+                                      const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+                                          left_quadrature_node_computational_variable,
+                                      const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+                                          right_quadrature_node_computational_variable,
+                                      Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+                                          boundary_quadrature_node_computational_variable) {
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> left_velocity =
+        VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
+            left_quadrature_node_computational_variable);
+    Real normal_velocity = 0.0_r;
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      normal_velocity += left_velocity(m) * normal_vector(m);
+    }
+    const Real normal_mach_number =
+        normal_velocity /
+        PhysicalModel<SimulationControl, PhysicalModelData>::computeSoundSpeedFromDensityPressure(
+            VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+                left_quadrature_node_computational_variable),
+            VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+                left_quadrature_node_computational_variable));
+    for (Isize m = 0; m < SimulationControl::kComputationalVariableNumber; m++) {
+      boundary_quadrature_node_computational_variable(m) = left_quadrature_node_computational_variable(m);
+    }
+    if (normal_mach_number < 1.0_r) {  // Subsonic outflow
+      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+          boundary_quadrature_node_computational_variable) =
+          VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+              right_quadrature_node_computational_variable);
+    }
+  }
+
+  static void modifyBoundaryVariableForViscousFlux(
+      [[maybe_unused]] Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+          left_quadrature_node_computational_variable,
+      const Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
+          left_quadrature_node_primitive_variable_gradient,
+      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+          boundary_quadrature_node_computational_variable,
+      Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
+          boundary_quadrature_node_primitive_variable_gradient) {
+    for (Isize m = 0; m < SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension; m++) {
+      boundary_quadrature_node_primitive_variable_gradient(m) = left_quadrature_node_primitive_variable_gradient(m);
+    }
+  }
+
+  static void computeBoundaryGradientVariable(
+      [[maybe_unused]] const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
+      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kDimension>&
+          quadrature_node_rotation_velocity,
+      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
+          left_quadrature_node_conserved_variable,
+      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+          right_quadrature_node_computational_variable,
+      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
+          boundary_quadrature_node_interface_gradient_variable) {
+    for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
+      boundary_quadrature_node_interface_gradient_variable(m) = 0.0_r;
+    }
   }
 };
 
@@ -1163,6 +1295,16 @@ struct BoundaryConditionDevice {
           normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_computational_variable,
           right_quadrature_node_computational_variable, boundary_quadrature_node_computational_variable);
       break;
+    case BoundaryConditionEnum::VelocityInflow:
+      BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::VelocityInflow>::computeBoundaryVariable(
+          normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_computational_variable,
+          right_quadrature_node_computational_variable, boundary_quadrature_node_computational_variable);
+      break;
+    case BoundaryConditionEnum::PressureOutflow:
+      BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::PressureOutflow>::computeBoundaryVariable(
+          normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_computational_variable,
+          right_quadrature_node_computational_variable, boundary_quadrature_node_computational_variable);
+      break;
     case BoundaryConditionEnum::AdiabaticSlipWall:
       BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::AdiabaticSlipWall>::computeBoundaryVariable(
           normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_computational_variable,
@@ -1198,6 +1340,18 @@ struct BoundaryConditionDevice {
     switch (boundary_condition_type) {
     case BoundaryConditionEnum::RiemannFarfield:
       BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::RiemannFarfield>::
+          modifyBoundaryVariableForViscousFlux(
+              left_quadrature_node_computational_variable, left_quadrature_node_primitive_variable_gradient,
+              boundary_quadrature_node_computational_variable, boundary_quadrature_node_primitive_variable_gradient);
+      break;
+    case BoundaryConditionEnum::VelocityInflow:
+      BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::VelocityInflow>::
+          modifyBoundaryVariableForViscousFlux(
+              left_quadrature_node_computational_variable, left_quadrature_node_primitive_variable_gradient,
+              boundary_quadrature_node_computational_variable, boundary_quadrature_node_primitive_variable_gradient);
+      break;
+    case BoundaryConditionEnum::PressureOutflow:
+      BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::PressureOutflow>::
           modifyBoundaryVariableForViscousFlux(
               left_quadrature_node_computational_variable, left_quadrature_node_primitive_variable_gradient,
               boundary_quadrature_node_computational_variable, boundary_quadrature_node_primitive_variable_gradient);
@@ -1238,6 +1392,18 @@ struct BoundaryConditionDevice {
     switch (boundary_condition_type) {
     case BoundaryConditionEnum::RiemannFarfield:
       BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::RiemannFarfield>::
+          computeBoundaryGradientVariable(
+              normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
+              right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
+      break;
+    case BoundaryConditionEnum::VelocityInflow:
+      BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::VelocityInflow>::
+          computeBoundaryGradientVariable(
+              normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
+              right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
+      break;
+    case BoundaryConditionEnum::PressureOutflow:
+      BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::PressureOutflow>::
           computeBoundaryGradientVariable(
               normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
               right_quadrature_node_computational_variable, boundary_quadrature_node_interface_gradient_variable);
