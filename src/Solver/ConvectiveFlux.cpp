@@ -909,7 +909,7 @@ struct ConvectiveFluxDevice {
         (left_sqrt_density + right_sqrt_density);
     const Real specific_heat_ratio = PhysicalModel<SimulationControl, PhysicalModelData>::getSpecificHeatRatio();
     const Real roe_sound_speed =
-        sycl::sqrt((specific_heat_ratio - 1.0_r) * (roe_total_enthalpy - roe_velocity * roe_velocity / 2.0_r));
+        sycl::sqrt((specific_heat_ratio - 1.0_r) * (roe_total_enthalpy - roe_velocity.squaredNorm() / 2.0_r));
     Device::StaticVector<Real, SimulationControl::kDimension> left_relative_velocity;
     Device::StaticVector<Real, SimulationControl::kDimension> right_relative_velocity;
     for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -1132,7 +1132,8 @@ struct ConvectiveFluxDevice {
     Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> convective_normal_flux;
     if constexpr (SimulationControl::kConvectiveFlux == ConvectiveFluxEnum::Central) {
       ConvectiveFluxDevice<SimulationControl>::computeCentralFlux(
-          normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_computational_variable,
+          normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
+          left_quadrature_node_computational_variable, right_quadrature_node_conserved_variable,
           right_quadrature_node_computational_variable, convective_normal_flux);
     } else if constexpr (SimulationControl::kConvectiveFlux == ConvectiveFluxEnum::LaxFriedrichs) {
       ConvectiveFluxDevice<SimulationControl>::computeLaxFriedrichsFlux(
