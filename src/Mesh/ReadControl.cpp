@@ -210,30 +210,23 @@ struct ElementMesh {
 template <typename ElementTrait>
 struct ElementMeshDevice {
   Isize number_{0};
-  Device::Array<Isize, Device::Dynamic, 1> gmsh_tag_;
-  Device::Array<Isize, Device::Dynamic, 1> gmsh_physical_index_;
-  Device::Array<InteriorConditionEnum, Device::Dynamic, 1> interior_condition_type_;
-  Device::Array<Device::Vector<Isize, ElementTrait::kAllNodeNumber>, Device::Dynamic, 1> node_tag_;
-  Device::Array<Device::Vector<Real, ElementTrait::kQuadratureNumber>, Device::Dynamic, 1>
-      jacobian_determinant_multiply_weight_;
+  Device::Array<Isize> gmsh_tag_;
+  Device::Array<Isize> gmsh_physical_index_;
+  Device::Array<InteriorConditionEnum> interior_condition_type_;
+  Device::Array<Isize, ElementTrait::kAllNodeNumber> node_tag_;
+  Device::Array<Real, ElementTrait::kQuadratureNumber> jacobian_determinant_multiply_weight_;
 
   void transferElementMeshToDevice(const ElementMesh<ElementTrait>& element_mesh) {
     this->number_ = element_mesh.number_;
     if (this->number_ == 0) {
       return;
     }
-    this->gmsh_tag_.resize(this->number_);
-    Utils::transferToDevice<Isize, Device::Dynamic, 1>(element_mesh.gmsh_tag_, this->gmsh_tag_);
-    this->gmsh_physical_index_.resize(this->number_);
-    Utils::transferToDevice<Isize, Device::Dynamic, 1>(element_mesh.gmsh_physical_index_, this->gmsh_physical_index_);
-    this->interior_condition_type_.resize(this->number_);
-    Utils::transferToDevice<InteriorConditionEnum, Device::Dynamic, 1>(element_mesh.interior_condition_type_,
-                                                                       this->interior_condition_type_);
-    this->node_tag_.resize(this->number_);
-    Utils::transferToDevice<Isize, ElementTrait::kAllNodeNumber>(element_mesh.node_tag_, this->node_tag_);
-    this->jacobian_determinant_multiply_weight_.resize(this->number_);
-    Utils::transferToDevice<Real, ElementTrait::kQuadratureNumber>(element_mesh.jacobian_determinant_multiply_weight_,
-                                                                   this->jacobian_determinant_multiply_weight_);
+    Utils::transferToDevice(element_mesh.gmsh_tag_, this->gmsh_tag_);
+    Utils::transferToDevice(element_mesh.gmsh_physical_index_, this->gmsh_physical_index_);
+    Utils::transferToDevice(element_mesh.interior_condition_type_, this->interior_condition_type_);
+    Utils::transferToDevice(element_mesh.node_tag_, this->node_tag_);
+    Utils::transferToDevice(element_mesh.jacobian_determinant_multiply_weight_,
+                            this->jacobian_determinant_multiply_weight_);
   }
 };
 
@@ -284,25 +277,17 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
   Isize static_number_{0};
   Isize rotate_number_{0};
 
-  Device::Array<Device::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>,
-                Device::Dynamic, 1>
-      node_coordinate_;
-  Device::Array<Device::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kQuadratureNumber>,
-                Device::Dynamic, 1>
+  Device::Array<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber> node_coordinate_;
+  Device::Array<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kQuadratureNumber>
       quadrature_node_coordinate_;
-  Device::Array<
-      Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber, VolumeElementTrait::kBasisFunctionNumber>,
-      Device::Dynamic, 1>
+  Device::Array<Real, VolumeElementTrait::kBasisFunctionNumber, VolumeElementTrait::kBasisFunctionNumber>
       local_mass_matrix_inverse_;
-  Device::Array<Device::Matrix<Real, VolumeElementTrait::kDimension,
-                               VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>,
-                Device::Dynamic, 1>
+  Device::Array<Real, VolumeElementTrait::kDimension,
+                VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>
       jacobian_transpose_inverse_multiply_determinate_and_weight_;
-  Device::Array<Real, Device::Dynamic, 1> characteristic_length_;
+  Device::Array<Real> characteristic_length_;
 
-  Device::Array<Device::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>,
-                Device::Dynamic, 1>
-      node_coordinate_initial_;
+  Device::Array<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber> node_coordinate_initial_;
 
   inline void computeVolumeElementJacobian();
 
@@ -318,26 +303,13 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
     if (this->number_ == 0) {
       return;
     }
-    this->node_coordinate_.resize(volume_element_mesh.number_);
-    Utils::transferToDevice<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>(
-        volume_element_mesh.node_coordinate_, this->node_coordinate_);
-    this->quadrature_node_coordinate_.resize(volume_element_mesh.number_);
-    Utils::transferToDevice<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kQuadratureNumber>(
-        volume_element_mesh.quadrature_node_coordinate_, this->quadrature_node_coordinate_);
-    this->local_mass_matrix_inverse_.resize(volume_element_mesh.number_);
-    Utils::transferToDevice<Real, VolumeElementTrait::kBasisFunctionNumber, VolumeElementTrait::kBasisFunctionNumber>(
-        volume_element_mesh.local_mass_matrix_inverse_, this->local_mass_matrix_inverse_);
-    this->jacobian_transpose_inverse_multiply_determinate_and_weight_.resize(volume_element_mesh.number_);
-    Utils::transferToDevice<Real, VolumeElementTrait::kDimension,
-                            VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>(
-        volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_,
-        this->jacobian_transpose_inverse_multiply_determinate_and_weight_);
-    this->characteristic_length_.resize(volume_element_mesh.number_);
-    Utils::transferToDevice<Real, Eigen::Dynamic, 1>(volume_element_mesh.characteristic_length_,
-                                                     this->characteristic_length_);
-    this->node_coordinate_initial_.resize(volume_element_mesh.number_);
-    Utils::transferToDevice<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>(
-        volume_element_mesh.node_coordinate_initial_, this->node_coordinate_initial_);
+    Utils::transferToDevice(volume_element_mesh.node_coordinate_, this->node_coordinate_);
+    Utils::transferToDevice(volume_element_mesh.quadrature_node_coordinate_, this->quadrature_node_coordinate_);
+    Utils::transferToDevice(volume_element_mesh.local_mass_matrix_inverse_, this->local_mass_matrix_inverse_);
+    Utils::transferToDevice(volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_,
+                            this->jacobian_transpose_inverse_multiply_determinate_and_weight_);
+    Utils::transferToDevice(volume_element_mesh.characteristic_length_, this->characteristic_length_);
+    Utils::transferToDevice(volume_element_mesh.node_coordinate_initial_, this->node_coordinate_initial_);
   }
 };
 
@@ -455,6 +427,65 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
       /*const*/ Isize element_index) const;
 };
 
+struct AdjacencyRotateIndexViewDevice {
+  Isize interior_static_number_{0};
+  Isize interior_rotate_number_{0};
+  Isize boundary_static_number_{0};
+  Isize boundary_rotate_number_{0};
+  Isize interface_number_{0};
+
+  [[nodiscard]] constexpr Isize getRotateElementIndex(const Isize rotate_index) const {
+    if (rotate_index < this->interior_rotate_number_) {
+      return rotate_index + this->interior_static_number_;
+    }
+    if (rotate_index < this->interior_rotate_number_ + this->boundary_rotate_number_) {
+      return rotate_index + this->interior_static_number_ + this->boundary_static_number_;
+    }
+    return rotate_index + this->interior_static_number_ + this->boundary_static_number_ + this->interface_number_;
+  }
+};
+
+template <typename AdjacencyElementTrait>
+struct AdjacencyInterfaceLookupViewDevice {
+  Isize number_{0};
+  Isize interior_number_{0};
+  Isize boundary_number_{0};
+  Isize interface_number_{0};
+
+  Device::DenseMatrixView<const Isize, AdjacencyElementTrait::kDimension, AdjacencyElementTrait::kBasisFunctionNumber>
+      lagrange_monomial_;
+  Device::DenseMatrixView<const Real, AdjacencyElementTrait::kBasisFunctionNumber,
+                          AdjacencyElementTrait::kBasisFunctionNumber>
+      lagrange_coefficient_matrix_;
+  Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
+      node_coordinate_;
+  Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
+      node_coordinate_initial_;
+  // for 1d interface elements
+  Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1> center_node_coordinate_;
+  // for 2d interface elements
+  Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1> vertical_vector_;
+  Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAdjacencyNumber>
+      edge_normal_vector_;
+
+  Device::ArrayView<const Isize> interface_candidate_group_;
+  Device::ArrayView<const Isize> interface_candidate_offset_;
+  Device::ArrayView<const Isize> interface_candidate_index_;
+
+  [[nodiscard]] inline Isize getAdjacencyOppositeElementIndexFromGlobalCoordinate(
+      /*const*/ Device::DenseVectorView<const Real, AdjacencyElementTrait::kDimension + 1> rotation_center,
+      /*const*/
+      Device::DenseMatrixView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension + 1>
+          rotation_matrix,
+      const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
+      /*const*/ Isize interface_local_index) const;
+
+  inline bool computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
+      const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
+      Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value,
+      /*const*/ Isize element_index) const;
+};
+
 template <typename AdjacencyElementTrait>
 struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
                                     ElementQuadratureDevice<AdjacencyElementTrait>,
@@ -471,69 +502,65 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
   Isize interior_rotate_number_{0};
   Isize boundary_rotate_number_{0};
 
-  Device::Array<Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>,
-                Device::Dynamic, 1>
-      node_coordinate_;
-  Device::Array<Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>,
-                Device::Dynamic, 1>
+  Device::Array<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber> node_coordinate_;
+  Device::Array<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>
       quadrature_node_coordinate_;
-  Device::Array<Isize, Device::Dynamic, 1> adjacency_right_rotation_;
-  Device::Array<BoundaryConditionEnum, Device::Dynamic, 1> boundary_condition_type_;
-  Device::Array<AdjacencyParent, Device::Dynamic, 1> left_parent_;
-  Device::Array<AdjacencyParent, Device::Dynamic, 1> right_parent_;
-  Device::Array<Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>,
-                Device::Dynamic, 1>
-      normal_vector_;
+  Device::Array<Isize> adjacency_right_rotation_;
+  Device::Array<BoundaryConditionEnum> boundary_condition_type_;
+  Device::Array<AdjacencyParent> left_parent_;
+  Device::Array<AdjacencyParent> right_parent_;
+  Device::Array<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber> normal_vector_;
 
-  Device::Array<Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>,
-                Device::Dynamic, 1>
+  Device::Array<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
       node_coordinate_initial_;
 
-  Device::Array<Device::Vector<Isize, AdjacencyElementTrait::kQuadratureNumber>, Device::Dynamic, 1>
-      interface_opposite_element_index_;
-  Device::Array<
-      Device::Matrix<Real, AdjacencyElementTrait::kBasisFunctionNumber, AdjacencyElementTrait::kQuadratureNumber>,
-      Device::Dynamic, 1>
+  Device::Array<Isize, AdjacencyElementTrait::kQuadratureNumber> interface_opposite_element_index_;
+  Device::Array<Real, AdjacencyElementTrait::kBasisFunctionNumber, AdjacencyElementTrait::kQuadratureNumber>
       interface_basis_function_;
 
   // for 1d interface elements
-  Device::Array<Device::Vector<Real, AdjacencyElementTrait::kDimension + 1>, Device::Dynamic, 1>
-      center_node_coordinate_;
+  Device::Array<Real, AdjacencyElementTrait::kDimension + 1> center_node_coordinate_;
   // for 2d interface elements
-  Device::Array<Device::Vector<Real, AdjacencyElementTrait::kDimension + 1>, Device::Dynamic, 1> vertical_vector_;
-  Device::Array<Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAdjacencyNumber>,
-                Device::Dynamic, 1>
+  Device::Array<Real, AdjacencyElementTrait::kDimension + 1> vertical_vector_;
+  Device::Array<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAdjacencyNumber>
       edge_normal_vector_;
 
-  Device::Array<Isize, Device::Dynamic, 1> interface_candidate_group_;
-  Device::Array<Isize, Device::Dynamic, 1> interface_candidate_offset_;
-  Device::Array<Isize, Device::Dynamic, 1> interface_candidate_index_;
+  Device::Array<Isize> interface_candidate_group_;
+  Device::Array<Isize> interface_candidate_offset_;
+  Device::Array<Isize> interface_candidate_index_;
 
-  [[nodiscard]] Isize getRotateElementIndex(const Isize rotate_index) const {
-    if (rotate_index < this->interior_rotate_number_) {
-      return rotate_index + this->interior_static_number_;
-    }
-    if (rotate_index < this->interior_rotate_number_ + this->boundary_rotate_number_) {
-      return rotate_index + this->interior_static_number_ + this->boundary_static_number_;
-    }
-    return rotate_index + this->interior_static_number_ + this->boundary_static_number_ + this->interface_number_;
+  [[nodiscard]] AdjacencyRotateIndexViewDevice rotateIndexView() const {
+    return AdjacencyRotateIndexViewDevice{
+        .interior_static_number_ = this->interior_static_number_,
+        .interior_rotate_number_ = this->interior_rotate_number_,
+        .boundary_static_number_ = this->boundary_static_number_,
+        .boundary_rotate_number_ = this->boundary_rotate_number_,
+        .interface_number_ = this->interface_number_,
+    };
+  }
+
+  [[nodiscard]] AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait> interfaceLookupView() const {
+    return AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>{
+        .number_ = this->number_,
+        .interior_number_ = this->interior_number_,
+        .boundary_number_ = this->boundary_number_,
+        .interface_number_ = this->interface_number_,
+        .lagrange_monomial_ = this->lagrange_monomial_.view(),
+        .lagrange_coefficient_matrix_ = this->lagrange_coefficient_matrix_.view(),
+        .node_coordinate_ = this->node_coordinate_.view(),
+        .node_coordinate_initial_ = this->node_coordinate_initial_.view(),
+        .center_node_coordinate_ = this->center_node_coordinate_.view(),
+        .vertical_vector_ = this->vertical_vector_.view(),
+        .edge_normal_vector_ = this->edge_normal_vector_.view(),
+        .interface_candidate_group_ = this->interface_candidate_group_.view(),
+        .interface_candidate_offset_ = this->interface_candidate_offset_.view(),
+        .interface_candidate_index_ = this->interface_candidate_index_.view(),
+    };
   }
 
   inline void computeAdjacencyElementQuadratureNodeCoordinate();
 
   inline void computeAdjacencyElementNormalVector();
-
-  [[nodiscard]] inline Isize getAdjacencyOppositeElementIndexFromGlobalCoordinate(
-      const Device::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
-      const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension + 1>&
-          rotation_matrix,
-      const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      /*const*/ Isize interface_local_index) const;
-
-  inline bool computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
-      const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value,
-      /*const*/ Isize element_index) const;
 
   void transferAdjacencyElementMeshToDevice(const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh) {
     this->interior_number_ = adjacency_element_mesh.interior_number_;
@@ -554,55 +581,23 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
     if (this->number_ == 0) {
       return;
     }
-    this->node_coordinate_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>(
-        adjacency_element_mesh.node_coordinate_, this->node_coordinate_);
-    this->quadrature_node_coordinate_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>(
-        adjacency_element_mesh.quadrature_node_coordinate_, this->quadrature_node_coordinate_);
-    this->adjacency_right_rotation_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.adjacency_right_rotation_,
-                                                       this->adjacency_right_rotation_);
-    this->boundary_condition_type_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<BoundaryConditionEnum, Device::Dynamic, 1>(adjacency_element_mesh.boundary_condition_type_,
-                                                                       this->boundary_condition_type_);
-    this->left_parent_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<AdjacencyParent, Device::Dynamic, 1>(adjacency_element_mesh.left_parent_,
-                                                                 this->left_parent_);
-    this->right_parent_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<AdjacencyParent, Device::Dynamic, 1>(adjacency_element_mesh.right_parent_,
-                                                                 this->right_parent_);
-    this->normal_vector_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>(
-        adjacency_element_mesh.normal_vector_, this->normal_vector_);
-    this->node_coordinate_initial_.resize(adjacency_element_mesh.number_);
-    Utils::transferToDevice<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>(
-        adjacency_element_mesh.node_coordinate_initial_, this->node_coordinate_initial_);
-    this->interface_opposite_element_index_.resize(2 * adjacency_element_mesh.interface_number_);
-    Utils::transferToDevice<Isize, AdjacencyElementTrait::kQuadratureNumber, 1>(
-        adjacency_element_mesh.interface_opposite_element_index_, this->interface_opposite_element_index_);
-    this->interface_basis_function_.resize(2 * adjacency_element_mesh.interface_number_);
-    Utils::transferToDevice<Real, AdjacencyElementTrait::kBasisFunctionNumber,
-                            AdjacencyElementTrait::kQuadratureNumber>(adjacency_element_mesh.interface_basis_function_,
-                                                                      this->interface_basis_function_);
-    this->center_node_coordinate_.resize(2 * adjacency_element_mesh.interface_number_);
-    Utils::transferToDevice<Real, AdjacencyElementTrait::kDimension + 1, 1>(
-        adjacency_element_mesh.center_node_coordinate_, this->center_node_coordinate_);
-    this->vertical_vector_.resize(2 * adjacency_element_mesh.interface_number_);
-    Utils::transferToDevice<Real, AdjacencyElementTrait::kDimension + 1, 1>(adjacency_element_mesh.vertical_vector_,
-                                                                            this->vertical_vector_);
-    this->edge_normal_vector_.resize(2 * adjacency_element_mesh.interface_number_);
-    Utils::transferToDevice<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAdjacencyNumber>(
-        adjacency_element_mesh.edge_normal_vector_, this->edge_normal_vector_);
-    this->interface_candidate_group_.resize(adjacency_element_mesh.interface_candidate_group_.size());
-    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.interface_candidate_group_,
-                                                       this->interface_candidate_group_);
-    this->interface_candidate_offset_.resize(adjacency_element_mesh.interface_candidate_offset_.size());
-    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.interface_candidate_offset_,
-                                                       this->interface_candidate_offset_);
-    this->interface_candidate_index_.resize(adjacency_element_mesh.interface_candidate_index_.size());
-    Utils::transferToDevice<Isize, Device::Dynamic, 1>(adjacency_element_mesh.interface_candidate_index_,
-                                                       this->interface_candidate_index_);
+    Utils::transferToDevice(adjacency_element_mesh.node_coordinate_, this->node_coordinate_);
+    Utils::transferToDevice(adjacency_element_mesh.quadrature_node_coordinate_, this->quadrature_node_coordinate_);
+    Utils::transferToDevice(adjacency_element_mesh.adjacency_right_rotation_, this->adjacency_right_rotation_);
+    Utils::transferToDevice(adjacency_element_mesh.boundary_condition_type_, this->boundary_condition_type_);
+    Utils::transferToDevice(adjacency_element_mesh.left_parent_, this->left_parent_);
+    Utils::transferToDevice(adjacency_element_mesh.right_parent_, this->right_parent_);
+    Utils::transferToDevice(adjacency_element_mesh.normal_vector_, this->normal_vector_);
+    Utils::transferToDevice(adjacency_element_mesh.node_coordinate_initial_, this->node_coordinate_initial_);
+    Utils::transferToDevice(adjacency_element_mesh.interface_opposite_element_index_,
+                            this->interface_opposite_element_index_);
+    Utils::transferToDevice(adjacency_element_mesh.interface_basis_function_, this->interface_basis_function_);
+    Utils::transferToDevice(adjacency_element_mesh.center_node_coordinate_, this->center_node_coordinate_);
+    Utils::transferToDevice(adjacency_element_mesh.vertical_vector_, this->vertical_vector_);
+    Utils::transferToDevice(adjacency_element_mesh.edge_normal_vector_, this->edge_normal_vector_);
+    Utils::transferToDevice(adjacency_element_mesh.interface_candidate_group_, this->interface_candidate_group_);
+    Utils::transferToDevice(adjacency_element_mesh.interface_candidate_offset_, this->interface_candidate_offset_);
+    Utils::transferToDevice(adjacency_element_mesh.interface_candidate_index_, this->interface_candidate_index_);
   }
 };
 

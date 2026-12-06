@@ -603,10 +603,10 @@ struct ConvectiveFluxDevice {
     if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
       const Real density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
           quadrature_node_computational_variable);
-      const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> velocity =
+      const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
           VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
               quadrature_node_computational_variable);
-      Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> density_flux =
+      const Device::DenseVectorView<Real, SimulationControl::kDimension> density_flux =
           RawFluxDevice<SimulationControl>::template getScalarDimension<ConservedVariableEnum::Density>(
               convective_raw_flux);
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -614,10 +614,9 @@ struct ConvectiveFluxDevice {
       }
       const Real pressure = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
           quadrature_node_computational_variable);
-      Device::View<Device::StaticMatrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>>
-          momentum_flux =
-              RawFluxDevice<SimulationControl>::template getVectorDimension<ConservedVariableEnum::Momentum>(
-                  convective_raw_flux);
+      const Device::DenseMatrixView<Real, SimulationControl::kDimension, SimulationControl::kDimension> momentum_flux =
+          RawFluxDevice<SimulationControl>::template getVectorDimension<ConservedVariableEnum::Momentum>(
+              convective_raw_flux);
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
         for (Isize n = 0; n < SimulationControl::kDimension; n++) {
           momentum_flux(m, n) = density * velocity(m) * velocity(n) + (m == n ? pressure : 0.0_r);
@@ -627,7 +626,7 @@ struct ConvectiveFluxDevice {
           VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
               quadrature_node_computational_variable) +
           velocity.squaredNorm() / 2.0_r;
-      Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> energy_flux =
+      const Device::DenseVectorView<Real, SimulationControl::kDimension> energy_flux =
           RawFluxDevice<SimulationControl>::template getScalarDimension<ConservedVariableEnum::DensityTotalEnergy>(
               convective_raw_flux);
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -636,10 +635,10 @@ struct ConvectiveFluxDevice {
     } else if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
       const Real density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
           quadrature_node_computational_variable);
-      const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> velocity =
+      const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
           VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
               quadrature_node_computational_variable);
-      Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> density_flux =
+      const Device::DenseVectorView<Real, SimulationControl::kDimension> density_flux =
           RawFluxDevice<SimulationControl>::template getScalarDimension<ConservedVariableEnum::Density>(
               convective_raw_flux);
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -647,16 +646,15 @@ struct ConvectiveFluxDevice {
       }
       const Real pressure = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
           quadrature_node_computational_variable);
-      Device::View<Device::StaticMatrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>>
-          momentum_flux =
-              RawFluxDevice<SimulationControl>::template getVectorDimension<ConservedVariableEnum::Momentum>(
-                  convective_raw_flux);
+      const Device::DenseMatrixView<Real, SimulationControl::kDimension, SimulationControl::kDimension> momentum_flux =
+          RawFluxDevice<SimulationControl>::template getVectorDimension<ConservedVariableEnum::Momentum>(
+              convective_raw_flux);
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
         for (Isize n = 0; n < SimulationControl::kDimension; n++) {
           momentum_flux(m, n) = density * velocity(m) * velocity(n) + (m == n ? pressure : 0.0_r);
         }
       }
-      Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> energy_flux =
+      const Device::DenseVectorView<Real, SimulationControl::kDimension> energy_flux =
           RawFluxDevice<SimulationControl>::template getScalarDimension<ConservedVariableEnum::DensityInternalEnergy>(
               convective_raw_flux);
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -682,14 +680,14 @@ struct ConvectiveFluxDevice {
   }
 
   static void addNormalFlux(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           quadrature_node_computational_variable,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& convective_normal_flux) {
     if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
       const Real density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
           quadrature_node_computational_variable);
-      const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> velocity =
+      const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
           VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
               quadrature_node_computational_variable);
       Real normal_velocity = 0.0_r;
@@ -700,7 +698,7 @@ struct ConvectiveFluxDevice {
           density * normal_velocity;
       const Real pressure = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
           quadrature_node_computational_variable);
-      Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> momentum_flux =
+      const Device::DenseVectorView<Real, SimulationControl::kDimension> momentum_flux =
           NormalFluxDevice<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(
               convective_normal_flux);
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -715,7 +713,7 @@ struct ConvectiveFluxDevice {
     } else if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
       const Real density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
           quadrature_node_computational_variable);
-      const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> velocity =
+      const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
           VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
               quadrature_node_computational_variable);
       Real normal_velocity = 0.0_r;
@@ -726,7 +724,7 @@ struct ConvectiveFluxDevice {
           density * normal_velocity;
       const Real pressure = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
           quadrature_node_computational_variable);
-      Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> momentum_flux =
+      const Device::DenseVectorView<Real, SimulationControl::kDimension> momentum_flux =
           NormalFluxDevice<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(
               convective_normal_flux);
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -742,7 +740,7 @@ struct ConvectiveFluxDevice {
   }
 
   static void minusNormalALEFlux(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& quadrature_node_conserved_variable,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& convective_normal_flux) {
@@ -756,7 +754,7 @@ struct ConvectiveFluxDevice {
   }
 
   static void computeCentralFlux(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           left_quadrature_node_conserved_variable,
@@ -784,7 +782,7 @@ struct ConvectiveFluxDevice {
   }
 
   static void computeLaxFriedrichsFlux(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           left_quadrature_node_conserved_variable,
@@ -806,10 +804,10 @@ struct ConvectiveFluxDevice {
     ConvectiveFluxDevice<SimulationControl>::minusNormalALEFlux(normal_vector, quadrature_node_rotation_velocity,
                                                                 right_quadrature_node_conserved_variable,
                                                                 convective_normal_flux);
-    const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> left_velocity =
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> left_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             left_quadrature_node_computational_variable);
-    const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> right_velocity =
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> right_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             right_quadrature_node_computational_variable);
     Real left_normal_velocity = 0.0_r;
@@ -845,7 +843,7 @@ struct ConvectiveFluxDevice {
   }
 
   static void computeHLLCFlux(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           left_quadrature_node_conserved_variable,
@@ -865,10 +863,10 @@ struct ConvectiveFluxDevice {
             right_quadrature_node_computational_variable);
     const Real left_sqrt_density = sycl::sqrt(left_density);
     const Real right_sqrt_density = sycl::sqrt(right_density);
-    const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> left_velocity =
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> left_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             left_quadrature_node_computational_variable);
-    const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> right_velocity =
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> right_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             right_quadrature_node_computational_variable);
     Real rotation_normal_velocity = 0.0_r;
@@ -955,7 +953,7 @@ struct ConvectiveFluxDevice {
     const Real contact_pressure = left_density * (left_relative_normal_velocity - left_wave_speed) *
                                       (left_relative_normal_velocity - contact_wave_speed) +
                                   left_pressure;
-    Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> contact_momentum =
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> contact_momentum =
         VariableDevice<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(
             contact_conserved_variable);
     // The pressure jump times the mesh normal velocity converts the pressure work to the inertial frame.
@@ -993,7 +991,7 @@ struct ConvectiveFluxDevice {
     for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
       convective_normal_flux(m) = contact_wave_speed * contact_conserved_variable(m);
     }
-    Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> convective_normal_velocity_flux =
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> convective_normal_velocity_flux =
         NormalFluxDevice<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(
             convective_normal_flux);
     for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -1005,7 +1003,7 @@ struct ConvectiveFluxDevice {
 
   // TODO: Implement Roe flux.
   // static void computeRoeFlux(
-  //     const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+  //     const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
   //     const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
   //     [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
   //         left_quadrature_node_conserved_variable,
@@ -1018,7 +1016,7 @@ struct ConvectiveFluxDevice {
   //     Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& convective_normal_flux) {}
 
   static void computeExactFlux(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           left_quadrature_node_conserved_variable,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
@@ -1034,10 +1032,10 @@ struct ConvectiveFluxDevice {
     Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber> exact_computational_variable;
     const Real sound_speed =
         PhysicalModel<SimulationControl, PhysicalModelData>::computeSoundSpeedFromDensityPressure(0.0_r, 0.0_r);
-    const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> left_velocity =
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> left_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             left_quadrature_node_computational_variable);
-    const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> right_velocity =
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> right_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             right_quadrature_node_computational_variable);
     Real left_normal_velocity = 0.0_r;
@@ -1060,7 +1058,7 @@ struct ConvectiveFluxDevice {
                   VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
                       right_quadrature_node_computational_variable)) *
             sound_speed / 2.0_r;
-    Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> exact_velocity =
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> exact_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             exact_computational_variable);
     if (exact_normal_velocity < 0.0_r) {
@@ -1096,9 +1094,9 @@ struct ConvectiveFluxDevice {
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& quadrature_node_conserved_variable,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           quadrature_node_computational_variable,
-      const Device::View<const Device::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>>
+      const Device::MatrixView<const Real, SimulationControl::kDimension, SimulationControl::kDimension>
           jacobian_transpose_inverse_multiply_determinate_and_weight,
-      Device::View<Device::Matrix<Real, SimulationControl::kConservedVariableNumber, SimulationControl::kDimension>>
+      const Device::DenseMatrixView<Real, SimulationControl::kConservedVariableNumber, SimulationControl::kDimension>
           quadrature_node_variable_quadrature) {
     Device::StaticMatrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber>
         convective_raw_flux;
@@ -1118,7 +1116,7 @@ struct ConvectiveFluxDevice {
   }
 
   static void addVariableInteriorAdjacencyQuadratureNormalFlux(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           left_quadrature_node_conserved_variable,
@@ -1164,7 +1162,7 @@ struct ConvectiveFluxDevice {
   }
 
   static void addVariableBoundaryAdjacencyQuadratureNormalFlux(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           left_quadrature_node_computational_variable,

@@ -53,6 +53,7 @@
 #include "Utils/SystemControl.cpp"
 #include "Utils/Transformation.cpp"
 #include "Utils/Version.cpp"
+#include "Utils/WorkGroup.cpp"
 #include "View/CommandLine.cpp"
 #include "View/IOControl.cpp"
 #include "View/Paraview.cpp"

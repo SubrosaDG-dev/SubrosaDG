@@ -26,6 +26,7 @@
 #include "Utils/BasicDataType.cpp"
 #include "Utils/Concept.cpp"
 #include "Utils/Enum.cpp"
+#include "Utils/WorkGroup.cpp"
 
 namespace SubrosaDG {
 
@@ -226,25 +227,24 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::RiemannFa
 
 template <typename SimulationControl>
 struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::RiemannFarfield> {
-  static void computeBoundaryVariable(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
-      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kDimension>&
-          quadrature_node_rotation_velocity,
-      const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
-          left_quadrature_node_computational_variable,
-      const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
-          right_quadrature_node_computational_variable,
-      Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
-          boundary_quadrature_node_computational_variable) {
+  static void computeBoundaryVariable(const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
+                                      [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kDimension>&
+                                          quadrature_node_rotation_velocity,
+                                      const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+                                          left_quadrature_node_computational_variable,
+                                      const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+                                          right_quadrature_node_computational_variable,
+                                      Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+                                          boundary_quadrature_node_computational_variable) {
     const Real left_density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
         left_quadrature_node_computational_variable);
     const Real right_density =
         VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
             right_quadrature_node_computational_variable);
-    const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> left_velocity =
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> left_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             left_quadrature_node_computational_variable);
-    const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> right_velocity =
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> right_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             right_quadrature_node_computational_variable);
     const Real left_pressure =
@@ -301,7 +301,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Rie
               boundary_quadrature_node_computational_variable) = boundary_density;
           const Real boundary_normal_velocity =
               (left_toward_riemann_invariant + right_toward_riemann_invariant) / 2.0_r;
-          Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> boundary_velocity =
+          const Device::DenseVectorView<Real, SimulationControl::kDimension> boundary_velocity =
               VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
                   boundary_quadrature_node_computational_variable);
           for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -328,7 +328,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Rie
               boundary_quadrature_node_computational_variable) = boundary_density;
           const Real boundary_normal_velocity = (left_normal_velocity + right_normal_velocity) / 2.0_r +
                                                 sycl::log(left_density / right_density) * sound_speed / 2.0_r;
-          Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> boundary_velocity =
+          const Device::DenseVectorView<Real, SimulationControl::kDimension> boundary_velocity =
               VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
                   boundary_quadrature_node_computational_variable);
           for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -370,7 +370,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Rie
               boundary_quadrature_node_computational_variable) = boundary_density;
           const Real boundary_normal_velocity =
               (left_toward_riemann_invariant + right_toward_riemann_invariant) / 2.0_r;
-          Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> boundary_velocity =
+          const Device::DenseVectorView<Real, SimulationControl::kDimension> boundary_velocity =
               VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
                   boundary_quadrature_node_computational_variable);
           for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -397,7 +397,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Rie
               boundary_quadrature_node_computational_variable) = boundary_density;
           const Real boundary_normal_velocity = (left_normal_velocity + right_normal_velocity) / 2.0_r +
                                                 sycl::log(left_density / right_density) * sound_speed / 2.0_r;
-          Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> boundary_velocity =
+          const Device::DenseVectorView<Real, SimulationControl::kDimension> boundary_velocity =
               VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
                   boundary_quadrature_node_computational_variable);
           for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -431,7 +431,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Rie
   }
 
   static void computeBoundaryGradientVariable(
-      [[maybe_unused]] const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      [[maybe_unused]] const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kDimension>&
           quadrature_node_rotation_velocity,
       [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
@@ -620,7 +620,7 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::Adiabatic
 template <typename SimulationControl>
 struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::AdiabaticSlipWall> {
   static void computeBoundaryVariable(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           left_quadrature_node_computational_variable,
@@ -631,7 +631,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
     for (Isize m = 0; m < SimulationControl::kComputationalVariableNumber; m++) {
       boundary_quadrature_node_computational_variable(m) = left_quadrature_node_computational_variable(m);
     }
-    const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> left_velocity =
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> left_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             left_quadrature_node_computational_variable);
     Real left_normal_velocity = 0.0_r;
@@ -640,7 +640,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
       left_normal_velocity += left_velocity(m) * normal_vector(m);
       quadrature_node_normal_velocity += quadrature_node_rotation_velocity(m) * normal_vector(m);
     }
-    Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> boundary_velocity =
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> boundary_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             boundary_quadrature_node_computational_variable);
     for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -661,7 +661,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
     for (Isize m = 0; m < SimulationControl::kComputationalVariableNumber; m++) {
       left_quadrature_node_computational_variable(m) = boundary_quadrature_node_computational_variable(m);
     }
-    Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> left_temperature_gradient =
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> left_temperature_gradient =
         VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
             left_quadrature_node_primitive_variable_gradient);
     left_temperature_gradient.setZero();
@@ -671,7 +671,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
   }
 
   static void computeBoundaryGradientVariable(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           left_quadrature_node_conserved_variable,
@@ -768,7 +768,7 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::IsoTherma
 template <typename SimulationControl>
 struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::IsoThermalNonSlipWall> {
   static void computeBoundaryVariable(
-      [[maybe_unused]] const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      [[maybe_unused]] const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           left_quadrature_node_computational_variable,
@@ -781,10 +781,10 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Iso
             left_quadrature_node_computational_variable);
     VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
         boundary_quadrature_node_computational_variable) = boundary_density;
-    const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> right_velocity =
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> right_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             right_quadrature_node_computational_variable);
-    Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> boundary_velocity =
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> boundary_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             boundary_quadrature_node_computational_variable);
     for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -819,7 +819,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Iso
   }
 
   static void computeBoundaryGradientVariable(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           left_quadrature_node_conserved_variable,
@@ -908,7 +908,7 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::Adiabatic
 template <typename SimulationControl>
 struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::AdiabaticNonSlipWall> {
   static void computeBoundaryVariable(
-      [[maybe_unused]] const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      [[maybe_unused]] const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           left_quadrature_node_computational_variable,
@@ -919,10 +919,10 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
     for (Isize m = 0; m < SimulationControl::kComputationalVariableNumber; m++) {
       boundary_quadrature_node_computational_variable(m) = left_quadrature_node_computational_variable(m);
     }
-    const Device::View<const Device::StaticVector<Real, SimulationControl::kDimension>> right_velocity =
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> right_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             right_quadrature_node_computational_variable);
-    Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> boundary_velocity =
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> boundary_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             boundary_quadrature_node_computational_variable);
     for (Isize m = 0; m < SimulationControl::kDimension; m++) {
@@ -942,7 +942,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
     for (Isize m = 0; m < SimulationControl::kComputationalVariableNumber; m++) {
       left_quadrature_node_computational_variable(m) = boundary_quadrature_node_computational_variable(m);
     }
-    Device::View<Device::StaticVector<Real, SimulationControl::kDimension>> left_temperature_gradient =
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> left_temperature_gradient =
         VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
             left_quadrature_node_primitive_variable_gradient);
     left_temperature_gradient.setZero();
@@ -952,7 +952,7 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Adi
   }
 
   static void computeBoundaryGradientVariable(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           left_quadrature_node_conserved_variable,
@@ -1148,7 +1148,7 @@ struct BoundaryConditionDevice {
       /*const*/ Isize gmsh_physical_index);
 
   static void computeBoundaryVariable(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           left_quadrature_node_computational_variable,
@@ -1226,7 +1226,7 @@ struct BoundaryConditionDevice {
   }
 
   static void computeBoundaryGradientVariable(
-      const Device::View<const Device::Vector<Real, SimulationControl::kDimension>> normal_vector,
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
       const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           left_quadrature_node_conserved_variable,
@@ -1314,24 +1314,32 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
       return;
     }
     using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
+    const Isize boundary_number = this->boundary_number_;
+    const Isize interior_number = this->interior_number_;
+    const Isize element_number = this->number_;
+    const Device::ArrayView<const Isize> gmsh_physical_index_array = adjacency_element_mesh.gmsh_physical_index_.view();
+    const Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>
+        quadrature_node_coordinate_array = adjacency_element_mesh.quadrature_node_coordinate_.view();
+    const Device::ArrayView<Real, SimulationControl::kComputationalVariableNumber,
+                            AdjacencyElementTrait::kQuadratureNumber>
+        boundary_dummy_right_computational_variable_array = this->boundary_dummy_right_computational_variable_.view();
     queue.submit([&](sycl::handler& cgh) -> void {
-      cgh.parallel_for(WorkGroup::getNdRange(this->boundary_number_), [=, this](sycl::nd_item<1> index) -> void {
-        const typename WorkGroup::WorkItem work_item{index, this->boundary_number_};
+      cgh.parallel_for(WorkGroup::getNdRange(boundary_number), [=](sycl::nd_item<1> index) -> void {
+        const typename WorkGroup::WorkItem work_item{index, boundary_number};
         const Isize j = work_item.local_thread_;
         if (!work_item.isValid() || j >= AdjacencyElementTrait::kQuadratureNumber) {
           return;
         }
         const Isize i = work_item.element_index_;
-        const Isize element_index = i + this->interior_number_;
-        const Isize gmsh_physical_index = adjacency_element_mesh.gmsh_physical_index_(element_index);
-        const Device::View<
-            const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>>
-            quadrature_node_coordinate =
-                adjacency_element_mesh.quadrature_node_coordinate_.view(element_index, this->number_);
-        Device::View<Device::Matrix<Real, SimulationControl::kComputationalVariableNumber,
-                                    AdjacencyElementTrait::kQuadratureNumber>>
+        const Isize element_index = i + interior_number;
+        const Isize gmsh_physical_index = gmsh_physical_index_array(element_index);
+        const Device::MatrixView<const Real, AdjacencyElementTrait::kDimension + 1,
+                                 AdjacencyElementTrait::kQuadratureNumber>
+            quadrature_node_coordinate = quadrature_node_coordinate_array.view(element_index, element_number);
+        const Device::MatrixView<Real, SimulationControl::kComputationalVariableNumber,
+                                 AdjacencyElementTrait::kQuadratureNumber>
             boundary_dummy_right_computational_variable =
-                this->boundary_dummy_right_computational_variable_.view(i, this->boundary_number_);
+                boundary_dummy_right_computational_variable_array.view(i, boundary_number);
         Device::StaticVector<Real, SimulationControl::kDimension> coordinate;
         for (Isize m = 0; m < SimulationControl::kDimension; m++) {
           coordinate(m) = quadrature_node_coordinate(m, j);
