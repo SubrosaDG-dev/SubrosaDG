@@ -80,16 +80,11 @@ struct ElementBasisFunction {
 
 template <typename ElementTrait>
 struct ElementBasisFunctionDevice {
-  Device::Matrix<Real, ElementTrait::kDimension, ElementTrait::kBasicNodeNumber> lagrange_basic_node_coordinate_;
-  Device::Matrix<Real, ElementTrait::kDimension, ElementTrait::kAllNodeNumber> lagrange_node_coordinate_;
   Device::Matrix<Isize, ElementTrait::kDimension, ElementTrait::kBasisFunctionNumber> lagrange_monomial_;
   Device::Matrix<Real, ElementTrait::kBasisFunctionNumber, ElementTrait::kBasisFunctionNumber>
       lagrange_coefficient_matrix_;
 
   void transferElementBasisFunctionToDevice(const ElementBasisFunction<ElementTrait>& element_basis_function) {
-    Utils::transferToDevice(element_basis_function.lagrange_basic_node_coordinate_,
-                            this->lagrange_basic_node_coordinate_);
-    Utils::transferToDevice(element_basis_function.lagrange_node_coordinate_, this->lagrange_node_coordinate_);
     Utils::transferToDevice(element_basis_function.lagrange_monomial_, this->lagrange_monomial_);
     Utils::transferToDevice(element_basis_function.lagrange_coefficient_matrix_, this->lagrange_coefficient_matrix_);
   }
@@ -190,7 +185,7 @@ struct VolumeElementBasisFunction : ElementBasisFunction<VolumeElementTrait> {
 };
 
 template <typename VolumeElementTrait>
-struct VolumeElementBasisFunctionDevice : ElementBasisFunctionDevice<VolumeElementTrait> {
+struct VolumeElementBasisFunctionDevice {
   Device::Matrix<Real, VolumeElementTrait::kQuadratureNumber, VolumeElementTrait::kBasisFunctionNumber>
       nodal_basis_function_;
   Device::Matrix<Real, VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber,
@@ -200,24 +195,16 @@ struct VolumeElementBasisFunctionDevice : ElementBasisFunctionDevice<VolumeEleme
                  VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>
       nodal_gradient_basis_function_transpose_;
   Device::Vector<Real, VolumeElementTrait::kAllAdjacencyBasisValueNumber> nodal_adjacency_basis_function_;
-  Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber, VolumeElementTrait::kBasisFunctionNumber>
-      nodal_least_squares_inverse_;
 
   void transferVolumeElementBasisFunctionToDevice(
       const VolumeElementBasisFunction<VolumeElementTrait>& volume_element_basis_function) {
-    this->ElementBasisFunctionDevice<VolumeElementTrait>::transferElementBasisFunctionToDevice(
-        static_cast<const ElementBasisFunction<VolumeElementTrait>&>(volume_element_basis_function));
     Utils::transferToDevice(volume_element_basis_function.nodal_basis_function_, this->nodal_basis_function_);
     Utils::transferToDevice(volume_element_basis_function.nodal_gradient_basis_function_,
                             this->nodal_gradient_basis_function_);
-    Utils::transferToDevice<Real, VolumeElementTrait::kBasisFunctionNumber,
-                            VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>(
-        volume_element_basis_function.nodal_gradient_basis_function_.transpose(),
-        this->nodal_gradient_basis_function_transpose_);
+    Utils::transferToDeviceTranspose(volume_element_basis_function.nodal_gradient_basis_function_,
+                                     this->nodal_gradient_basis_function_transpose_);
     Utils::transferToDevice(volume_element_basis_function.nodal_adjacency_basis_function_,
                             this->nodal_adjacency_basis_function_);
-    Utils::transferToDevice(volume_element_basis_function.nodal_least_squares_inverse_,
-                            this->nodal_least_squares_inverse_);
   }
 };
 

@@ -210,10 +210,7 @@ struct ElementMesh {
 template <typename ElementTrait>
 struct ElementMeshDevice {
   Isize number_{0};
-  Device::Array<Isize> gmsh_tag_;
   Device::Array<Isize> gmsh_physical_index_;
-  Device::Array<InteriorConditionEnum> interior_condition_type_;
-  Device::Array<Isize, ElementTrait::kAllNodeNumber> node_tag_;
   Device::Array<Real, ElementTrait::kQuadratureNumber> jacobian_determinant_multiply_weight_;
 
   void transferElementMeshToDevice(const ElementMesh<ElementTrait>& element_mesh) {
@@ -221,10 +218,7 @@ struct ElementMeshDevice {
     if (this->number_ == 0) {
       return;
     }
-    Utils::transferToDevice(element_mesh.gmsh_tag_, this->gmsh_tag_);
     Utils::transferToDevice(element_mesh.gmsh_physical_index_, this->gmsh_physical_index_);
-    Utils::transferToDevice(element_mesh.interior_condition_type_, this->interior_condition_type_);
-    Utils::transferToDevice(element_mesh.node_tag_, this->node_tag_);
     Utils::transferToDevice(element_mesh.jacobian_determinant_multiply_weight_,
                             this->jacobian_determinant_multiply_weight_);
   }
@@ -278,14 +272,11 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
   Isize rotate_number_{0};
 
   Device::Array<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber> node_coordinate_;
-  Device::Array<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kQuadratureNumber>
-      quadrature_node_coordinate_;
   Device::Array<Real, VolumeElementTrait::kBasisFunctionNumber, VolumeElementTrait::kBasisFunctionNumber>
       local_mass_matrix_inverse_;
   Device::Array<Real, VolumeElementTrait::kDimension,
                 VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>
       jacobian_transpose_inverse_multiply_determinate_and_weight_;
-  Device::Array<Real> characteristic_length_;
 
   Device::Array<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber> node_coordinate_initial_;
 
@@ -304,11 +295,9 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
       return;
     }
     Utils::transferToDevice(volume_element_mesh.node_coordinate_, this->node_coordinate_);
-    Utils::transferToDevice(volume_element_mesh.quadrature_node_coordinate_, this->quadrature_node_coordinate_);
     Utils::transferToDevice(volume_element_mesh.local_mass_matrix_inverse_, this->local_mass_matrix_inverse_);
     Utils::transferToDevice(volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_,
                             this->jacobian_transpose_inverse_multiply_determinate_and_weight_);
-    Utils::transferToDevice(volume_element_mesh.characteristic_length_, this->characteristic_length_);
     Utils::transferToDevice(volume_element_mesh.node_coordinate_initial_, this->node_coordinate_initial_);
   }
 };
@@ -488,7 +477,6 @@ struct AdjacencyInterfaceLookupViewDevice {
 
 template <typename AdjacencyElementTrait>
 struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
-                                    ElementQuadratureDevice<AdjacencyElementTrait>,
                                     AdjacencyElementBasisFunctionDevice<AdjacencyElementTrait> {
   Isize interior_number_{0};
   Isize boundary_number_{0};
@@ -574,8 +562,6 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
     this->boundary_rotate_number_ = adjacency_element_mesh.boundary_rotate_number_;
     this->ElementMeshDevice<AdjacencyElementTrait>::transferElementMeshToDevice(
         static_cast<const ElementMesh<AdjacencyElementTrait>&>(adjacency_element_mesh));
-    this->ElementQuadratureDevice<AdjacencyElementTrait>::transferElementQuadratureToDevice(
-        static_cast<const ElementQuadrature<AdjacencyElementTrait>&>(adjacency_element_mesh));
     this->AdjacencyElementBasisFunctionDevice<AdjacencyElementTrait>::transferAdjacencyElementBasisFunctionToDevice(
         static_cast<const AdjacencyElementBasisFunction<AdjacencyElementTrait>&>(adjacency_element_mesh));
     if (this->number_ == 0) {

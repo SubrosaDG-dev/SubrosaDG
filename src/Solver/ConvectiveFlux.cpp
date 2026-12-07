@@ -338,35 +338,34 @@ struct ConvectiveFlux {
         convective_normal_flux) += contact_pressure * (contact_wave_speed + rotation_normal_velocity);
   }
 
-  static void computeRoeFlux(const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
-                             [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
-                                 left_quadrature_node_conserved_variable,
-                             const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
-                                 left_quadrature_node_computational_variable,
-                             [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
-                                 right_quadrature_node_conserved_variable,
-                             const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
-                                 right_quadrature_node_computational_variable,
-                             Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& convective_normal_flux) {
+  static void computeRoeFlux(
+      const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
+      const Eigen::Vector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
+      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
+      const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
+          left_quadrature_node_computational_variable,
+      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& right_quadrature_node_conserved_variable,
+      const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
+          right_quadrature_node_computational_variable,
+      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& convective_normal_flux) {
     convective_normal_flux.setZero();
     ConvectiveFlux<SimulationControl>::addNormalFlux(normal_vector, left_quadrature_node_computational_variable,
                                                      convective_normal_flux);
+    ConvectiveFlux<SimulationControl>::minusNormalALEFlux(normal_vector, quadrature_node_rotation_velocity,
+                                                          left_quadrature_node_conserved_variable,
+                                                          convective_normal_flux);
     ConvectiveFlux<SimulationControl>::addNormalFlux(normal_vector, right_quadrature_node_computational_variable,
                                                      convective_normal_flux);
-    Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, SimulationControl::kConservedVariableNumber>
-        roe_matrix;
-    roe_matrix.setZero();
-    const Real left_sqrt_density =
-        std::sqrt(Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-            left_quadrature_node_computational_variable));
-    const Real right_sqrt_density =
-        std::sqrt(Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-            right_quadrature_node_computational_variable));
-    const Real roe_density =
-        std::sqrt(Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                      left_quadrature_node_computational_variable) *
-                  Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                      right_quadrature_node_computational_variable));
+    ConvectiveFlux<SimulationControl>::minusNormalALEFlux(normal_vector, quadrature_node_rotation_velocity,
+                                                          right_quadrature_node_conserved_variable,
+                                                          convective_normal_flux);
+    const Real left_density = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+        left_quadrature_node_computational_variable);
+    const Real right_density = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+        right_quadrature_node_computational_variable);
+    const Real left_sqrt_density = std::sqrt(left_density);
+    const Real right_sqrt_density = std::sqrt(right_density);
+    const Real roe_density = left_sqrt_density * right_sqrt_density;
     const Eigen::Ref<const Eigen::Vector<Real, SimulationControl::kDimension>> left_velocity =
         Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             left_quadrature_node_computational_variable);
@@ -376,75 +375,73 @@ struct ConvectiveFlux {
     const Eigen::Vector<Real, SimulationControl::kDimension> roe_velocity =
         (left_sqrt_density * left_velocity + right_sqrt_density * right_velocity) /
         (left_sqrt_density + right_sqrt_density);
-    const Real specific_heat_ratio = PhysicalModel<SimulationControl, PhysicalModelData>::getSpecificHeatRatio();
+    const Real left_pressure = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+        left_quadrature_node_computational_variable);
+    const Real right_pressure = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+        right_quadrature_node_computational_variable);
     const Real left_total_enthalpy =
         Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-            left_quadrature_node_computational_variable) *
-            specific_heat_ratio +
-        left_velocity.squaredNorm() / 2.0_r;
+            left_quadrature_node_computational_variable) +
+        left_velocity.squaredNorm() / 2.0_r + left_pressure / left_density;
     const Real right_total_enthalpy =
         Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-            right_quadrature_node_computational_variable) *
-            specific_heat_ratio +
-        right_velocity.squaredNorm() / 2.0_r;
+            right_quadrature_node_computational_variable) +
+        right_velocity.squaredNorm() / 2.0_r + right_pressure / right_density;
     const Real roe_total_enthalpy =
         (left_sqrt_density * left_total_enthalpy + right_sqrt_density * right_total_enthalpy) /
         (left_sqrt_density + right_sqrt_density);
-    const Real roe_internal_energy = (roe_total_enthalpy - roe_velocity.squaredNorm() / 2.0_r) / specific_heat_ratio;
-    const Real roe_pressure =
-        PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(
-            roe_density, roe_internal_energy);
-    const Real roe_normal_velocity = roe_velocity.transpose() * normal_vector;
-    const Real roe_sound_speed =
-        PhysicalModel<SimulationControl, PhysicalModelData>::computeSoundSpeedFromDensityPressure(roe_density,
-                                                                                                  roe_pressure);
-    const Real delta_density = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                                   right_quadrature_node_computational_variable) -
-                               Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                                   left_quadrature_node_computational_variable);
+    const Real specific_heat_ratio = PhysicalModel<SimulationControl, PhysicalModelData>::getSpecificHeatRatio();
+    const Real roe_kinetic_energy = roe_velocity.squaredNorm() / 2.0_r;
+    const Real roe_sound_speed_squared = (specific_heat_ratio - 1.0_r) * (roe_total_enthalpy - roe_kinetic_energy);
+    const Real roe_sound_speed = std::sqrt(roe_sound_speed_squared);
+    const Real roe_normal_velocity = roe_velocity.dot(normal_vector);
+    const Real rotation_normal_velocity = quadrature_node_rotation_velocity.dot(normal_vector);
+    const Real roe_relative_normal_velocity = roe_normal_velocity - rotation_normal_velocity;
+    const Real delta_density = right_density - left_density;
     const Eigen::Vector<Real, SimulationControl::kDimension> delta_velocity = right_velocity - left_velocity;
-    const Real delta_pressure = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-                                    right_quadrature_node_computational_variable) -
-                                Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-                                    left_quadrature_node_computational_variable);
-    const Real delta_normal_velocity = delta_velocity.transpose() * normal_vector;
+    const Real delta_pressure = right_pressure - left_pressure;
+    const Real delta_normal_velocity = delta_velocity.dot(normal_vector);
     const Real harten_delta = roe_sound_speed / 20.0_r;
-    const Real lambda_velocity_subtract_sound_speed =
-        std::fabs(roe_normal_velocity - roe_sound_speed) > harten_delta
-            ? std::fabs(roe_normal_velocity - roe_sound_speed)
-            : ((roe_normal_velocity - roe_sound_speed) * (roe_normal_velocity - roe_sound_speed) +
-               harten_delta * harten_delta) /
-                  (2.0_r * harten_delta);
-    const Real lambda_velocity_add_sound_speed =
-        std::fabs(roe_normal_velocity + roe_sound_speed) > harten_delta
-            ? std::fabs(roe_normal_velocity + roe_sound_speed)
-            : ((roe_normal_velocity + roe_sound_speed) * (roe_normal_velocity + roe_sound_speed) +
-               harten_delta * harten_delta) /
-                  (2.0_r * harten_delta);
-    roe_matrix.col(0) << 1.0_r, roe_velocity - roe_sound_speed * normal_vector,
-        roe_total_enthalpy - roe_sound_speed * roe_normal_velocity;
-    roe_matrix.col(0) *= lambda_velocity_subtract_sound_speed *
-                         (delta_pressure - roe_density * roe_sound_speed * delta_normal_velocity) /
-                         (2.0_r * roe_sound_speed * roe_sound_speed);
-    roe_matrix.col(1) << 1.0_r, roe_velocity, roe_velocity.squaredNorm() / 2.0_r;
-    roe_matrix.col(1) *=
-        std::fabs(roe_normal_velocity) * (delta_density - delta_pressure / (roe_sound_speed * roe_sound_speed));
-    if constexpr (SimulationControl::kDimension == 2 || SimulationControl::kDimension == 3) {
-      roe_matrix.col(2) << 0.0_r, delta_velocity - delta_normal_velocity * normal_vector,
-          roe_velocity.transpose() * delta_velocity - roe_normal_velocity * delta_normal_velocity;
-      roe_matrix.col(2) *= std::fabs(roe_normal_velocity) * roe_density;
+    const Real lambda_minus = roe_relative_normal_velocity - roe_sound_speed;
+    const Real lambda_plus = roe_relative_normal_velocity + roe_sound_speed;
+    const Real abs_lambda_minus =
+        std::fabs(lambda_minus) > harten_delta
+            ? std::fabs(lambda_minus)
+            : (lambda_minus * lambda_minus + harten_delta * harten_delta) / (2.0_r * harten_delta);
+    const Real abs_lambda_contact = std::fabs(roe_relative_normal_velocity);
+    const Real abs_lambda_plus =
+        std::fabs(lambda_plus) > harten_delta
+            ? std::fabs(lambda_plus)
+            : (lambda_plus * lambda_plus + harten_delta * harten_delta) / (2.0_r * harten_delta);
+    const Real coeff_minus = abs_lambda_minus *
+                             (delta_pressure - roe_density * roe_sound_speed * delta_normal_velocity) /
+                             (2.0_r * roe_sound_speed_squared);
+    const Real coeff_entropy = abs_lambda_contact * (delta_density - delta_pressure / roe_sound_speed_squared);
+    const Real coeff_plus = abs_lambda_plus * (delta_pressure + roe_density * roe_sound_speed * delta_normal_velocity) /
+                            (2.0_r * roe_sound_speed_squared);
+    NormalFlux<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(convective_normal_flux) -=
+        coeff_minus + coeff_entropy + coeff_plus;
+    NormalFlux<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(convective_normal_flux) -=
+        coeff_minus * (roe_velocity - roe_sound_speed * normal_vector) + coeff_entropy * roe_velocity +
+        coeff_plus * (roe_velocity + roe_sound_speed * normal_vector);
+    NormalFlux<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(
+        convective_normal_flux) -= coeff_minus * (roe_total_enthalpy - roe_sound_speed * roe_normal_velocity) +
+                                   coeff_entropy * roe_kinetic_energy +
+                                   coeff_plus * (roe_total_enthalpy + roe_sound_speed * roe_normal_velocity);
+    if constexpr (SimulationControl::kDimension >= 2) {
+      const Real coeff_shear = abs_lambda_contact * roe_density;
+      NormalFlux<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(convective_normal_flux) -=
+          coeff_shear * (delta_velocity - delta_normal_velocity * normal_vector);
+      NormalFlux<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(
+          convective_normal_flux) -=
+          coeff_shear * (roe_velocity.dot(delta_velocity) - roe_normal_velocity * delta_normal_velocity);
     }
-    roe_matrix.col(SimulationControl::kDimension + 1) << 1.0_r, roe_velocity + roe_sound_speed * normal_vector,
-        roe_total_enthalpy + roe_sound_speed * roe_normal_velocity;
-    roe_matrix.col(SimulationControl::kDimension + 1) *=
-        lambda_velocity_add_sound_speed * (delta_pressure + roe_density * roe_sound_speed * delta_normal_velocity) /
-        (2.0_r * roe_sound_speed * roe_sound_speed);
-    convective_normal_flux -= roe_matrix.rowwise().sum();
     convective_normal_flux /= 2.0_r;
   }
 
-  static void computeExactFlux(
+  static void computeTRRSFlux(
       const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
+      const Eigen::Vector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       [[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
           left_quadrature_node_conserved_variable,
       const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
@@ -455,55 +452,56 @@ struct ConvectiveFlux {
           right_quadrature_node_computational_variable,
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& convective_normal_flux) {
     convective_normal_flux.setZero();
-    Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> exact_computational_variable;
+    Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> star_computational_variable;
     const Real sound_speed =
         PhysicalModel<SimulationControl, PhysicalModelData>::computeSoundSpeedFromDensityPressure(0.0_r, 0.0_r);
+    const Real left_density = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+        left_quadrature_node_computational_variable);
+    const Real right_density = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+        right_quadrature_node_computational_variable);
     const Eigen::Ref<const Eigen::Vector<Real, SimulationControl::kDimension>> left_velocity =
         Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             left_quadrature_node_computational_variable);
     const Eigen::Ref<const Eigen::Vector<Real, SimulationControl::kDimension>> right_velocity =
         Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             right_quadrature_node_computational_variable);
-    const Real left_normal_velocity = left_velocity.transpose() * normal_vector;
-    const Real right_normal_velocity = right_velocity.transpose() * normal_vector;
-    Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(exact_computational_variable) =
-        std::sqrt(Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                      left_quadrature_node_computational_variable) *
-                  Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                      right_quadrature_node_computational_variable) *
-                  std::exp((left_normal_velocity - right_normal_velocity) / sound_speed));
-    const Real exact_normal_velocity =
-        (left_normal_velocity + right_normal_velocity) / 2.0_r +
-        std::log(Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                     left_quadrature_node_computational_variable) /
-                 Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                     right_quadrature_node_computational_variable)) *
-            sound_speed / 2.0_r;
-    if (exact_normal_velocity < 0.0_r) {
+    const Real left_normal_velocity = left_velocity.dot(normal_vector);
+    const Real right_normal_velocity = right_velocity.dot(normal_vector);
+    const Real rotation_normal_velocity = quadrature_node_rotation_velocity.dot(normal_vector);
+    const Real star_density = std::sqrt(left_density * right_density *
+                                        std::exp((left_normal_velocity - right_normal_velocity) / sound_speed));
+    Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(star_computational_variable) =
+        star_density;
+    const Real star_normal_velocity = (left_normal_velocity + right_normal_velocity) / 2.0_r +
+                                      std::log(left_density / right_density) * sound_speed / 2.0_r;
+    const Real star_relative_normal_velocity = star_normal_velocity - rotation_normal_velocity;
+    if (star_relative_normal_velocity < 0.0_r) {
       Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-          exact_computational_variable) =
-          right_velocity + (exact_normal_velocity - right_normal_velocity) * normal_vector;
+          star_computational_variable) =
+          right_velocity + (star_normal_velocity - right_normal_velocity) * normal_vector;
       Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-          exact_computational_variable) =
+          star_computational_variable) =
           Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
               right_quadrature_node_computational_variable);
     } else {
       Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-          exact_computational_variable) =
-          left_velocity + (exact_normal_velocity - left_normal_velocity) * normal_vector;
+          star_computational_variable) = left_velocity + (star_normal_velocity - left_normal_velocity) * normal_vector;
       Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-          exact_computational_variable) =
+          star_computational_variable) =
           Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
               left_quadrature_node_computational_variable);
     }
-    Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(exact_computational_variable) =
+    Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(star_computational_variable) =
         PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(
-            Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                exact_computational_variable),
-            Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                exact_computational_variable));
-    ConvectiveFlux<SimulationControl>::addNormalFlux(normal_vector, exact_computational_variable,
+            star_density, Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+                              star_computational_variable));
+    Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> star_conserved_variable;
+    Variable<SimulationControl>::convertConservedFromComputational(star_computational_variable,
+                                                                   star_conserved_variable);
+    ConvectiveFlux<SimulationControl>::addNormalFlux(normal_vector, star_computational_variable,
                                                      convective_normal_flux);
+    ConvectiveFlux<SimulationControl>::minusNormalALEFlux(normal_vector, quadrature_node_rotation_velocity,
+                                                          star_conserved_variable, convective_normal_flux);
   }
 
   static void addVariableQuadratureRawFlux(
@@ -550,15 +548,15 @@ struct ConvectiveFlux {
           left_quadrature_node_computational_variable, right_quadrature_node_conserved_variable,
           right_quadrature_node_computational_variable, convective_normal_flux);
     } else if constexpr (SimulationControl::kConvectiveFlux == ConvectiveFluxEnum::Roe) {
-      // ConvectiveFlux<SimulationControl>::computeRoeFlux(
-      //     normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-      //     left_quadrature_node_computational_variable, right_quadrature_node_conserved_variable,
-      //     right_quadrature_node_computational_variable, convective_normal_flux);
-    } else if constexpr (SimulationControl::kConvectiveFlux == ConvectiveFluxEnum::Exact) {
-      // ConvectiveFlux<SimulationControl>::computeExactFlux(
-      //     normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-      //     left_quadrature_node_computational_variable, right_quadrature_node_conserved_variable,
-      //     right_quadrature_node_computational_variable, convective_normal_flux);
+      ConvectiveFlux<SimulationControl>::computeRoeFlux(
+          normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
+          left_quadrature_node_computational_variable, right_quadrature_node_conserved_variable,
+          right_quadrature_node_computational_variable, convective_normal_flux);
+    } else if constexpr (SimulationControl::kConvectiveFlux == ConvectiveFluxEnum::TRRS) {
+      ConvectiveFlux<SimulationControl>::computeTRRSFlux(
+          normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
+          left_quadrature_node_computational_variable, right_quadrature_node_conserved_variable,
+          right_quadrature_node_computational_variable, convective_normal_flux);
     }
     quadrature_node_variable_adjacency_quadrature.noalias() +=
         convective_normal_flux * jacobian_determinant_multiply_weight;
@@ -1001,22 +999,132 @@ struct ConvectiveFluxDevice {
         convective_normal_flux) += contact_pressure * (contact_wave_speed + rotation_normal_velocity);
   }
 
-  // TODO: Implement Roe flux.
-  // static void computeRoeFlux(
-  //     const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
-  //     const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
-  //     [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-  //         left_quadrature_node_conserved_variable,
-  //     const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
-  //         left_quadrature_node_computational_variable,
-  //     [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
-  //         right_quadrature_node_conserved_variable,
-  //     const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
-  //         right_quadrature_node_computational_variable,
-  //     Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& convective_normal_flux) {}
-
-  static void computeExactFlux(
+  static void computeRoeFlux(
       const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
+      const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
+      const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
+          left_quadrature_node_conserved_variable,
+      const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+          left_quadrature_node_computational_variable,
+      const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
+          right_quadrature_node_conserved_variable,
+      const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
+          right_quadrature_node_computational_variable,
+      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& convective_normal_flux) {
+    convective_normal_flux.setZero();
+    ConvectiveFluxDevice<SimulationControl>::addNormalFlux(normal_vector, left_quadrature_node_computational_variable,
+                                                           convective_normal_flux);
+    ConvectiveFluxDevice<SimulationControl>::minusNormalALEFlux(normal_vector, quadrature_node_rotation_velocity,
+                                                                left_quadrature_node_conserved_variable,
+                                                                convective_normal_flux);
+    ConvectiveFluxDevice<SimulationControl>::addNormalFlux(normal_vector, right_quadrature_node_computational_variable,
+                                                           convective_normal_flux);
+    ConvectiveFluxDevice<SimulationControl>::minusNormalALEFlux(normal_vector, quadrature_node_rotation_velocity,
+                                                                right_quadrature_node_conserved_variable,
+                                                                convective_normal_flux);
+    const Real left_density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+        left_quadrature_node_computational_variable);
+    const Real right_density =
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+            right_quadrature_node_computational_variable);
+    const Real left_sqrt_density = sycl::sqrt(left_density);
+    const Real right_sqrt_density = sycl::sqrt(right_density);
+    const Real roe_density = left_sqrt_density * right_sqrt_density;
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> left_velocity =
+        VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
+            left_quadrature_node_computational_variable);
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> right_velocity =
+        VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
+            right_quadrature_node_computational_variable);
+    Device::StaticVector<Real, SimulationControl::kDimension> roe_velocity;
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      roe_velocity(m) = (left_sqrt_density * left_velocity(m) + right_sqrt_density * right_velocity(m)) /
+                        (left_sqrt_density + right_sqrt_density);
+    }
+    const Real left_pressure =
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+            left_quadrature_node_computational_variable);
+    const Real right_pressure =
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+            right_quadrature_node_computational_variable);
+    const Real left_total_enthalpy =
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+            left_quadrature_node_computational_variable) +
+        left_velocity.squaredNorm() / 2.0_r + left_pressure / left_density;
+    const Real right_total_enthalpy =
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+            right_quadrature_node_computational_variable) +
+        right_velocity.squaredNorm() / 2.0_r + right_pressure / right_density;
+    const Real roe_total_enthalpy =
+        (left_sqrt_density * left_total_enthalpy + right_sqrt_density * right_total_enthalpy) /
+        (left_sqrt_density + right_sqrt_density);
+    const Real specific_heat_ratio = PhysicalModel<SimulationControl, PhysicalModelData>::getSpecificHeatRatio();
+    const Real roe_kinetic_energy = roe_velocity.squaredNorm() / 2.0_r;
+    const Real roe_sound_speed_squared = (specific_heat_ratio - 1.0_r) * (roe_total_enthalpy - roe_kinetic_energy);
+    const Real roe_sound_speed = sycl::sqrt(roe_sound_speed_squared);
+    Real roe_normal_velocity = 0.0_r;
+    Real rotation_normal_velocity = 0.0_r;
+    Real delta_normal_velocity = 0.0_r;
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      roe_normal_velocity += roe_velocity(m) * normal_vector(m);
+      rotation_normal_velocity += quadrature_node_rotation_velocity(m) * normal_vector(m);
+      delta_normal_velocity += (right_velocity(m) - left_velocity(m)) * normal_vector(m);
+    }
+    const Real roe_relative_normal_velocity = roe_normal_velocity - rotation_normal_velocity;
+    const Real delta_density = right_density - left_density;
+    const Real delta_pressure = right_pressure - left_pressure;
+    const Real harten_delta = roe_sound_speed / 20.0_r;
+    const Real lambda_minus = roe_relative_normal_velocity - roe_sound_speed;
+    const Real lambda_plus = roe_relative_normal_velocity + roe_sound_speed;
+    const Real abs_lambda_minus =
+        sycl::fabs(lambda_minus) > harten_delta
+            ? sycl::fabs(lambda_minus)
+            : (lambda_minus * lambda_minus + harten_delta * harten_delta) / (2.0_r * harten_delta);
+    const Real abs_lambda_contact = sycl::fabs(roe_relative_normal_velocity);
+    const Real abs_lambda_plus =
+        sycl::fabs(lambda_plus) > harten_delta
+            ? sycl::fabs(lambda_plus)
+            : (lambda_plus * lambda_plus + harten_delta * harten_delta) / (2.0_r * harten_delta);
+    const Real coeff_minus = abs_lambda_minus *
+                             (delta_pressure - roe_density * roe_sound_speed * delta_normal_velocity) /
+                             (2.0_r * roe_sound_speed_squared);
+    const Real coeff_entropy = abs_lambda_contact * (delta_density - delta_pressure / roe_sound_speed_squared);
+    const Real coeff_plus = abs_lambda_plus * (delta_pressure + roe_density * roe_sound_speed * delta_normal_velocity) /
+                            (2.0_r * roe_sound_speed_squared);
+    NormalFluxDevice<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(convective_normal_flux) -=
+        coeff_minus + coeff_entropy + coeff_plus;
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> momentum_flux =
+        NormalFluxDevice<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(
+            convective_normal_flux);
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      momentum_flux(m) -= coeff_minus * (roe_velocity(m) - roe_sound_speed * normal_vector(m)) +
+                          coeff_entropy * roe_velocity(m) +
+                          coeff_plus * (roe_velocity(m) + roe_sound_speed * normal_vector(m));
+    }
+    NormalFluxDevice<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(
+        convective_normal_flux) -= coeff_minus * (roe_total_enthalpy - roe_sound_speed * roe_normal_velocity) +
+                                   coeff_entropy * roe_kinetic_energy +
+                                   coeff_plus * (roe_total_enthalpy + roe_sound_speed * roe_normal_velocity);
+    if constexpr (SimulationControl::kDimension >= 2) {
+      const Real coeff_shear = abs_lambda_contact * roe_density;
+      Real roe_velocity_dot_delta_velocity = 0.0_r;
+      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+        const Real delta_velocity_m = right_velocity(m) - left_velocity(m);
+        momentum_flux(m) -= coeff_shear * (delta_velocity_m - delta_normal_velocity * normal_vector(m));
+        roe_velocity_dot_delta_velocity += roe_velocity(m) * delta_velocity_m;
+      }
+      NormalFluxDevice<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(
+          convective_normal_flux) -=
+          coeff_shear * (roe_velocity_dot_delta_velocity - roe_normal_velocity * delta_normal_velocity);
+    }
+    for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
+      convective_normal_flux(m) /= 2.0_r;
+    }
+  }
+
+  static void computeTRRSFlux(
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
+      const Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       [[maybe_unused]] const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
           left_quadrature_node_conserved_variable,
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
@@ -1026,12 +1134,15 @@ struct ConvectiveFluxDevice {
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           right_quadrature_node_computational_variable,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& convective_normal_flux) {
-    for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-      convective_normal_flux(m) = 0.0_r;
-    }
-    Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber> exact_computational_variable;
+    convective_normal_flux.setZero();
+    Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber> star_computational_variable;
     const Real sound_speed =
         PhysicalModel<SimulationControl, PhysicalModelData>::computeSoundSpeedFromDensityPressure(0.0_r, 0.0_r);
+    const Real left_density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+        left_quadrature_node_computational_variable);
+    const Real right_density =
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+            right_quadrature_node_computational_variable);
     const Device::DenseVectorView<const Real, SimulationControl::kDimension> left_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
             left_quadrature_node_computational_variable);
@@ -1040,53 +1151,52 @@ struct ConvectiveFluxDevice {
             right_quadrature_node_computational_variable);
     Real left_normal_velocity = 0.0_r;
     Real right_normal_velocity = 0.0_r;
+    Real rotation_normal_velocity = 0.0_r;
     for (Isize m = 0; m < SimulationControl::kDimension; m++) {
       left_normal_velocity += left_velocity(m) * normal_vector(m);
       right_normal_velocity += right_velocity(m) * normal_vector(m);
+      rotation_normal_velocity += quadrature_node_rotation_velocity(m) * normal_vector(m);
     }
+    const Real star_density = sycl::sqrt(left_density * right_density *
+                                         sycl::exp((left_normal_velocity - right_normal_velocity) / sound_speed));
     VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-        exact_computational_variable) =
-        sycl::sqrt(VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                       left_quadrature_node_computational_variable) *
-                   VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                       right_quadrature_node_computational_variable) *
-                   sycl::exp((left_normal_velocity - right_normal_velocity) / sound_speed));
-    const Real exact_normal_velocity =
-        (left_normal_velocity + right_normal_velocity) / 2.0_r +
-        sycl::log(VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                      left_quadrature_node_computational_variable) /
-                  VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                      right_quadrature_node_computational_variable)) *
-            sound_speed / 2.0_r;
-    const Device::DenseVectorView<Real, SimulationControl::kDimension> exact_velocity =
+        star_computational_variable) = star_density;
+    const Real star_normal_velocity = (left_normal_velocity + right_normal_velocity) / 2.0_r +
+                                      sycl::log(left_density / right_density) * sound_speed / 2.0_r;
+    const Real star_relative_normal_velocity = star_normal_velocity - rotation_normal_velocity;
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> star_velocity =
         VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-            exact_computational_variable);
-    if (exact_normal_velocity < 0.0_r) {
+            star_computational_variable);
+    if (star_relative_normal_velocity < 0.0_r) {
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        exact_velocity(m) = right_velocity(m) + (exact_normal_velocity - right_normal_velocity) * normal_vector(m);
+        star_velocity(m) = right_velocity(m) + (star_normal_velocity - right_normal_velocity) * normal_vector(m);
       }
       VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-          exact_computational_variable) =
+          star_computational_variable) =
           VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
               right_quadrature_node_computational_variable);
     } else {
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        exact_velocity(m) = left_velocity(m) + (exact_normal_velocity - left_normal_velocity) * normal_vector(m);
+        star_velocity(m) = left_velocity(m) + (star_normal_velocity - left_normal_velocity) * normal_vector(m);
       }
       VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-          exact_computational_variable) =
+          star_computational_variable) =
           VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
               left_quadrature_node_computational_variable);
     }
     VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-        exact_computational_variable) =
+        star_computational_variable) =
         PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(
-            VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-                exact_computational_variable),
+            star_density,
             VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                exact_computational_variable));
-    ConvectiveFluxDevice<SimulationControl>::addNormalFlux(normal_vector, exact_computational_variable,
+                star_computational_variable));
+    Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> star_conserved_variable;
+    VariableDevice<SimulationControl>::convertConservedFromComputational(star_computational_variable,
+                                                                         star_conserved_variable);
+    ConvectiveFluxDevice<SimulationControl>::addNormalFlux(normal_vector, star_computational_variable,
                                                            convective_normal_flux);
+    ConvectiveFluxDevice<SimulationControl>::minusNormalALEFlux(normal_vector, quadrature_node_rotation_velocity,
+                                                                star_conserved_variable, convective_normal_flux);
   }
 
   static void addVariableQuadratureRawFlux(
@@ -1146,15 +1256,15 @@ struct ConvectiveFluxDevice {
           left_quadrature_node_computational_variable, right_quadrature_node_conserved_variable,
           right_quadrature_node_computational_variable, convective_normal_flux);
     } else if constexpr (SimulationControl::kConvectiveFlux == ConvectiveFluxEnum::Roe) {
-      // ConvectiveFluxDevice<SimulationControl>::computeRoeFlux(
-      //     normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-      //     left_quadrature_node_computational_variable, right_quadrature_node_conserved_variable,
-      //     right_quadrature_node_computational_variable, convective_normal_flux);
-    } else if constexpr (SimulationControl::kConvectiveFlux == ConvectiveFluxEnum::Exact) {
-      // ConvectiveFluxDevice<SimulationControl>::computeExactFlux(
-      //     normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-      //     left_quadrature_node_computational_variable, right_quadrature_node_conserved_variable,
-      //     right_quadrature_node_computational_variable, convective_normal_flux);
+      ConvectiveFluxDevice<SimulationControl>::computeRoeFlux(
+          normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
+          left_quadrature_node_computational_variable, right_quadrature_node_conserved_variable,
+          right_quadrature_node_computational_variable, convective_normal_flux);
+    } else if constexpr (SimulationControl::kConvectiveFlux == ConvectiveFluxEnum::TRRS) {
+      ConvectiveFluxDevice<SimulationControl>::computeTRRSFlux(
+          normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
+          left_quadrature_node_computational_variable, right_quadrature_node_conserved_variable,
+          right_quadrature_node_computational_variable, convective_normal_flux);
     }
     for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
       quadrature_node_variable_adjacency_quadrature(m) +=

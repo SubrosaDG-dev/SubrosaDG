@@ -586,10 +586,17 @@ inline void AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::co
                                          SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                                          AdjacencyElementTrait::kQuadratureNumber> right_conserved_variable_gradient;
           if constexpr (IsNS<SimulationControl::kEquationModel>) {
+            const Real stabilization_factor =
+                SimulationControl::kViscousFlux == ViscousFluxEnum::BR2
+                    ? getInteriorBR2StabilizationFactor<AdjacencyElementTrait, SimulationControl>(left_parent,
+                                                                                                  right_parent)
+                    : 1.0_r;
             AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template get<
-                SimulationControl::kViscousFlux>(mesh, solver, left_conserved_variable_gradient, left_parent);
+                SimulationControl::kViscousFlux>(mesh, solver, left_conserved_variable_gradient, left_parent,
+                                                 stabilization_factor);
             AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template get<
-                SimulationControl::kViscousFlux>(mesh, solver, right_conserved_variable_gradient, right_parent);
+                SimulationControl::kViscousFlux>(mesh, solver, right_conserved_variable_gradient, right_parent,
+                                                 stabilization_factor);
           }
           for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
             Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>
@@ -675,8 +682,14 @@ inline void AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::co
                                          SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                                          AdjacencyElementTrait::kQuadratureNumber> left_conserved_variable_gradient;
           if constexpr (IsNS<SimulationControl::kEquationModel>) {
+            const Real stabilization_factor =
+                SimulationControl::kViscousFlux == ViscousFluxEnum::BR2
+                    ? static_cast<Real>(
+                          getAdjacencyParentFaceNumber<AdjacencyElementTrait, SimulationControl>(left_parent))
+                    : 1.0_r;
             AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template get<
-                SimulationControl::kViscousFlux>(mesh, solver, left_conserved_variable_gradient, left_parent);
+                SimulationControl::kViscousFlux>(mesh, solver, left_conserved_variable_gradient, left_parent,
+                                                 stabilization_factor);
           }
           for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
             Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>
@@ -751,7 +764,8 @@ AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::computeInterfa
                                          AdjacencyElementTrait::kQuadratureNumber> left_conserved_variable_gradient;
           if constexpr (IsNS<SimulationControl::kEquationModel>) {
             AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template get<
-                SimulationControl::kViscousFlux>(mesh, solver, left_conserved_variable_gradient, left_parent);
+                SimulationControl::kViscousFlux>(mesh, solver, left_conserved_variable_gradient, left_parent,
+                                                 getInterfaceBR2StabilizationFactor<SimulationControl>());
           }
           for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
             Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>
@@ -893,14 +907,18 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeI
                                             SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
           right_quadrature_node_conserved_variable_gradient;
       if constexpr (IsNS<SimulationControl::kEquationModel>) {
+        const Real stabilization_factor =
+            SimulationControl::kViscousFlux == ViscousFluxEnum::BR2
+                ? getInteriorBR2StabilizationFactor<AdjacencyElementTrait, SimulationControl>(left_parent, right_parent)
+                : 1.0_r;
         AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template loadAndInterpolate<
             SimulationControl::kViscousFlux>(parent_pack, work_item, shared_buffer,
                                              left_quadrature_node_conserved_variable_gradient, left_parent,
-                                             quadrature_index, valid_quadrature);
+                                             quadrature_index, valid_quadrature, stabilization_factor);
         AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template loadAndInterpolate<
             SimulationControl::kViscousFlux>(parent_pack, work_item, shared_buffer,
                                              right_quadrature_node_conserved_variable_gradient, right_parent,
-                                             right_quadrature_sequence, valid_quadrature);
+                                             right_quadrature_sequence, valid_quadrature, stabilization_factor);
       }
       if (valid_quadrature) {
         Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>
@@ -1018,10 +1036,14 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeB
                                             SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
           left_quadrature_node_conserved_variable_gradient;
       if constexpr (IsNS<SimulationControl::kEquationModel>) {
+        const Real stabilization_factor =
+            SimulationControl::kViscousFlux == ViscousFluxEnum::BR2
+                ? static_cast<Real>(getAdjacencyParentFaceNumber<AdjacencyElementTrait, SimulationControl>(left_parent))
+                : 1.0_r;
         AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template loadAndInterpolate<
             SimulationControl::kViscousFlux>(parent_pack, work_item, shared_buffer,
                                              left_quadrature_node_conserved_variable_gradient, left_parent,
-                                             quadrature_index, valid_quadrature);
+                                             quadrature_index, valid_quadrature, stabilization_factor);
       }
       if (valid_quadrature) {
         Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>
@@ -1140,9 +1162,9 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeI
           left_quadrature_node_conserved_variable_gradient;
       if constexpr (IsNS<SimulationControl::kEquationModel>) {
         AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template loadAndInterpolate<
-            SimulationControl::kViscousFlux>(parent_pack, work_item, shared_buffer,
-                                             left_quadrature_node_conserved_variable_gradient, left_parent,
-                                             quadrature_index, valid_quadrature);
+            SimulationControl::kViscousFlux>(
+            parent_pack, work_item, shared_buffer, left_quadrature_node_conserved_variable_gradient, left_parent,
+            quadrature_index, valid_quadrature, getInterfaceBR2StabilizationFactor<SimulationControl>());
       }
       if (valid_quadrature) {
         const Device::VectorView<const Real, SimulationControl::kConservedVariableNumber>
@@ -1673,7 +1695,6 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
   using SharedConserved = Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
                                                AdjacencyElementTrait::kBasisFunctionNumber, WorkGroup::kElementBlock>;
-  const Isize interface_number = this->interface_number_;
   const Isize total_interface_number = 2 * this->interface_number_;
   const Isize interface_element_offset = this->interior_number_ + this->boundary_number_;
   const Isize adjacency_element_number = adjacency_element_mesh.number_;

@@ -111,11 +111,9 @@ struct ElementQuadrature {
 
 template <typename ElementTrait>
 struct ElementQuadratureDevice {
-  Device::Matrix<Real, ElementTrait::kDimension, ElementTrait::kQuadratureNumber> quadrature_local_coordinate_;
   Device::Vector<Real, ElementTrait::kQuadratureNumber> quadrature_weight_;
 
   void transferElementQuadratureToDevice(const ElementQuadrature<ElementTrait>& element_quadrature) {
-    Utils::transferToDevice(element_quadrature.quadrature_local_coordinate_, this->quadrature_local_coordinate_);
     Utils::transferToDevice(element_quadrature.quadrature_weight_, this->quadrature_weight_);
   }
 };

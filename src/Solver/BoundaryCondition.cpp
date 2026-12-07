@@ -469,10 +469,25 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::VelocityI
                                   left_quadrature_node_computational_variable));
     boundary_quadrature_node_computational_variable = right_quadrature_node_computational_variable;
     if (normal_mach_number > -1.0_r) {  // Subsonic inflow
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-          boundary_quadrature_node_computational_variable) =
+      const Real boundary_pressure =
           Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
               left_quadrature_node_computational_variable);
+      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+          boundary_quadrature_node_computational_variable) = boundary_pressure;
+      if constexpr (SimulationControl::kEquationOfState == EquationOfStateEnum::IdealGas) {
+        const Real specific_heat_ratio = PhysicalModel<SimulationControl, PhysicalModelData>::getSpecificHeatRatio();
+        const Real boundary_internal_energy =
+            Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+                right_quadrature_node_computational_variable);
+        Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+            boundary_quadrature_node_computational_variable) =
+            boundary_pressure / ((specific_heat_ratio - 1.0_r) * boundary_internal_energy);
+      } else if constexpr (SimulationControl::kEquationOfState == EquationOfStateEnum::WeakCompressibleFluid) {
+        Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+            boundary_quadrature_node_computational_variable) =
+            Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+                left_quadrature_node_computational_variable);
+      }
     }
   }
 
@@ -530,10 +545,25 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Vel
       boundary_quadrature_node_computational_variable(m) = right_quadrature_node_computational_variable(m);
     }
     if (normal_mach_number > -1.0_r) {  // Subsonic inflow
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-          boundary_quadrature_node_computational_variable) =
+      const Real boundary_pressure =
           VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
               left_quadrature_node_computational_variable);
+      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+          boundary_quadrature_node_computational_variable) = boundary_pressure;
+      if constexpr (SimulationControl::kEquationOfState == EquationOfStateEnum::IdealGas) {
+        const Real specific_heat_ratio = PhysicalModel<SimulationControl, PhysicalModelData>::getSpecificHeatRatio();
+        const Real boundary_internal_energy =
+            VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+                right_quadrature_node_computational_variable);
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+            boundary_quadrature_node_computational_variable) =
+            boundary_pressure / ((specific_heat_ratio - 1.0_r) * boundary_internal_energy);
+      } else if constexpr (SimulationControl::kEquationOfState == EquationOfStateEnum::WeakCompressibleFluid) {
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+            boundary_quadrature_node_computational_variable) =
+            VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+                left_quadrature_node_computational_variable);
+      }
     }
   }
 
@@ -590,10 +620,25 @@ struct BoundaryConditionImpl<SimulationControl, BoundaryConditionEnum::PressureO
                                   left_quadrature_node_computational_variable));
     boundary_quadrature_node_computational_variable = left_quadrature_node_computational_variable;
     if (normal_mach_number < 1.0_r) {  // Subsonic outflow
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-          boundary_quadrature_node_computational_variable) =
+      const Real boundary_pressure =
           Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
               right_quadrature_node_computational_variable);
+      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+          boundary_quadrature_node_computational_variable) = boundary_pressure;
+      if constexpr (SimulationControl::kEquationOfState == EquationOfStateEnum::IdealGas) {
+        const Real specific_heat_ratio = PhysicalModel<SimulationControl, PhysicalModelData>::getSpecificHeatRatio();
+        const Real boundary_density =
+            Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+                left_quadrature_node_computational_variable);
+        Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+            boundary_quadrature_node_computational_variable) =
+            boundary_pressure / ((specific_heat_ratio - 1.0_r) * boundary_density);
+      } else if constexpr (SimulationControl::kEquationOfState == EquationOfStateEnum::WeakCompressibleFluid) {
+        Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+            boundary_quadrature_node_computational_variable) =
+            Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+                right_quadrature_node_computational_variable);
+      }
     }
   }
 
@@ -651,10 +696,25 @@ struct BoundaryConditionDeviceImpl<SimulationControl, BoundaryConditionEnum::Pre
       boundary_quadrature_node_computational_variable(m) = left_quadrature_node_computational_variable(m);
     }
     if (normal_mach_number < 1.0_r) {  // Subsonic outflow
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-          boundary_quadrature_node_computational_variable) =
+      const Real boundary_pressure =
           VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
               right_quadrature_node_computational_variable);
+      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
+          boundary_quadrature_node_computational_variable) = boundary_pressure;
+      if constexpr (SimulationControl::kEquationOfState == EquationOfStateEnum::IdealGas) {
+        const Real specific_heat_ratio = PhysicalModel<SimulationControl, PhysicalModelData>::getSpecificHeatRatio();
+        const Real boundary_density =
+            VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+                left_quadrature_node_computational_variable);
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+            boundary_quadrature_node_computational_variable) =
+            boundary_pressure / ((specific_heat_ratio - 1.0_r) * boundary_density);
+      } else if constexpr (SimulationControl::kEquationOfState == EquationOfStateEnum::WeakCompressibleFluid) {
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+            boundary_quadrature_node_computational_variable) =
+            VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+                right_quadrature_node_computational_variable);
+      }
     }
   }
 
