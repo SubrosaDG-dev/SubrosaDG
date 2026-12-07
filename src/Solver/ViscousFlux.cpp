@@ -14,6 +14,7 @@
 #define SUBROSA_DG_VISCOUS_FLUX_HPP
 
 #include <Eigen/Core>
+#include <algorithm>
 
 #include "Solver/BoundaryCondition.cpp"
 #include "Solver/PhysicalModel.cpp"
@@ -22,6 +23,34 @@
 #include "Utils/Enum.cpp"
 
 namespace SubrosaDG {
+
+template <typename AdjacencyElementTrait, typename SimulationControl>
+[[nodiscard]] inline Isize getAdjacencyParentFaceNumber(const AdjacencyParent& parent) {
+  return dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+      parent.gmsh_type_, []<typename VolumeElementTrait>() -> Isize { return VolumeElementTrait::kAdjacencyNumber; });
+}
+
+template <typename AdjacencyElementTrait, typename SimulationControl>
+[[nodiscard]] inline Real getInteriorBR2StabilizationFactor(const AdjacencyParent& left_parent,
+                                                            const AdjacencyParent& right_parent) {
+  const Isize left_face_number = getAdjacencyParentFaceNumber<AdjacencyElementTrait, SimulationControl>(left_parent);
+  const Isize right_face_number = getAdjacencyParentFaceNumber<AdjacencyElementTrait, SimulationControl>(right_parent);
+  return static_cast<Real>(std::max(left_face_number, right_face_number));
+}
+
+// Sliding-interface donors can vary across quadrature points and stages.
+template <typename SimulationControl>
+[[nodiscard]] consteval Real getInterfaceBR2StabilizationFactor() {
+  constexpr MeshModelEnum kMeshModel = SimulationControl::kMeshModel;
+  return static_cast<Real>(std::max({
+      kMeshModel == MeshModelEnum::Line ? getVolumeElementAdjacencyNumber<ElementEnum::Line>() : 0,
+      HasTriangle<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Triangle>() : 0,
+      HasQuadrangle<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Quadrangle>() : 0,
+      HasTetrahedron<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Tetrahedron>() : 0,
+      HasPyramid<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Pyramid>() : 0,
+      HasHexahedron<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Hexahedron>() : 0,
+  }));
+}
 
 template <typename SimulationControl>
 struct ViscousFlux {

@@ -121,7 +121,7 @@ enum class ConvectiveFluxEnum : std::uint8_t {
   LaxFriedrichs,
   HLLC,
   Roe,
-  Exact,
+  TRRS,
 };
 
 enum class ViscousFluxEnum : std::uint8_t {

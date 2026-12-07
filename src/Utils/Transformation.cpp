@@ -109,6 +109,17 @@ inline void transferToDevice(const Eigen::Matrix<Scalar, Rows, Cols>& matrix_hos
   queue.memcpy(matrix_device.data(), matrix_host.data(), matrix_device.byteSize()).wait();
 }
 
+template <typename Scalar, int Rows, int Cols>
+inline void transferToDeviceTranspose(const Eigen::Matrix<Scalar, Rows, Cols>& matrix_host,
+                                      Device::Matrix<Scalar, Cols, Rows>& matrix_device) {
+  matrix_device.allocate();
+  Scalar* transpose_host = sycl::malloc_host<Scalar>(static_cast<std::size_t>(Rows * Cols), queue);
+  Eigen::Map<Eigen::Matrix<Scalar, Cols, Rows>, Eigen::Unaligned> transpose_map(transpose_host);
+  transpose_map = matrix_host.transpose();
+  queue.memcpy(matrix_device.data(), transpose_host, matrix_device.byteSize()).wait();
+  sycl::free(transpose_host, queue);
+}
+
 template <typename Scalar>
 inline void transferToDevice(const Eigen::Array<Scalar, Eigen::Dynamic, 1>& array_host,
                              Device::Array<Scalar>& array_device) {
