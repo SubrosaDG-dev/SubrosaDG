@@ -36,8 +36,8 @@ inline Real power(const Real x, const Isize exponent) {
 }
 
 Real gamma(const Isize n) {
-  Real result = static_cast<Real>(n - 1);
-  for (Isize i = n - 2; i > 0; i--) {
+  Real result = 1.0_r;
+  for (Isize i = 2; i < n; i++) {
     result *= static_cast<Real>(i);
   }
   return result;
