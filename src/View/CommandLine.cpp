@@ -107,8 +107,8 @@ template <typename SimulationControl>
     return "Roe";
   } else if constexpr (SimulationControl::kConvectiveFlux == ConvectiveFluxEnum::Central) {
     return "Central";
-  } else if constexpr (SimulationControl::kConvectiveFlux == ConvectiveFluxEnum::Exact) {
-    return "Exact";
+  } else if constexpr (SimulationControl::kConvectiveFlux == ConvectiveFluxEnum::TRRS) {
+    return "TRRS";
   } else {
     return magic_enum::enum_name(SimulationControl::kConvectiveFlux);
   }

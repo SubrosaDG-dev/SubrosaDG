@@ -13,7 +13,6 @@
 #ifndef SUBROSA_DG_CONSTANT_CPP_
 #define SUBROSA_DG_CONSTANT_CPP_
 
-#include <cstddef>
 #include <iosfwd>
 #include <limits>
 #include <numbers>
@@ -39,17 +38,9 @@ const sycl::device kDevice = sycl::device(sycl::cpu_selector_v);
 const sycl::device kDevice = sycl::device(sycl::gpu_selector_v);
 #endif  // !defined(SUBROSA_DG_GPU) || defined(SUBROSA_DG_DEVELOP)
 
-sycl::queue queue(kDevice);
+sycl::queue queue(kDevice, sycl::property::queue::in_order{});
 
-inline constexpr int kLocalSize{32};
-
-inline int getGroupSize(const int batch_size) { return (batch_size + kLocalSize - 1) / kLocalSize; }
-
-inline int getGlobalSize(const int batch_size) { return getGroupSize(batch_size) * kLocalSize; }
-
-inline sycl::nd_range<1> getNdRange(const int batch_size) {
-  return {sycl::range<1>(static_cast<std::size_t>(getGlobalSize(batch_size))), sycl::range<1>(kLocalSize)};
-}
+inline constexpr Usize kSharedMemoryBudget{32768};
 
 inline namespace Literals {
 

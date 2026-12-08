@@ -17,6 +17,11 @@
 
 namespace SubrosaDG {
 
+enum class LayoutEnum : std::uint8_t {
+  Dense,
+  Strided,
+};
+
 enum class CommandLineEnum : std::uint8_t {
   Tui,
   Agent,
@@ -116,7 +121,7 @@ enum class ConvectiveFluxEnum : std::uint8_t {
   LaxFriedrichs,
   HLLC,
   Roe,
-  Exact,
+  TRRS,
 };
 
 enum class ViscousFluxEnum : std::uint8_t {

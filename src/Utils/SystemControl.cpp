@@ -88,13 +88,8 @@ struct System {
   template <SourceTermEnum SourceTermType = SimulationControl::kSourceTerm>
     requires(SourceTermType == SourceTermEnum::Boussinesq)
   void setSourceTerm(const Real thermal_expansion_coefficient, const Real reference_temperature) {
-#ifndef SUBROSA_DG_GPU
     this->source_term_.thermal_expansion_coefficient_ = thermal_expansion_coefficient;
     this->source_term_.reference_temperature_ = reference_temperature;
-#else   // SUBROSA_DG_GPU
-    this->source_term_device_.thermal_expansion_coefficient_ = thermal_expansion_coefficient;
-    this->source_term_device_.reference_temperature_ = reference_temperature;
-#endif  // SUBROSA_DG_GPU
   }
 
   template <InitialConditionEnum InitialConditionType = SimulationControl::kInitialCondition>
@@ -203,6 +198,7 @@ struct System {
       this->solver_.updateBoundaryVariable(this->mesh_, initial_time);
     }
 #ifdef SUBROSA_DG_GPU
+    this->source_term_device_.transferSourceTermToDevice(this->source_term_);
     this->solver_device_.transferSolverToDevice(this->solver_);
 #endif  // SUBROSA_DG_GPU
     this->view_.initializeSolverFinout(this->solver_.error_finout_, delete_dir);
