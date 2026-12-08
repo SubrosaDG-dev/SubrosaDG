@@ -59,7 +59,9 @@ struct SourceTerm<SimulationControl, SourceTermEnum::Boussinesq> {
 };
 
 template <typename SimulationControl>
-struct SourceTermDevice<SimulationControl, SourceTermEnum::None> {};
+struct SourceTermDevice<SimulationControl, SourceTermEnum::None> {
+  void transferSourceTermToDevice([[maybe_unused]] const SourceTerm<SimulationControl>& source_term) {}
+};
 
 template <typename SimulationControl>
 struct SourceTermDevice<SimulationControl, SourceTermEnum::Boussinesq> {
@@ -67,26 +69,31 @@ struct SourceTermDevice<SimulationControl, SourceTermEnum::Boussinesq> {
   Real thermal_expansion_coefficient_;
   Real reference_temperature_;
 
+  void transferSourceTermToDevice(const SourceTerm<SimulationControl>& source_term) {
+    this->thermal_expansion_coefficient_ = source_term.thermal_expansion_coefficient_;
+    this->reference_temperature_ = source_term.reference_temperature_;
+  }
+
   void computeSourceQuadrature(
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>&
           quadrature_node_computational_variable,
-      Device::View<Device::Vector<Real, SimulationControl::kConservedVariableNumber>> quadrature_node_source_quadrature,
+      Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& quadrature_node_source_quadrature,
       const Real jacobian_determinant_multiply_weight) const {
     quadrature_node_source_quadrature.setZero();
     const Real temperature = PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
-        Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
             quadrature_node_computational_variable));
     if constexpr (SimulationControl::kDimension == 2) {
-      NormalFlux<SimulationControl>::template getScalar<ConservedVariableEnum::MomentumY>(
+      NormalFluxDevice<SimulationControl>::template getScalar<ConservedVariableEnum::MomentumY>(
           quadrature_node_source_quadrature) =
-          Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+          VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
               quadrature_node_computational_variable) *
           this->thermal_expansion_coefficient_ * (temperature - this->reference_temperature_) * kGravity *
           jacobian_determinant_multiply_weight;
     } else if constexpr (SimulationControl::kDimension == 3) {
-      NormalFlux<SimulationControl>::template getScalar<ConservedVariableEnum::MomentumZ>(
+      NormalFluxDevice<SimulationControl>::template getScalar<ConservedVariableEnum::MomentumZ>(
           quadrature_node_source_quadrature) =
-          Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+          VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
               quadrature_node_computational_variable) *
           this->thermal_expansion_coefficient_ * (temperature - this->reference_temperature_) * kGravity *
           jacobian_determinant_multiply_weight;

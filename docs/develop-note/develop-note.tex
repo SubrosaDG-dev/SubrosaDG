@@ -273,7 +273,7 @@ With explicit time integration, \autoref{eq:11} decouples naturally at each Rung
 Using the vector divergence identity $\int_{V}\nabla\mathbf{f}\,\mathrm{d}V=\oint_{S}\mathbf{f}\otimes\mathbf{n}\,\mathrm{d}S$, the weak form of the first equation in \autoref{eq:11} reads
 \begin{equation}
   \label{eq:15}
-  \int_{E}\phi_{i}^{p}\mathbf{w}_{h}\,\mathrm{d}\Omega-\oint_{\partial E}\phi_{i}^{p}\mathbf{h}_{\mathrm{w}}(\mathbf{u}_{h}^{-},\mathbf{u}_{h}^{+};\mathbf{n})\,\mathrm{d}\sigma+\int_{E}\nabla\phi_{i}^{p}\otimes\mathbf{u}_{h}\,\mathrm{d}\Omega=\mathbf{0},\quad 1\leqslant i\leqslant N_{p},
+  \int_{E}\phi_{i}^{p}\mathbf{w}_{h}\,\mathrm{d}\Omega-\oint_{\partial E}\phi_{i}^{p}\mathbf{h}_{\mathrm{w}}(\mathbf{u}_{h}^{-},\mathbf{u}_{h}^{+};\mathbf{n})\,\mathrm{d}\sigma+\int_{E}\mathbf{u}_{h}\otimes\nabla\phi_{i}^{p}\,\mathrm{d}\Omega=\mathbf{0},\quad 1\leqslant i\leqslant N_{p},
 \end{equation}
 where $\mathbf{h}_{\mathrm{w}}$ is the centered numerical flux for the diffusive gradient operator:
 \begin{equation}
@@ -283,18 +283,18 @@ where $\mathbf{h}_{\mathrm{w}}$ is the centered numerical flux for the diffusive
 We approximate $\mathbf{w}_{h}$ in the same piecewise polynomial space as $\mathbf{u}_{h}$. Substituting the split form of \autoref{eq:16} into \autoref{eq:15} yields
 \begin{equation}
   \label{eq:19}
-  \int_{E}\phi_{i}^{p}\mathbf{w}_{h}\,\mathrm{d}\Omega=\left(\oint_{\partial E}\phi_{i}^{p}\mathbf{u}_{h}^{-}\otimes\mathbf{n}\,\mathrm{d}\sigma-\int_{E}\nabla\phi_{i}^{p}\otimes\mathbf{u}_{h}\,\mathrm{d}\Omega\right)+\oint_{\partial E}\phi_{i}^{p}\dfrac{1}{2}(\mathbf{u}_{h}^{+}-\mathbf{u}_{h}^{-})\otimes\mathbf{n}\,\mathrm{d}\sigma.
+  \int_{E}\phi_{i}^{p}\mathbf{w}_{h}\,\mathrm{d}\Omega=\left(\oint_{\partial E}\phi_{i}^{p}\mathbf{u}_{h}^{-}\otimes\mathbf{n}\,\mathrm{d}\sigma-\int_{E}\mathbf{u}_{h}\otimes\nabla\phi_{i}^{p}\,\mathrm{d}\Omega\right)+\oint_{\partial E}\phi_{i}^{p}\dfrac{1}{2}(\mathbf{u}_{h}^{+}-\mathbf{u}_{h}^{-})\otimes\mathbf{n}\,\mathrm{d}\sigma.
 \end{equation}
 Integrating the parenthesized terms back by parts shows that they represent the broken elemental gradient $\nabla\mathbf{u}_{h}$:
 \begin{equation}
   \label{eq:20}
-  \oint_{\partial E}\phi_{i}^{p}\mathbf{u}_{h}^{-}\otimes\mathbf{n}\,\mathrm{d}\sigma-\int_{E}\nabla\phi_{i}^{p}\otimes\mathbf{u}_{h}\,\mathrm{d}\Omega=\int_{E}\phi_{i}^{p}\nabla\mathbf{u}_{h}\,\mathrm{d}\Omega.
+  \oint_{\partial E}\phi_{i}^{p}\mathbf{u}_{h}^{-}\otimes\mathbf{n}\,\mathrm{d}\sigma-\int_{E}\mathbf{u}_{h}\otimes\nabla\phi_{i}^{p}\,\mathrm{d}\Omega=\int_{E}\phi_{i}^{p}\nabla\mathbf{u}_{h}\,\mathrm{d}\Omega.
 \end{equation}
 Thus $\mathbf{w}_{h}$ decomposes into a volume contribution $\mathbf{w}_{h}^{\mathrm{vol}}$ and an interface lifting contribution $\mathbf{w}_{h}^{\mathrm{int}}$ ($\mathbf{w}_{h}=\mathbf{w}_{h}^{\mathrm{vol}}+\mathbf{w}_{h}^{\mathrm{int}}$), defined by
 \begin{equation}
   \label{eq:22}
   \begin{aligned}
-    \int_{E}\phi_{i}^{p}\mathbf{w}_{h}^{\mathrm{vol}}\,\mathrm{d}\Omega&=\oint_{\partial E}\phi_{i}^{p}\mathbf{h}_{\mathrm{w}}^{\mathrm{vol}}(\mathbf{u}_{h}^{-};\mathbf{n})\,\mathrm{d}\sigma-\int_{E}\nabla\phi_{i}^{p}\otimes\mathbf{u}_{h}\,\mathrm{d}\Omega=\int_{E}\phi_{i}^{p}\nabla\mathbf{u}_{h}\,\mathrm{d}\Omega,\\
+    \int_{E}\phi_{i}^{p}\mathbf{w}_{h}^{\mathrm{vol}}\,\mathrm{d}\Omega&=\oint_{\partial E}\phi_{i}^{p}\mathbf{h}_{\mathrm{w}}^{\mathrm{vol}}(\mathbf{u}_{h}^{-};\mathbf{n})\,\mathrm{d}\sigma-\int_{E}\mathbf{u}_{h}\otimes\nabla\phi_{i}^{p}\,\mathrm{d}\Omega=\int_{E}\phi_{i}^{p}\nabla\mathbf{u}_{h}\,\mathrm{d}\Omega,\\
     \int_{E}\phi_{i}^{p}\mathbf{w}_{h}^{\mathrm{int}}\,\mathrm{d}\Omega&=\oint_{\partial E}\phi_{i}^{p}\mathbf{h}_{\mathrm{w}}^{\mathrm{int}}(\mathbf{u}_{h}^{-},\mathbf{u}_{h}^{+};\mathbf{n})\,\mathrm{d}\sigma,
   \end{aligned}
 \end{equation}
@@ -304,7 +304,7 @@ where at internal faces
   \mathbf{h}_{\mathrm{w}}^{\mathrm{vol}}(\mathbf{u}^{-};\mathbf{n})=\mathbf{u}^{-}\otimes\mathbf{n},\qquad
   \mathbf{h}_{\mathrm{w}}^{\mathrm{int}}(\mathbf{u}^{-},\mathbf{u}^{+};\mathbf{n})=\dfrac{1}{2}(\mathbf{u}^{+}-\mathbf{u}^{-})\otimes\mathbf{n}=\left(\{\mathbf{u}\}-\mathbf{u}^{-}\right)\otimes\mathbf{n},
 \end{equation}
-with $\{\mathbf{u}\}=\frac{1}{2}(\mathbf{u}^{-}+\mathbf{u}^{+})$. Note that $\mathbf{w}_{h}^{\mathrm{vol}}$ is also evaluated in inviscid Euler simulations to reconstruct solution gradients for post-processing.
+with $\{\mathbf{u}\}=\frac{1}{2}(\mathbf{u}^{-}+\mathbf{u}^{+})$. Note that $\mathbf{w}_{h}^{\mathrm{vol}}$ is the elemental $L^{2}$ projection of $\nabla\mathbf{u}_{h}$ onto the polynomial basis space: on straight-sided affine elements it coincides identically with $\nabla\mathbf{u}_{h}$, whereas on curved isoparametric elements it projects the rational physical gradient onto $\mathcal{P}^{p}(E)$. The same volume gradient $\mathbf{w}_{h}^{\mathrm{vol}}$ is also evaluated in inviscid Euler simulations to reconstruct solution gradients for post-processing.
 
 In the \textbf{BR1} formulation, $\mathbf{w}_{h}=\mathbf{w}_{h}^{\mathrm{vol}}+\mathbf{w}_{h}^{\mathrm{int}}$ is used in both volume and surface viscous integrals:
 \begin{equation}
@@ -328,7 +328,28 @@ The BR2 semi-discrete equation is therefore
     &-\int_{E}\nabla\phi_{i}^{p}\cdot\left(\mathbf{F}_{\mathrm{e}}^{\mathrm{ALE}}(\mathbf{u}_{h})-\mathbf{F}_{\mathrm{v}}(\mathbf{u}_{h},\mathbf{w}_{h}^{\mathrm{vol}}+\mathbf{w}_{h}^{\mathrm{int}})\right)\mathrm{d}\Omega=\int_{E}\phi_{i}^{p}\mathbf{S}(\mathbf{u}_{h},\mathbf{w}_{h})\,\mathrm{d}\Omega,\quad 1\leqslant i\leqslant N_{p},
   \end{aligned}
 \end{equation}
-where $\mathbf{h}_{\mathrm{v}}^{\mathrm{BR2}}=\frac{1}{2}\big(\mathbf{F}_{\mathrm{v}}(\mathbf{u}^{-},\mathbf{w}^{\mathrm{vol},-}+\eta_{e}\mathbf{w}_{h|e}^{\mathrm{int},-})+\mathbf{F}_{\mathrm{v}}(\mathbf{u}^{+},\mathbf{w}^{\mathrm{vol},+}+\eta_{e}\mathbf{w}_{h|e}^{\mathrm{int},+})\big)\cdot\mathbf{n}$. Here $\eta_{e}$ is the BR2 stability factor; theoretical coercivity bounds typically choose $\eta_{e}$ greater than or equal to the number of faces of $E$\cite{bassiImplicitHighorderDiscontinuous2007}, while numerical experiments in SubrosaDG confirm that $\eta_{e}=1.0$ is sufficient for stability across our test cases.
+where $\mathbf{h}_{\mathrm{v}}^{\mathrm{BR2}}=\frac{1}{2}\big(\mathbf{F}_{\mathrm{v}}(\mathbf{u}^{-},\mathbf{w}^{\mathrm{vol},-}+\eta_{e}\mathbf{w}_{h|e}^{\mathrm{int},-})+\mathbf{F}_{\mathrm{v}}(\mathbf{u}^{+},\mathbf{w}^{\mathrm{vol},+}+\eta_{e}\mathbf{w}_{h|e}^{\mathrm{int},+})\big)\cdot\mathbf{n}$, and $\eta_{e}$ is the BR2 stabilization factor shared by the two contributions on face $e$.
+
+To derive a sufficient stability condition on $\eta_{e}$, consider the scalar Poisson model problem $-\nabla\cdot(\nabla u)=f$ on a conforming mesh with matching face quadrature. Testing the BR2 bilinear form with $u_{h}$, substituting the weak definition \autoref{eq:br2-lift} of $\mathbf{w}_{h|e}^{\mathrm{int}}$ into the interface consistency and stabilization terms, and completing the square yields
+\begin{equation}
+  \label{eq:br2-coercivity}
+  \begin{aligned}
+    a_{h}(u_{h},u_{h})
+    &=\sum_{E\in\mathscr{E}_{h}}\left(\|\mathbf{w}_{h}^{\mathrm{vol}}\|_{L^{2}(E)}^{2}+2(\mathbf{w}_{h}^{\mathrm{vol}},\mathbf{w}_{h}^{\mathrm{int}})_{E}\right)+\sum_{e}\eta_{e}\sum_{E\in\mathcal{T}_{e}}\|\mathbf{w}_{h|e}^{\mathrm{int}}\|_{L^{2}(E)}^{2}\\
+    &=\sum_{E\in\mathscr{E}_{h}}\|\mathbf{w}_{h}^{\mathrm{vol}}+\mathbf{w}_{h}^{\mathrm{int}}\|_{L^{2}(E)}^{2}+\sum_{e}\eta_{e}\sum_{E\in\mathcal{T}_{e}}\|\mathbf{w}_{h|e}^{\mathrm{int}}\|_{L^{2}(E)}^{2}-\sum_{E\in\mathscr{E}_{h}}\|\mathbf{w}_{h}^{\mathrm{int}}\|_{L^{2}(E)}^{2},
+  \end{aligned}
+\end{equation}
+where $\mathcal{T}_{e}$ denotes the set of physical elements adjacent to face $e$ and $(\cdot,\cdot)_{E}$ is the elemental $L^{2}$ inner product. Applying the Cauchy--Schwarz inequality to $\mathbf{w}_{h}^{\mathrm{int}}=\sum_{e\in\partial E}\mathbf{w}_{h|e}^{\mathrm{int}}$ gives
+\begin{equation}
+  \label{eq:br2-cauchy-schwarz}
+  \|\mathbf{w}_{h}^{\mathrm{int}}\|_{L^{2}(E)}^{2}=\left\|\sum_{e\in\partial E}\mathbf{w}_{h|e}^{\mathrm{int}}\right\|_{L^{2}(E)}^{2}\leqslant N_{\mathrm{f},E}\sum_{e\in\partial E}\|\mathbf{w}_{h|e}^{\mathrm{int}}\|_{L^{2}(E)}^{2},
+\end{equation}
+where $N_{\mathrm{f},E}$ is the number of faces of element $E$. Substituting \autoref{eq:br2-cauchy-schwarz} into \autoref{eq:br2-coercivity} and regrouping by face produces the lower bound
+\begin{equation}
+  \label{eq:br2-eta-bound}
+  a_{h}(u_{h},u_{h})\geqslant\sum_{E\in\mathscr{E}_{h}}\|\mathbf{w}_{h}^{\mathrm{vol}}+\mathbf{w}_{h}^{\mathrm{int}}\|_{L^{2}(E)}^{2}+\sum_{e}\sum_{E\in\mathcal{T}_{e}}\left(\eta_{e}-N_{\mathrm{f},E}\right)\|\mathbf{w}_{h|e}^{\mathrm{int}}\|_{L^{2}(E)}^{2}.
+\end{equation}
+A sufficient condition for coercivity from this estimate is $\eta_{e}>\max(N_{\mathrm{f},E^{-}},N_{\mathrm{f},E^{+}})$ on interior faces and $\eta_{e}>N_{\mathrm{f},E}$ on boundary faces\cite{bassiImplicitHighorderDiscontinuous2007}. Taking equality gives a nonnegative lower bound with zero coefficients on the individual lifting norms of the elements that attain the maximum.
 
 \subsection*{Initial Condition Projection and Order Elevation}
 
@@ -360,7 +381,7 @@ While modal bases offer hierarchical nesting across orders, nodal Lagrange basis
 
 \subsection*{Reference Elements and Polynomial Spaces}
 
-SubrosaDG supports uniform and hybrid meshes in 1D, 2D (\texttt{TriangleQuadrangle}), and 3D (\texttt{Tetrahedron}, \texttt{Pyramid}, \texttt{Hexahedron}, and \texttt{TetrahedronPyramidHexahedron}). The reference domains, polynomial spaces, and nodal degree-of-freedom counts $N_{p}$ follow Gmsh conventions and are summarized in \autoref{tab:reference-elements}.
+SubrosaDG supports uniform and hybrid meshes in 1D (\texttt{Line}), 2D (\texttt{Triangle}, \texttt{Quadrangle}, and \texttt{TriangleQuadrangle}), and 3D (\texttt{Tetrahedron}, \texttt{Hexahedron}, and \texttt{TetrahedronPyramidHexahedron}, where pyramids serve as transitional elements in hybrid meshes). The reference domains, polynomial spaces, and nodal degree-of-freedom counts $N_{p}$ follow Gmsh conventions and are summarized in \autoref{tab:reference-elements}.
 
 \begin{table}[H]
   \centering
@@ -491,7 +512,7 @@ For standard simplex and tensor-product elements (Line, Triangle, Quadrangle, Te
   \label{eq:bergot-pyramid}
   m_{ijk}(\xi,\eta,\zeta)=\xi^{i}\eta^{j}\zeta^{k}(1-\zeta)^{\max(i,j)-i-j},\qquad 0\leqslant k\leqslant p,\quad 0\leqslant i,j\leqslant p-k,
 \end{equation}
-with $(1-\zeta)$ clamped to machine epsilon when assembling $\mathbf{V}$ at the apex node $\zeta=1$. Note that this space is strictly conforming with both neighboring hexahedra (quadrilateral face) and tetrahedra (triangular faces).
+where at the apex node $\zeta=1$, terms with $\min(i,j)>0$ are evaluated directly using their exact limit $0$ (since $|\xi|,|\eta|\leqslant 1-\zeta$ implies $\xi^{i}\eta^{j}(1-\zeta)^{-\min(i,j)}\to 0$ as $\zeta\to 1^{-}$). Note that this space is strictly conforming with both neighboring hexahedra (quadrilateral face) and tetrahedra (triangular faces).
 
 \subsection*{Face-Trace Restriction Optimization}
 
@@ -592,20 +613,20 @@ Transforming \autoref{eq:9} to the reference element $\hat{E}$ gives
 \begin{equation}
   \label{eq:35}
   \begin{aligned}
-    \int_{\hat{E}}\phi_{i}^{p}\mathbf{u}_{h,t}|\mathbf{J}|\,\mathrm{d}\hat{\Omega} &+\oint_{\partial\hat{E}}\phi_{i}^{p}\mathbf{H}(\mathbf{u}_{h}^{-},\mathbf{u}_{h}^{+},\mathbf{w}_{h}^{-},\mathbf{w}_{h}^{+};\mathbf{n})|\mathbf{J}_{\sigma}|\,\mathrm{d}\hat{\sigma}\\
+    \int_{\hat{E}}\phi_{i}^{p}\mathbf{u}_{h,t}|\mathbf{J}|\,\mathrm{d}\hat{\Omega} &+\oint_{\partial\hat{E}}\phi_{i}^{p}\mathbf{H}(\mathbf{u}_{h}^{-},\mathbf{u}_{h}^{+},\mathbf{w}_{h}^{-},\mathbf{w}_{h}^{+};\mathbf{n})|\mathbf{J}_{\mathrm{s}}|\,\mathrm{d}\hat{\sigma}\\
     &-\int_{\hat{E}}\left(|\mathbf{J}|[\mathbf{J}]^{-\mathrm{T}}\hat{\nabla}\phi_{i}^{p}\right)\cdot\mathbf{F}(\mathbf{u}_{h},\mathbf{w}_{h})\,\mathrm{d}\hat{\Omega}=\int_{\hat{E}}\phi_{i}^{p}\mathbf{S}(\mathbf{u}_{h},\mathbf{w}_{h})|\mathbf{J}|\,\mathrm{d}\hat{\Omega},\quad 1\leqslant i\leqslant N_{p},
   \end{aligned}
 \end{equation}
-where $\mathbf{H}=\mathbf{h}_{\mathrm{e}}-\mathbf{h}_{\mathrm{v}}$ and $|\mathbf{J}_{\sigma}|$ is the surface Jacobian determinant. Observe that in the volume flux term of \autoref{eq:35}, the factor $|\mathbf{J}|$ cancels the $1/|\mathbf{J}|$ denominator of $[\mathbf{J}]^{-\mathrm{T}}$. SubrosaDG therefore precomputes and stores $|\mathbf{J}_{q}|w_{q}$ and the cofactor-weighted metric $|\mathbf{J}_{q}|[\mathbf{J}_{q}]^{-\mathrm{T}}w_{q}$ directly at every volume quadrature point, avoiding division by $|\mathbf{J}|$ altogether.
+where $\mathbf{H}=\mathbf{h}_{\mathrm{e}}-\mathbf{h}_{\mathrm{v}}$ and $|\mathbf{J}_{\mathrm{s}}|$ is the surface Jacobian determinant. Observe that in the volume flux term of \autoref{eq:35}, the factor $|\mathbf{J}|$ cancels the $1/|\mathbf{J}|$ denominator of $[\mathbf{J}]^{-\mathrm{T}}$. SubrosaDG therefore precomputes and stores $|\mathbf{J}_{q}|w_{q}$ and the cofactor-weighted metric $|\mathbf{J}_{q}|[\mathbf{J}_{q}]^{-\mathrm{T}}w_{q}$ directly at every volume quadrature point, avoiding division by $|\mathbf{J}|$ altogether.
 
 \subsection*{Surface Jacobians and Unit Outward Normal Vectors}
 
-For adjacency (face) elements of dimension $d-1$ embedded in $\mathbb{R}^{d}$, the surface measure $|\mathbf{J}_{\sigma}|$ and unit outward normal vector $\mathbf{n}$ are computed as follows:
+For adjacency (face) elements of dimension $d-1$ embedded in $\mathbb{R}^{d}$, the surface measure $|\mathbf{J}_{\mathrm{s}}|$ and unit outward normal vector $\mathbf{n}$ are computed as follows:
 \begin{itemize}
-  \item \textbf{0D point in 1D}: $|\mathbf{J}_{\sigma}|=1$, with $n=-1$ at the left endpoint and $n=+1$ at the right endpoint.
+  \item \textbf{0D point in 1D}: $|\mathbf{J}_{\mathrm{s}}|=1$, with $n=-1$ at the left endpoint and $n=+1$ at the right endpoint.
   \item \textbf{1D curve in 2D}: given the tangent vector $\bm{\tau}=\mathbf{x}_{,\xi}=[x_{,\xi},y_{,\xi}]^{\mathrm{T}}$,
   \begin{equation}
-    |\mathbf{J}_{\sigma}|=\|\bm{\tau}\|_{2},\qquad
+    |\mathbf{J}_{\mathrm{s}}|=\|\bm{\tau}\|_{2},\qquad
     \mathbf{n}=\dfrac{1}{\|\bm{\tau}\|_{2}}\begin{bNiceMatrix}
       y_{,\xi}\\
       -x_{,\xi}
@@ -613,7 +634,7 @@ For adjacency (face) elements of dimension $d-1$ embedded in $\mathbb{R}^{d}$, t
   \end{equation}
   \item \textbf{2D surface in 3D}: given the two surface tangent vectors $\bm{\tau}_{\xi}=\mathbf{x}_{,\xi}$ and $\bm{\tau}_{\eta}=\mathbf{x}_{,\eta}$,
   \begin{equation}
-    |\mathbf{J}_{\sigma}|=\|\bm{\tau}_{\xi}\times\bm{\tau}_{\eta}\|_{2},\qquad
+    |\mathbf{J}_{\mathrm{s}}|=\|\bm{\tau}_{\xi}\times\bm{\tau}_{\eta}\|_{2},\qquad
     \mathbf{n}=\dfrac{\bm{\tau}_{\xi}\times\bm{\tau}_{\eta}}{\|\bm{\tau}_{\xi}\times\bm{\tau}_{\eta}\|_{2}}.
   \end{equation}
 \end{itemize}
@@ -625,7 +646,7 @@ To determine a consistent length scale across arbitrary curved and hybrid elemen
   \label{eq:char-length}
   h_{E}=\dfrac{2d\,V_{E}}{S_{E}},\qquad
   V_{E}=\sum_{q=1}^{N_{q}}|\mathbf{J}_{q}|\,w_{q},\qquad
-  S_{E}=\sum_{e\in\partial E}\sum_{q_{e}=1}^{N_{q,e}}|\mathbf{J}_{\sigma,q_{e}}|\,w_{q_{e}}.
+  S_{E}=\sum_{e\in\partial E}\sum_{q_{e}=1}^{N_{q,e}}|\mathbf{J}_{\mathrm{s},q_{e}}|\,w_{q_{e}}.
 \end{equation}
 In 1D, the two endpoint measures sum to $S_{E}=2$, yielding $h_{E}=V_{E}$ (the segment length); in 2D and 3D, $h_{E}$ equals the diameter of an inscribed circle/sphere for regular simplices and cubes. Moreover, both $V_{E}$ and $S_{E}$ are invariant under rigid-body rotation.
 
@@ -938,26 +959,35 @@ To prevent unphysical expansion shocks near sonic points, Harten's entropy fix i
   \end{dcases*}
 \end{equation}
 
-\subsection*{Exact Scheme for Weakly Compressible Fluid}
+\subsection*{TRRS Scheme for Weakly Compressible Fluid}
 
-Under the linear weakly compressible equation of state \autoref{eq:eos-weakcomp} with constant sound speed $c_{0}$, the normal mass and momentum equations decouple from the internal energy equation and admit an exact Riemann solution via isothermal Riemann invariants. Along the outgoing characteristic ($V+c_{0}$) and incoming characteristic ($V-c_{0}$), the invariants
+Under the linear weakly compressible equation of state \autoref{eq:eos-weakcomp} with constant sound speed $c_{0}$, the normal mass and momentum equations decouple from the internal energy equation and form a constant-sound-speed isothermal Euler subsystem whose ALE characteristic speeds are $V_{\mathrm{rel}}-c_{0}$, $V_{\mathrm{rel}}$ (repeated), and $V_{\mathrm{rel}}+c_{0}$.
+
+In the \textbf{exact} isothermal Riemann problem, each acoustic wave ($K\in\{-,+\}$) is either a rarefaction wave ($0<\rho^{*}\leqslant\rho_{K}$), across which the Riemann invariants $R^{+}=V+c_{0}\ln\rho$ (left wave) and $R^{-}=V-c_{0}\ln\rho$ (right wave) remain constant, or a compression (shock) wave ($\rho^{*}>\rho_{K}$), across which the Rankine--Hugoniot jump conditions for mass and momentum eliminate the shock speed $s_{K}=(\rho^{*}V^{*}-\rho_{K}V_{K})/(\rho^{*}-\rho_{K})$ to give $(V^{*}-V_{K})^{2}=(p^{*}-p_{K})(\rho_{K}^{-1}-(\rho^{*})^{-1})=c_{0}^{2}(\rho^{*}-\rho_{K})^{2}/(\rho^{*}\rho_{K})$. Combining both wave curves yields the exact nonlinear scalar equation for the star-region state $(\rho^{*},V^{*})$:
 \begin{equation}
-  R^{+}=V+c_{0}\ln\rho,\qquad R^{-}=V-c_{0}\ln\rho
+  \label{eq:weakcomp-exact-full}
+  f_{K}(r)=\begin{dcases*}
+    c_{0}\ln(r/\rho_{K}), & $0<r\leqslant\rho_{K}$ (rarefaction),\\
+    c_{0}\dfrac{r-\rho_{K}}{\sqrt{r\rho_{K}}}, & $r>\rho_{K}$ (shock),
+  \end{dcases*}
+  \qquad f_{-}(\rho^{*})+f_{+}(\rho^{*})+V^{+}-V^{-}=0,
 \end{equation}
-are constant across simple waves. Equating $R^{+}(*)=R^{+}(-)$ and $R^{-}(*)=R^{-}(+)$ determines the exact star-region density $\rho^{*}$ and normal velocity $V^{*}$:
+with $V^{*}=V^{-}-f_{-}(\rho^{*})=V^{+}+f_{+}(\rho^{*})$. In the ALE moving frame, the exact Riemann solution must then be sampled along the moving interface ray $\xi=x/t=V_{\mathrm{g}}$ by comparing $V_{\mathrm{g}}$ with the left and right shock speeds $s_{K}$ or rarefaction fan bounds $V_{K}\mp c_{0}$ and $V^{*}\mp c_{0}$ to distinguish the outer states, transonic rarefaction fans, and the intermediate star region.
+
+Tailored to the low-Mach-number weakly compressible setting ($\mathrm{Ma}\ll 1$, where density variations $|\rho^{+}-\rho^{-}|/\rho_{0}\ll 1$ are small and the flow remains subsonic relative to the moving interface), SubrosaDG's \texttt{computeTRRSFlux} replaces the iterative solver \autoref{eq:weakcomp-exact-full} with the \textbf{Two-Rarefaction Riemann Solver (TRRS)} closed-form approximation. Assuming both acoustic waves follow the rarefaction branch, equating $R^{+}(*)=R^{+}(-)$ and $R^{-}(*)=R^{-}(+)$ yields the explicit exponential/logarithmic star state:
 \begin{equation}
-  \label{eq:weakcomp-exact}
+  \label{eq:weakcomp-trrs}
   \rho^{*}=\sqrt{\rho^{-}\rho^{+}\exp\!\left(\dfrac{V^{-}-V^{+}}{c_{0}}\right)},\qquad
   V^{*}=\dfrac{V^{-}+V^{+}}{2}+\dfrac{c_{0}}{2}\ln\!\left(\dfrac{\rho^{-}}{\rho^{+}}\right).
 \end{equation}
-Because the contact wave moves at relative speed $V_{\mathrm{rel}}^{*}=V^{*}-V_{\mathrm{g}}$ in the ALE frame, the tangential velocity and specific internal energy are upwinded according to the sign of $V_{\mathrm{rel}}^{*}$:
+Because the shock and rarefaction branches in \autoref{eq:weakcomp-exact-full} have $C^{2}$ contact at $r=\rho_{K}$ ($f_{K}(\rho_{K})=0$, $f_{K}'(\rho_{K})=c_{0}/\rho_{K}$, $f_{K}''(\rho_{K})=-c_{0}/\rho_{K}^{2}$), the TRRS closed form agrees with the exact star-region solution up to $O((\Delta\rho/\rho)^{3})$ in smooth weakly compressible flows while avoiding Newton iterations. Assuming further that the moving interface ray $\xi=V_{\mathrm{g}}$ falls inside the subsonic star region (left acoustic wave speed $<V_{\mathrm{g}}<$ right acoustic wave speed), the contact discontinuity moves at relative speed $V_{\mathrm{rel}}^{*}=V^{*}-V_{\mathrm{g}}$, and the tangential velocity and specific internal energy are upwinded by the sign of $V_{\mathrm{rel}}^{*}$:
 \begin{equation}
   (\mathbf{v}^{*},e^{*})=\begin{dcases*}
     \left(\mathbf{v}^{-}+(V^{*}-V^{-})\mathbf{n},\;e^{-}\right), & if $V_{\mathrm{rel}}^{*}\geqslant 0$,\\
     \left(\mathbf{v}^{+}+(V^{*}-V^{+})\mathbf{n},\;e^{+}\right), & if $V_{\mathrm{rel}}^{*}<0$.
   \end{dcases*}
 \end{equation}
-Finally, the star-region pressure is evaluated from \autoref{eq:eos-weakcomp}, $p^{*}=c_{0}^{2}(\rho^{*}-\rho_{0})+0.01\rho_{0}c_{0}^{2}$, and the ALE numerical flux is obtained as $\mathbf{h}_{\mathrm{e}}(\mathbf{u}^{-},\mathbf{u}^{+};\mathbf{n})=\mathbf{F}_{\mathrm{e},n}^{\mathrm{ALE}}(\mathbf{u}^{*})$ (valid throughout the subsonic regime $|V_{\mathrm{rel}}^{*}|<c_{0}$).
+Finally, the star-region pressure is evaluated from \autoref{eq:eos-weakcomp}, $p^{*}=c_{0}^{2}(\rho^{*}-\rho_{0})+0.01\rho_{0}c_{0}^{2}$, and the ALE numerical flux is computed as $\mathbf{h}_{\mathrm{e}}(\mathbf{u}^{-},\mathbf{u}^{+};\mathbf{n})=\mathbf{F}_{\mathrm{e},n}^{\mathrm{ALE}}(\mathbf{u}^{*})$. Note that for finite-amplitude compression waves or transonic/supersonic moving-face states where $\xi=V_{\mathrm{g}}$ leaves the star region, this TRRS star-region sampling deviates from the full exact Riemann solution \autoref{eq:weakcomp-exact-full}.
 
 \section{Viscous Flux}
 
@@ -987,7 +1017,7 @@ The BR2 scheme\cite{bassiDiscontinuousGalerkinSolution2005} preserves a compact 
     \mathbf{h}_{\mathrm{v}}(\mathbf{u}^{-},\mathbf{w}^{-},\mathbf{u}^{+},\mathbf{w}^{+};\mathbf{n})&=\dfrac{1}{2}\Big(\mathbf{F}_{\mathrm{v}}(\mathbf{u}^{-},\mathbf{w}^{\mathrm{vol},-}+\eta_{e}\mathbf{w}_{h|e}^{\mathrm{int},-})+\mathbf{F}_{\mathrm{v}}(\mathbf{u}^{+},\mathbf{w}^{\mathrm{vol},+}+\eta_{e}\mathbf{w}_{h|e}^{\mathrm{int},+})\Big)\cdot\mathbf{n},
   \end{aligned}
 \end{equation}
-while the volume viscous integral continues to use the total lifted gradient $\mathbf{w}_{h}=\mathbf{w}_{h}^{\mathrm{vol}}+\sum_{e\in\partial E}\mathbf{w}_{h|e}^{\mathrm{int}}$. In SubrosaDG, the stabilization parameter is set to $\eta_{e}=1.0$.
+while the volume viscous integral continues to use the total lifted gradient $\mathbf{w}_{h}=\mathbf{w}_{h}^{\mathrm{vol}}+\sum_{e\in\partial E}\mathbf{w}_{h|e}^{\mathrm{int}}$. SubrosaDG computes $\eta_{e}=\max(N_{\mathrm{f},E^{-}},N_{\mathrm{f},E^{+}})$ at the numerical flux evaluation on each conforming interior face. Both liftings on a triangle--quadrilateral edge are scaled by $4$. The face supplies one numerical flux with opposite signs in the two residuals. A physical boundary uses the interior element's face count. On sliding interfaces, the local and donor contributions share the maximum face count among the enabled volume element types, fixed across all quadrature points and time stages.
 
 \section{Time Integration}
 
@@ -1076,12 +1106,12 @@ The sequence of operations executed within one complete Runge--Kutta time step i
     \If{time-varying boundary conditions are enabled}{
       Update boundary dummy states $\mathbf{u}_{\mathrm{right}}$ at $t^{(i-1)}$\;
     }
-    Interpolate opposite-side conservative states $\mathbf{u}^{+}$ at all sliding-interface quadrature points\;
-    Compute volume and adjacency gradient quadratures and solve for $\mathbf{w}_{h}^{\mathrm{vol}}$ (plus $\mathbf{w}_{h}^{\mathrm{int}}$ or $\mathbf{w}_{h|e}^{\mathrm{int}}$ for Navier--Stokes)\;
+    Interpolate opposite-side conservative states $\mathbf{u}^{+}$ at all sliding-interface quadrature points (caching donor face indices and face-Lagrange basis vectors)\;
+    Compute volume and adjacency gradient quadratures and solve for $\mathbf{w}_{h}^{\mathrm{vol}}$ and total gradient $\mathbf{w}_{h}$ (plus packed face-trace liftings $\mathbf{w}_{h|e}^{\mathrm{int}}|_{\mathcal{I}_{e}}$ for BR2)\;
     \If{Navier--Stokes equations}{
-      Interpolate opposite-side gradients $\mathbf{w}^{+}$ at all sliding-interface quadrature points\;
+      Interpolate opposite-side gradients $\mathbf{w}^{+}$ at all sliding-interface quadrature points using cached donor indices and face basis vectors\;
     }
-    Compute volume flux/source quadratures and interior, boundary, and interface numerical flux quadratures\;
+    Compute fused volume flux/source residuals and interior, boundary, and interface numerical flux quadratures\;
     Assemble $\mathbf{R}_{E}$ and update $\mathbf{U}_{E}^{(i)}\leftarrow c_{i,0}\mathbf{U}_{E}^{(0)}+c_{i,1}\mathbf{U}_{E}^{(i-1)}+c_{i,2}\Delta t\,\mathbf{M}_{E}^{-1}\mathbf{R}_{E}$\;
   }
 \end{algorithm}
@@ -1129,7 +1159,7 @@ The remaining thermodynamic and conservative variables follow from isentropic re
   \rho_{\mathrm{bc}}E_{\mathrm{bc}}=\dfrac{p_{\mathrm{bc}}}{\gamma-1}+\dfrac{1}{2}\rho_{\mathrm{bc}}\|\mathbf{v}_{\mathrm{bc}}\|_{2}^{2}.
 \end{equation}
 
-For \textbf{weakly compressible} subsonic farfield boundaries ($|\mathrm{Ma}_{n}|\leqslant 1$), the exact isothermal Riemann invariants \autoref{eq:weakcomp-exact} determine $\rho_{\mathrm{bc}}$ and $V_{\mathrm{bc}}$:
+For \textbf{weakly compressible} subsonic farfield boundaries ($|\mathrm{Ma}_{n}|\leqslant 1$), the two-rarefaction formula in \autoref{eq:weakcomp-trrs} determines $\rho_{\mathrm{bc}}$ and $V_{\mathrm{bc}}$:
 \begin{equation}
   \rho_{\mathrm{bc}}=\sqrt{\rho^{-}\rho_{\infty}\exp\!\left(\dfrac{V^{-}-V_{\infty}}{c_{0}}\right)},\qquad
   V_{\mathrm{bc}}=\dfrac{V^{-}+V_{\infty}}{2}+\dfrac{c_{0}}{2}\ln\!\left(\dfrac{\rho^{-}}{\rho_{\infty}}\right),
@@ -1147,8 +1177,8 @@ For the viscous terms on a farfield boundary, the boundary gradient jump is negl
 
 For internal and ducted flows, SubrosaDG provides subsonic/supersonic pipe inflow and outflow boundaries based on $\mathrm{Ma}_{n}=V^{-}/c^{-}$:
 \begin{itemize}
-  \item \textbf{Velocity Inflow}: sets $\mathbf{q}_{\mathrm{bc}}=\mathbf{q}_{\mathrm{in}}$ from the prescribed inflow profile; if the inflow is subsonic ($\mathrm{Ma}_{n}>-1$), the static pressure is extrapolated from the interior ($p_{\mathrm{bc}}=p^{-}$).
-  \item \textbf{Pressure Outflow}: extrapolates the interior state $\mathbf{q}_{\mathrm{bc}}=\mathbf{q}^{-}$; if the outflow is subsonic ($\mathrm{Ma}_{n}<1$), the static pressure is set to the prescribed back pressure ($p_{\mathrm{bc}}=p_{\mathrm{out}}$).
+  \item \textbf{Velocity Inflow}: sets $\mathbf{q}_{\mathrm{bc}}=\mathbf{q}_{\mathrm{in}}$ from the prescribed inflow profile; if the inflow is subsonic ($\mathrm{Ma}_{n}>-1$), the static pressure is extrapolated from the interior ($p_{\mathrm{bc}}=p^{-}$) and density is updated consistently with the equation of state---preserving $e_{\mathrm{in}}$ via $\rho_{\mathrm{bc}}=p^{-}/((\gamma-1)e_{\mathrm{in}})$ for an ideal gas, or setting $\rho_{\mathrm{bc}}=\rho^{-}$ for a weakly compressible fluid.
+  \item \textbf{Pressure Outflow}: extrapolates the interior state $\mathbf{q}_{\mathrm{bc}}=\mathbf{q}^{-}$; if the outflow is subsonic ($\mathrm{Ma}_{n}<1$), the static pressure is set to the prescribed back pressure ($p_{\mathrm{bc}}=p_{\mathrm{out}}$), updating internal energy via $e_{\mathrm{bc}}=p_{\mathrm{out}}/((\gamma-1)\rho^{-})$ (preserving $\rho^{-}$) for an ideal gas, or setting $\rho_{\mathrm{bc}}=\rho_{\mathrm{out}}$ for a weakly compressible fluid.
 \end{itemize}
 Both inflow and outflow boundaries employ the same zero-lifting gradient condition and averaged viscous flux as \autoref{eq:bc-farfield-visc}.
 
@@ -1204,20 +1234,22 @@ Periodic boundaries are imposed topologically during mesh initialization rather 
   \centering
   \caption{Summary of weak physical boundary condition formulations in SubrosaDG (with $\mathbf{h}_{\mathrm{w}}^{\mathrm{vol}}=\mathbf{u}^{-}\otimes\mathbf{n}$ on all faces).}
   \label{tab:bc-summary}
+  {\small
+  \setlength{\tabcolsep}{4pt}
   \renewcommand{\arraystretch}{1.28}
   \begin{tabular}{@{}llll@{}}
     \toprule
     Boundary Condition & Convective State $\mathbf{u}_{\mathrm{bc}}$ & Lifting Flux $\mathbf{h}_{\mathrm{w}}^{\mathrm{int}}$ & Viscous Flux $\mathbf{h}_{\mathrm{v}}$ \\
     \midrule
     \texttt{RiemannFarfield} & 1D Riemann invariant state & $\mathbf{0}$ & $\tfrac{1}{2}(\mathbf{F}_{\mathrm{v}}(\mathbf{u}^{-},\mathbf{w}^{-})+\mathbf{F}_{\mathrm{v}}(\mathbf{u}_{\mathrm{bc}},\mathbf{w}^{-}))\cdot\mathbf{n}$ \\
-    \texttt{VelocityInflow} & $\mathbf{q}_{\mathrm{in}}$ ($p_{\mathrm{bc}}=p^{-}$ if subsonic) & $\mathbf{0}$ & $\tfrac{1}{2}(\mathbf{F}_{\mathrm{v}}(\mathbf{u}^{-},\mathbf{w}^{-})+\mathbf{F}_{\mathrm{v}}(\mathbf{u}_{\mathrm{bc}},\mathbf{w}^{-}))\cdot\mathbf{n}$ \\
-    \texttt{PressureOutflow} & $\mathbf{q}^{-}$ ($p_{\mathrm{bc}}=p_{\mathrm{out}}$ if subsonic) & $\mathbf{0}$ & $\tfrac{1}{2}(\mathbf{F}_{\mathrm{v}}(\mathbf{u}^{-},\mathbf{w}^{-})+\mathbf{F}_{\mathrm{v}}(\mathbf{u}_{\mathrm{bc}},\mathbf{w}^{-}))\cdot\mathbf{n}$ \\
+    \texttt{VelocityInflow} & $\mathbf{q}_{\mathrm{in}}$ ($p_{\mathrm{bc}}=p^{-}$, EOS $\rho_{\mathrm{bc}}$ if subsonic) & $\mathbf{0}$ & $\tfrac{1}{2}(\mathbf{F}_{\mathrm{v}}(\mathbf{u}^{-},\mathbf{w}^{-})+\mathbf{F}_{\mathrm{v}}(\mathbf{u}_{\mathrm{bc}},\mathbf{w}^{-}))\cdot\mathbf{n}$ \\
+    \texttt{PressureOutflow} & $\mathbf{q}^{-}$ ($p_{\mathrm{bc}}=p_{\mathrm{out}}$, EOS $e_{\mathrm{bc}}/\rho_{\mathrm{bc}}$ if subsonic) & $\mathbf{0}$ & $\tfrac{1}{2}(\mathbf{F}_{\mathrm{v}}(\mathbf{u}^{-},\mathbf{w}^{-})+\mathbf{F}_{\mathrm{v}}(\mathbf{u}_{\mathrm{bc}},\mathbf{w}^{-}))\cdot\mathbf{n}$ \\
     \texttt{AdiabaticSlipWall} & $\mathbf{v}_{\mathrm{bc}}=\mathbf{v}^{-}-(V^{-}-V_{\mathrm{g}})\mathbf{n}$, $e^{-}$ & $(\mathbf{u}_{\mathrm{bc}}-\mathbf{u}^{-})\otimes\mathbf{n}$ & $\mathbf{F}_{\mathrm{v}}(\mathbf{u}_{\mathrm{bc}},\mathbf{w}^{-}|_{\nabla T=\mathbf{0}})\cdot\mathbf{n}$ \\
     \texttt{IsoThermalNonSlipWall} & $\mathbf{v}_{\mathrm{w}}+\mathbf{v}_{\mathrm{g}}$, $e_{\mathrm{bc}}=c_{v}T_{\mathrm{w}}$ & $(\mathbf{u}_{\mathrm{bc}}-\mathbf{u}^{-})\otimes\mathbf{n}$ & $\mathbf{F}_{\mathrm{v}}(\mathbf{u}_{\mathrm{bc}},\mathbf{w}^{-})\cdot\mathbf{n}$ \\
     \texttt{AdiabaticNonSlipWall} & $\mathbf{v}_{\mathrm{w}}+\mathbf{v}_{\mathrm{g}}$, $e_{\mathrm{bc}}=e^{-}$ & $(\mathbf{u}_{\mathrm{bc}}-\mathbf{u}^{-})\otimes\mathbf{n}$ & $\mathbf{F}_{\mathrm{v}}(\mathbf{u}_{\mathrm{bc}},\mathbf{w}^{-}|_{\nabla T=\mathbf{0}})\cdot\mathbf{n}$ \\
     \texttt{Periodic} & Merged into interior adjacency & $\tfrac{1}{2}(\mathbf{u}^{+}-\mathbf{u}^{-})\otimes\mathbf{n}$ & Standard interior BR1/BR2 flux \\
     \bottomrule
-  \end{tabular}
+  \end{tabular}}
 \end{table}
 
 \section{Rotating Mesh and Sliding Interface}
@@ -1248,7 +1280,7 @@ At each Runge--Kutta stage, every Lagrange node $\mathbf{x}_{j,0}$ belonging to 
   \mathbf{x}_{j}(t)=\mathbf{x}_{c}+\mathbf{R}(\theta)(\mathbf{x}_{j,0}-\mathbf{x}_{c}),\qquad
   \mathbf{v}_{\mathrm{g},j}(t)=\bm{\omega}\times\left(\mathbf{x}_{j}(t)-\mathbf{x}_{c}\right).
 \end{equation}
-Because $\mathbf{v}_{\mathrm{g}}(\mathbf{x})$ is linear in $\mathbf{x}$, storing $\mathbf{v}_{\mathrm{g},j}$ as Lagrange nodal coefficients reproduces the exact mesh velocity at every volume and face quadrature point via standard basis interpolation. While the rotated volume Jacobians, face quadrature coordinates, and outward normals are updated at each stage, rigid-body motion leaves $|\mathbf{J}|$, $|\mathbf{J}_{\sigma}|$, $\mathbf{M}_{E}^{-1}$, and $h_{E}$ strictly invariant.
+Because $\mathbf{v}_{\mathrm{g}}(\mathbf{x})$ is linear in $\mathbf{x}$, storing $\mathbf{v}_{\mathrm{g},j}$ as Lagrange nodal coefficients reproduces the exact mesh velocity at every volume and face quadrature point via standard basis interpolation. While the rotated volume Jacobians, face quadrature coordinates, and outward normals are updated at each stage, rigid-body motion leaves $|\mathbf{J}|$, $|\mathbf{J}_{\mathrm{s}}|$, $\mathbf{M}_{E}^{-1}$, and $h_{E}$ strictly invariant.
 
 \subsection*{Interface Surface Grouping and Bernstein Control-Net Candidate Cache}
 
@@ -1279,7 +1311,12 @@ At each RK stage, opposite-side states $\mathbf{u}^{+}$ (and gradients $\mathbf{
     \bm{\xi}^{(k+1)}=\bm{\xi}^{(k)}-\Delta\bm{\xi},
   \end{equation}
   iterated until $\|\Delta\bm{\xi}\|_{2}<\epsilon_{\mathrm{tol}}$, using closed-form scalar or $2\times 2$ inversion of the Hessian approximation $\mathbf{J}_{f}^{\mathrm{T}}\mathbf{J}_{f}$.
-  \item \textbf{Face-to-volume lifting and state interpolation}: The donor face coordinate $\bm{\xi}_{\mathrm{face}}$ is mapped to the donor parent volume element's reference coordinate $\bm{\xi}_{\mathrm{vol}}$ via $P^{1}$ Lagrange interpolation of the parent's primary face vertices, after which the Vandermonde Lagrange (or Bergot pyramid) evaluator \autoref{eq:vandermonde-lagrange} yields $\bm{\phi}^{p}(\bm{\xi}_{\mathrm{vol}})$ and hence $\mathbf{u}^{+}=\mathbf{U}_{E_{\mathrm{opp}}}\bm{\phi}^{p}(\bm{\xi}_{\mathrm{vol}})$ and $\mathbf{w}^{+}=\mathbf{W}_{E_{\mathrm{opp}}}\bm{\phi}^{p}(\bm{\xi}_{\mathrm{vol}})$. Numerical convective and viscous fluxes are then computed with the same interior formulas as conforming faces.
+  \item \textbf{Direct face-Lagrange evaluation, caching, and face-node gather}: Exploiting the nodal face-trace restriction \autoref{eq:face-trace-zero} ($\phi_{j}^{p}(\bm{\xi})=0$ for $j\notin\mathcal{I}_{e_{\mathrm{opp}}}$), no face-to-volume lifting or 3D volume/Bergot Vandermonde evaluation is needed. Instead, the $(d-1)$-dimensional face Lagrange basis vector $\bm{\phi}_{\mathrm{face}}^{p}(\bm{\xi}_{\mathrm{face}})\in\mathbb{R}^{N_{p}^{\mathrm{face}}}$ is evaluated directly via \autoref{eq:vandermonde-lagrange} on the donor face $e_{\mathrm{opp}}$. Both the matched donor face index and $\bm{\phi}_{\mathrm{face}}^{p}(\bm{\xi}_{\mathrm{face}})$ are cached per quadrature point during conservative-state interpolation and reused directly for Navier--Stokes gradient interpolation without repeating donor search or Gauss--Newton iteration. Interpolation gathers only the $N_{p}^{\mathrm{face}}$ face-node columns $\mathcal{I}_{e_{\mathrm{opp}}}$ of the donor parent element:
+  \begin{equation}
+    \mathbf{u}^{+}=\mathbf{U}_{E_{\mathrm{opp}}}(:,\mathcal{I}_{e_{\mathrm{opp}}})\bm{\phi}_{\mathrm{face}}^{p}(\bm{\xi}_{\mathrm{face}}),\qquad
+    \mathbf{w}^{+}=\mathbf{W}_{E_{\mathrm{opp}}}^{\mathrm{face}}(:,\mathcal{I}_{e_{\mathrm{opp}}})\bm{\phi}_{\mathrm{face}}^{p}(\bm{\xi}_{\mathrm{face}}),
+  \end{equation}
+  where $\mathbf{W}_{E_{\mathrm{opp}}}^{\mathrm{face}}(:,\mathcal{I}_{e_{\mathrm{opp}}})$ equals $\mathbf{W}_{E_{\mathrm{opp}}}(:,\mathcal{I}_{e_{\mathrm{opp}}})$ for BR1 and $\mathbf{W}_{E_{\mathrm{opp}}}^{\mathrm{vol}}(:,\mathcal{I}_{e_{\mathrm{opp}}})+\eta_{e_{\mathrm{opp}}}\mathbf{W}_{E_{\mathrm{opp}}|e_{\mathrm{opp}}}^{\mathrm{int}}(:,\mathcal{I}_{e_{\mathrm{opp}}})$ for BR2. Numerical convective and viscous fluxes are then computed with the same interior formulas as conforming faces.
 \end{enumerate}
 
 \begin{figure}[H]
@@ -1315,15 +1352,15 @@ At each RK stage, opposite-side states $\mathbf{u}^{+}$ (and gradients $\mathbf{
     \begin{scope}[xshift=3.8cm, yshift=0.35cm]
       \node[draw,rounded corners,fill=blue!8,minimum width=1.9cm,minimum height=0.85cm,align=center] (xq) at (0.9,1.05) {Query point\\$\mathbf{x}_{q}\in e$};
       \node[draw,rounded corners,fill=orange!12,minimum width=2.2cm,minimum height=0.85cm,align=center] (xif) at (5.0,1.05) {Donor face\\$\bm{\xi}_{\mathrm{face}}\in\hat{e}_{\mathrm{opp}}$};
-      \node[draw,rounded corners,fill=green!10,minimum width=2.3cm,minimum height=0.85cm,align=center] (xiv) at (8.9,1.05) {Donor parent\\$\bm{\xi}_{\mathrm{vol}}\in\hat{E}_{\mathrm{opp}}$};
-      \node[draw,rounded corners,fill=gray!10,minimum width=3.4cm,minimum height=0.78cm,align=center] (state) at (8.9,-0.45) {Evaluate $\mathbf{u}^{+},\,\mathbf{w}^{+}$ via $\bm{\phi}^{p}(\bm{\xi}_{\mathrm{vol}})$};
+      \node[draw,rounded corners,fill=green!10,minimum width=2.5cm,minimum height=0.85cm,align=center] (phi) at (9.1,1.05) {Cached face basis\\$\bm{\phi}_{\mathrm{face}}^{p}(\bm{\xi}_{\mathrm{face}})$};
+      \node[draw,rounded corners,fill=gray!10,minimum width=3.8cm,minimum height=0.78cm,align=center] (state) at (9.1,-0.45) {Face-node gather $\mathcal{I}_{e_{\mathrm{opp}}}$ $\Rightarrow$ $\mathbf{u}^{+},\,\mathbf{w}^{+}$};
 
       \draw[-latex,thick] (xq) -- (xif) node[midway,above=2pt]{Gauss--Newton} node[midway,below=2pt]{Eq.\,\eqref{eq:gauss-newton}};
-      \draw[-latex,thick] (xif) -- (xiv) node[midway,above=2pt]{$P^{1}$ lift};
-      \draw[-latex,thick] (xiv) -- (state) node[midway,right=3pt]{Eq.\,\eqref{eq:vandermonde-lagrange}};
+      \draw[-latex,thick] (xif) -- (phi) node[midway,above=2pt]{Face Lagrange} node[midway,below=2pt]{Eq.\,\eqref{eq:vandermonde-lagrange}};
+      \draw[-latex,thick] (phi) -- (state) node[midway,right=3pt]{reuse for $\mathbf{w}^{+}$};
     \end{scope}
   \end{tikzpicture}
-  \caption{Sliding-interface geometry and coordinate-mapping pipeline from a quadrature point $\mathbf{x}_{q}$ to donor-element state and gradient evaluation.}
+  \caption{Sliding-interface geometry and direct face-Lagrange interpolation pipeline from a quadrature point $\mathbf{x}_{q}$ to donor-element state and gradient evaluation.}
   \label{fig:sliding-interface}
 \end{figure}
 
@@ -1369,7 +1406,7 @@ Because SubrosaDG uses nodal Lagrange basis functions, the columns of $\mathbf{U
 For every physical wall boundary group $\Gamma_{\mathrm{wall}}$ (slip, isothermal no-slip, or adiabatic no-slip) in 2D and 3D, the total aerodynamic force exerted by the fluid on the wall is integrated directly over the boundary adjacency elements by face Gaussian quadrature:
 \begin{equation}
   \label{eq:wall-force}
-  \mathbf{F}_{\mathrm{wall}}=\int_{\Gamma_{\mathrm{wall}}}\left(p\mathbf{n}-\bm{\tau}\mathbf{n}\right)\mathrm{d}\sigma\approx\sum_{e\subset\Gamma_{\mathrm{wall}}}\sum_{q=1}^{N_{q,e}}\left(p_{q}\mathbf{n}_{q}-\bm{\tau}_{q}\mathbf{n}_{q}\right)|\mathbf{J}_{\sigma,q}|\,w_{q},
+  \mathbf{F}_{\mathrm{wall}}=\int_{\Gamma_{\mathrm{wall}}}\left(p\mathbf{n}-\bm{\tau}\mathbf{n}\right)\mathrm{d}\sigma\approx\sum_{e\subset\Gamma_{\mathrm{wall}}}\sum_{q=1}^{N_{q,e}}\left(p_{q}\mathbf{n}_{q}-\bm{\tau}_{q}\mathbf{n}_{q}\right)|\mathbf{J}_{\mathrm{s},q}|\,w_{q},
 \end{equation}
 where $\mathbf{n}$ is the outward unit normal from the fluid domain into the wall (so $p\mathbf{n}$ is the pressure load on the wall and $-\bm{\tau}\mathbf{n}$ is the viscous shear drag; for inviscid Euler models the $\bm{\tau}\mathbf{n}$ term vanishes). The integrated 3-component force vector is stored in the VTU \texttt{FieldData} array named \texttt{Force} for each wall boundary file.
 
@@ -1393,7 +1430,7 @@ The local inverse mass matrix is precomputed once per element as
   \mathbf{M}_{E}^{-1}=\left(\bm{\Phi}^{\mathrm{T}}\mathbf{W}_{E}\bm{\Phi}\right)^{-1}\in\mathbb{R}^{N_{p}\times N_{p}},\qquad
   \mathbf{W}_{E}=\operatorname{diag}\!\left(|\mathbf{J}_{1}|w_{1},\dots,|\mathbf{J}_{N_{q}}|w_{N_{q}}\right).
 \end{equation}
-Define the quadrature-weighted volume flux matrix $\mathbf{Q}_{E}^{\mathrm{vol}}\in\mathbb{R}^{N_{\mathrm{var}}\times(d N_{q})}$ whose $q$th $N_{\mathrm{var}}\times d$ block is $\big(\mathbf{F}_{\mathrm{e}}^{\mathrm{ALE}}(\mathbf{u}_{q})-\mathbf{F}_{\mathrm{v}}(\mathbf{u}_{q},\mathbf{w}_{q})\big)^{\mathrm{T}}\big(|\mathbf{J}_{q}|[\mathbf{J}_{q}]^{-\mathrm{T}}w_{q}\big)$, the face flux block $\mathbf{Q}_{E,e}^{\mathrm{face}}\in\mathbb{R}^{N_{\mathrm{var}}\times N_{q,e}}$ whose $q_{e}$th column is $(\mathbf{h}_{\mathrm{e},q_{e}}-\mathbf{h}_{\mathrm{v},q_{e}})|\mathbf{J}_{\sigma,q_{e}}|w_{q_{e}}$, and the source quadrature matrix $\mathbf{Q}_{E}^{\mathrm{src}}\in\mathbb{R}^{N_{\mathrm{var}}\times N_{q}}$ with columns $\mathbf{S}_{q}|\mathbf{J}_{q}|w_{q}$. Then the elemental residual assembly and explicit RK update reduce to compact BLAS-3 GEMM operations:
+Define the quadrature-weighted volume flux matrix $\mathbf{Q}_{E}^{\mathrm{vol}}\in\mathbb{R}^{N_{\mathrm{var}}\times(d N_{q})}$ whose $q$th $N_{\mathrm{var}}\times d$ block is $\big(\mathbf{F}_{\mathrm{e}}^{\mathrm{ALE}}(\mathbf{u}_{q})-\mathbf{F}_{\mathrm{v}}(\mathbf{u}_{q},\mathbf{w}_{q})\big)^{\mathrm{T}}\big(|\mathbf{J}_{q}|[\mathbf{J}_{q}]^{-\mathrm{T}}w_{q}\big)$, the face flux block $\mathbf{Q}_{E,e}^{\mathrm{face}}\in\mathbb{R}^{N_{\mathrm{var}}\times N_{q,e}}$ whose $q_{e}$th column is $(\mathbf{h}_{\mathrm{e},q_{e}}-\mathbf{h}_{\mathrm{v},q_{e}})|\mathbf{J}_{\mathrm{s},q_{e}}|w_{q_{e}}$, and the source quadrature matrix $\mathbf{Q}_{E}^{\mathrm{src}}\in\mathbb{R}^{N_{\mathrm{var}}\times N_{q}}$ with columns $\mathbf{S}_{q}|\mathbf{J}_{q}|w_{q}$. Then the elemental residual assembly and explicit RK update take the compact matrix form
 \begin{equation}
   \label{eq:gemm-residual}
   \begin{aligned}
@@ -1401,30 +1438,30 @@ Define the quadrature-weighted volume flux matrix $\mathbf{Q}_{E}^{\mathrm{vol}}
     \mathbf{U}_{E}^{(i)}&=c_{i,0}\mathbf{U}_{E}^{(0)}+c_{i,1}\mathbf{U}_{E}^{(i-1)}+c_{i,2}\Delta t\,\mathbf{R}_{E}\mathbf{M}_{E}^{-1},
   \end{aligned}
 \end{equation}
-where the scatter operator $\mathcal{S}_{e}$ adds the $N_{p}^{\mathrm{face}}$ projected columns of face $e$ into the corresponding face-node columns $\mathcal{I}_{e}$ of $\mathbf{R}_{E}$.
+where the scatter operator $\mathcal{S}_{e}$ adds the $N_{p}^{\mathrm{face}}$ projected columns of face $e$ into the corresponding face-node columns $\mathcal{I}_{e}$ of $\mathbf{R}_{E}$. In the solver implementation, neither $\mathbf{Q}_{E}^{\mathrm{vol}}$ nor $\mathbf{Q}_{E}^{\mathrm{src}}$ is materialized in global per-element arrays: the volume kernel computes fluxes and sources on the fly (into a thread-local temporary on host, or a quadrature-tiled shared-memory buffer using $(\hat{\nabla}\bm{\Phi})^{\mathrm{T}}$ on device) and contracts them directly into $\mathbf{R}_{E}$ (\texttt{variable\_residual\_}).
 
-The auxiliary gradient matrices $\mathbf{W}_{E}^{\mathrm{vol}},\mathbf{W}_{E}^{\mathrm{int}},\mathbf{W}_{E|e}^{\mathrm{int}}\in\mathbb{R}^{(d N_{\mathrm{var}})\times N_{p}}$ follow the exact same GEMM structure:
+The auxiliary broken gradient $\mathbf{W}_{E}^{\mathrm{vol}}$, total Navier--Stokes gradient $\mathbf{W}_{E}=\mathbf{W}_{E}^{\mathrm{vol}}+\mathbf{W}_{E}^{\mathrm{int}}\in\mathbb{R}^{(d N_{\mathrm{var}})\times N_{p}}$, and BR2 face-trace lifting follow the same factored matrix structure:
 \begin{equation}
   \label{eq:gemm-gradient}
   \begin{aligned}
     \mathbf{W}_{E}^{\mathrm{vol}}&=\left(\sum_{e\in\partial E}\mathcal{S}_{e}\!\left(\mathbf{G}_{E,e}^{\mathrm{vol}}\bm{\Phi}_{e}\right)-\mathbf{G}_{E}^{\mathrm{vol}}\hat{\nabla}\bm{\Phi}\right)\mathbf{M}_{E}^{-1},\\
-    \mathbf{W}_{E}^{\mathrm{int}}&=\left(\sum_{e\in\partial E}\mathcal{S}_{e}\!\left(\mathbf{G}_{E,e}^{\mathrm{int}}\bm{\Phi}_{e}\right)\right)\mathbf{M}_{E}^{-1}\quad(\text{BR1}),\qquad
-    \mathbf{W}_{E|e}^{\mathrm{int}}=\left(\mathbf{G}_{E,e}^{\mathrm{int}}\bm{\Phi}_{e}\right)\mathbf{M}_{E}^{-1}(\mathcal{I}_{e},:)\quad(\text{BR2}),
+    \mathbf{W}_{E}^{\mathrm{int}}&=\left(\sum_{e\in\partial E}\mathcal{S}_{e}\!\left(\mathbf{G}_{E,e}^{\mathrm{int}}\bm{\Phi}_{e}\right)\right)\mathbf{M}_{E}^{-1},\qquad
+    \mathbf{W}_{E|e}^{\mathrm{int}}(:,\mathcal{I}_{e})=\left(\mathbf{G}_{E,e}^{\mathrm{int}}\bm{\Phi}_{e}\right)\mathbf{M}_{E}^{-1}(\mathcal{I}_{e},\mathcal{I}_{e})\quad(\text{BR2}),
   \end{aligned}
 \end{equation}
-where $\mathbf{G}_{E}^{\mathrm{vol}}\in\mathbb{R}^{(d N_{\mathrm{var}})\times(d N_{q})}$ stores $u_{k,q}\big(|\mathbf{J}_{q}|[\mathbf{J}_{q}]^{-\mathrm{T}}w_{q}\big)$, $\mathbf{G}_{E,e}^{\mathrm{vol}}$ and $\mathbf{G}_{E,e}^{\mathrm{int}}$ store the weighted normal fluxes $\mathbf{h}_{\mathrm{w}}^{\mathrm{vol}}|\mathbf{J}_{\sigma}|w$ and $\mathbf{h}_{\mathrm{w}}^{\mathrm{int}}|\mathbf{J}_{\sigma}|w$, and $\mathbf{M}_{E}^{-1}(\mathcal{I}_{e},:)\in\mathbb{R}^{N_{p}^{\mathrm{face}}\times N_{p}}$ selects only the rows corresponding to face-$e$ nodes, exploiting face-trace sparsity during BR2 lifting.
+where $\mathbf{G}_{E,e}^{\mathrm{vol}}$ and $\mathbf{G}_{E,e}^{\mathrm{int}}$ store the weighted normal fluxes $\mathbf{h}_{\mathrm{w}}^{\mathrm{vol}}|\mathbf{J}_{\mathrm{s}}|w$ and $\mathbf{h}_{\mathrm{w}}^{\mathrm{int}}|\mathbf{J}_{\mathrm{s}}|w$. Rather than materializing $\mathbf{G}_{E}^{\mathrm{vol}}\in\mathbb{R}^{(d N_{\mathrm{var}})\times(d N_{q})}$, the volume gradient kernel contracts the geometric-basis block $(|\mathbf{J}_{q}|[\mathbf{J}_{q}]^{-\mathrm{T}}w_{q})\hat{\nabla}\bm{\Phi}_{q}\in\mathbb{R}^{d\times N_{p}}$ once per quadrature point and scales it by each component $u_{m,q}$ directly into \texttt{variable\_volume\_gradient\_residual\_}, reducing arithmetic from $O(N_{\mathrm{var}} d^{2} N_{p})$ to $O((d^{2}+N_{\mathrm{var}} d)N_{p})$ per quadrature point. For Navier--Stokes, both BR1 and BR2 store the total lifted gradient $\mathbf{W}_{E}=\mathbf{W}_{E}^{\mathrm{vol}}+\mathbf{W}_{E}^{\mathrm{int}}$ for volume viscous flux evaluation; for BR2, because $\mathbf{W}_{E|e}^{\mathrm{int}}$ is only evaluated on face $e$, face-trace sparsity \autoref{eq:face-trace-zero} permits storing only its $N_{p,e}^{\mathrm{face}}$ face-node columns $\mathbf{W}_{E|e}^{\mathrm{int}}(:,\mathcal{I}_{e})$, packed across all faces into a $(d N_{\mathrm{var}})\times N_{p,\partial}$ matrix (with $N_{p,\partial}=\sum_{e\in\partial E}N_{p,e}^{\mathrm{face}}$).
 
 \subsection*{Host (Eigen AoS) and Device (SYCL SoA) Memory Layouts}
 
 Scientific array layouts balance two competing hardware objectives: spatial cache locality per element (favored by Array-of-Structures, AoS) versus SIMD/SIMT coalesced memory access across batches of elements (favored by Structure-of-Arrays, SoA). SubrosaDG uses a tailored dual-backend layout matching CPU and GPU memory hierarchies:
 \begin{itemize}
   \item \textbf{Host backend (CPU, oneTBB + Eigen)}: Elemental quantities are stored as an array of fixed-size column-major Eigen matrices, \texttt{Eigen::Array<Eigen::Matrix<Real, R, C>, Eigen::Dynamic, 1>}. For unstructured meshes, keeping an entire $R\times C$ elemental matrix contiguous in L1/L2 cache minimizes cache misses while enabling Eigen's SIMD-vectorized GEMM kernels, with oneTBB parallelizing across element ranges.
-  \item \textbf{Device backend (GPU, SYCL)}: On GPUs, adjacent work-items in a subgroup (using work-group size \texttt{kLocalSize} $=32$) process adjacent element indices $b,b+1,\dots$ concurrently. To ensure fully coalesced global memory transactions, \texttt{Device::Array} stores a batch of $B$ matrices of size $R\times C$ in flattened \textbf{SoA} layout inside USM device memory. Entry $(r,c)$ of element $b\in\{0,\dots,B-1\}$ is located at linear offset
+  \item \textbf{Device backend (GPU, SYCL)}: On GPUs, kernels launch 1D work-groups parameterized by \texttt{Device::ElementWorkGroup} with template parameters $(B_{\mathrm{blk}},T_{e})$ (mapping \texttt{local\_element} $=\texttt{local\_id}\bmod B_{\mathrm{blk}}$ and \texttt{local\_thread} $=\lfloor\texttt{local\_id}/B_{\mathrm{blk}}\rfloor$), so adjacent work-items across an element block $B_{\mathrm{blk}}$ access adjacent element indices $b,b+1,\dots$ concurrently while $T_{e}$ threads collaborate across nodes or quadrature points of the same element. Specifically, \texttt{VolumeWorkGroup} selects $T_{e}=32$ for $N_{p}\leqslant 64$ ($T_{e}=64$ for $N_{p}>64$) and $B_{\mathrm{blk}}=8$ when $N_{p}\leqslant 64$ and the shared-memory footprint fits within \texttt{kSharedMemoryBudget} $=32\,\text{KiB}$ (otherwise $B_{\mathrm{blk}}=4$), while \texttt{AdjacencyWorkGroup} scales $(B_{\mathrm{blk}},T_{e})$ according to $N_{q,e}$. Large gradient contractions tile gradient components into batches fitting within the $32\,\text{KiB}$ budget using \texttt{Device::SharedMatrix}, which stores element-major coalesced entries at offset $((r\cdot C+c)\cdot B_{\mathrm{blk}}+b_{\mathrm{loc}})$. In global USM memory, \texttt{Device::Array} stores a batch of $B$ matrices of size $R\times C$ in flattened \textbf{SoA} layout where entry $(r,c)$ of element $b\in\{0,\dots,B-1\}$ sits at linear offset
   \begin{equation}
     \label{eq:soa-offset}
     \mathrm{offset}(b,r,c)=b+(r+cR)\,B,
   \end{equation}
-  and is accessed transparently through strided \texttt{Device::View} descriptors whose strides are \texttt{inner\_stride\_} $=B$ and \texttt{outer\_stride\_} $=BR$. Transfers between host and device (\texttt{transferToDevice} and \texttt{transferToHost}) perform parallel AoS$\leftrightarrow$SoA repacking via \texttt{Eigen::Map} with explicit dynamic strides.
+  accessed transparently through \texttt{Device::MatrixView}, \texttt{Device::VectorView}, and \texttt{Device::ArrayView} descriptors (supporting both \texttt{Dense} and \texttt{Strided} layouts with \texttt{inner\_stride\_} $=B$ and \texttt{outer\_stride\_} $=BR$). Transfers between host and device (\texttt{transferToDevice} and \texttt{transferToHost}) perform parallel AoS$\leftrightarrow$SoA repacking via \texttt{Eigen::Map} with explicit dynamic strides.
 \end{itemize}
 
 \begin{figure}[H]
@@ -1466,8 +1503,8 @@ Scientific array layouts balance two competing hardware objectives: spatial cach
 
 \autoref{tab:matrix-dimensions} summarizes the dimensions of the principal reference and per-element matrices stored in \texttt{VolumeElementMesh}, \texttt{AdjacencyElementMesh}, \texttt{VolumeElementSolver}, and \texttt{AdjacencyElementSolver}. The shorthand symbols denote the compile-time trait constants:
 \begin{itemize}
-  \item $d=\texttt{kDimension}$, $N_{p}=\texttt{kAllBasisFunctionNumber}$, $N_{q}=\texttt{kQuadratureNumber}$,
-  \item $N_{q,\partial}=\texttt{kAllAdjacencyQuadratureNumber}$, $N_{\mathrm{f}}=\texttt{kAdjacencyNumber}$,
+  \item $d=\texttt{kDimension}$, $N_{p}=\texttt{kBasisFunctionNumber}$, $N_{q}=\texttt{kQuadratureNumber}$,
+  \item $N_{p,\partial}=\texttt{kAllAdjacencyNodeNumber}$, $N_{q,\partial}=\texttt{kAllAdjacencyQuadratureNumber}$, $N_{\mathrm{f}}=\texttt{kAdjacencyNumber}$,
   \item $N_{\mathrm{var}}=\texttt{kConservedVariableNumber}$, and $N_{\mathrm{comp}}=\texttt{kComputationalVariableNumber}$.
 \end{itemize}
 
@@ -1485,21 +1522,27 @@ Scientific array layouts balance two competing hardware objectives: spatial cach
     {\scriptsize\texttt{ElementQuadrature}} & {\scriptsize\texttt{quadrature\_local\_coordinate\_}} & $d\times N_{q}$ & Reference quadrature coordinates $\bm{\xi}_{q}$ \\
     {\scriptsize\texttt{ElementQuadrature}} & {\scriptsize\texttt{quadrature\_weight\_}} & $N_{q}\times 1$ & Reference quadrature weights $w_{q}$ \\
     {\scriptsize\texttt{VolumeElementBasisFunction}} & {\scriptsize\texttt{nodal\_basis\_function\_}} & $N_{q}\times N_{p}$ & Basis values $\bm{\Phi}$ at volume quadrature points \\
-    {\scriptsize\texttt{VolumeElementBasisFunction}} & {\scriptsize\texttt{nodal\_gradient\_basis\_function\_}} & $(d N_{q})\times N_{p}$ & Reference gradients $\hat{\nabla}\bm{\Phi}$ \\
+    {\scriptsize\texttt{VolumeElementBasisFunction}} & {\scriptsize\texttt{nodal\_gradient\_basis\_function\_}} & $(d N_{q})\times N_{p}$ & Reference gradients $\hat{\nabla}\bm{\Phi}$ (device also stores $N_{p}\times(d N_{q})$ transpose) \\
     {\scriptsize\texttt{VolumeElementBasisFunction}} & {\scriptsize\texttt{nodal\_adjacency\_basis\_function\_}} & ${\textstyle\sum_{e}}N_{q,e}N_{p,e}^{\mathrm{face}}\times 1$ & Packed column-major face-trace blocks $\bm{\Phi}_{e}$ \\
+    {\scriptsize\texttt{VolumeElementBasisFunction}} & {\scriptsize\texttt{nodal\_least\_squares\_inverse\_}} & $N_{p}\times N_{p}$ & Least-squares projection inverse $(\bm{\Phi}^{\mathrm{T}}\bm{\Phi})^{-1}$ \\
     {\scriptsize\texttt{VolumeElementMesh}} & {\scriptsize\texttt{jacobian\_determinant\_multiply\_weight\_}} & $N_{q}\times 1$ & Weighted Jacobian determinants $|\mathbf{J}_{q}|w_{q}$ \\
     {\scriptsize\texttt{VolumeElementMesh}} & {\scriptsize\texttt{jacobian\_transpose\_inverse\_...\_weight\_}} & $d\times(d N_{q})$ & Cofactor metric $|\mathbf{J}_{q}|[\mathbf{J}_{q}]^{-\mathrm{T}}w_{q}$ \\
     {\scriptsize\texttt{VolumeElementMesh}} & {\scriptsize\texttt{local\_mass\_matrix\_inverse\_}} & $N_{p}\times N_{p}$ & Local inverse mass matrix $\mathbf{M}_{E}^{-1}$ \\
     {\scriptsize\texttt{AdjacencyElementMesh}} & {\scriptsize\texttt{normal\_vector\_}} & $d\times N_{q,e}$ & Unit outward normals $\mathbf{n}_{q_{e}}$ \\
+    {\scriptsize\texttt{AdjacencyElementMesh}} & {\scriptsize\texttt{interface\_opposite\_element\_index\_}} & $N_{q,e}\times 1$ & Cached sliding-interface donor face indices \\
+    {\scriptsize\texttt{AdjacencyElementMesh}} & {\scriptsize\texttt{interface\_basis\_function\_}} & $N_{p}^{\mathrm{face}}\times N_{q,e}$ & Cached donor face-Lagrange basis $\bm{\phi}_{\mathrm{face}}^{p}$ \\
     {\scriptsize\texttt{VolumeElementSolver}} & {\scriptsize\texttt{variable\_basis\_function\_coefficient\_}} & $N_{\mathrm{var}}\times N_{p}$ & Solution coefficients $\mathbf{U}_{E}$ (and \texttt{\_last\_}) \\
-    {\scriptsize\texttt{VolumeElementSolver}} & {\scriptsize\texttt{variable\_quadrature\_}} & $N_{\mathrm{var}}\times(d N_{q})$ & Volume flux quadrature $\mathbf{Q}_{E}^{\mathrm{vol}}$ \\
+    {\scriptsize\texttt{VolumeElementSolver}} & {\scriptsize\texttt{variable\_gradient\_...\_coefficient\_}} & $(d N_{\mathrm{var}})\times N_{p}$ & Total lifted gradient $\mathbf{W}_{E}$ (NS only) \\
     {\scriptsize\texttt{VolumeElementSolver}} & {\scriptsize\texttt{variable\_adjacency\_quadrature\_}} & $N_{\mathrm{var}}\times N_{q,\partial}$ & Face flux quadrature $\mathbf{Q}_{E}^{\mathrm{face}}$ \\
     {\scriptsize\texttt{VolumeElementSolver}} & {\scriptsize\texttt{variable\_residual\_}} & $N_{\mathrm{var}}\times N_{p}$ & Elemental spatial residual $\mathbf{R}_{E}$ \\
     {\scriptsize\texttt{VolumeElementSolver}} & {\scriptsize\texttt{variable\_rotation\_velocity\_coefficient\_}} & $d\times N_{p}$ & Nodal mesh velocity $\mathbf{v}_{\mathrm{g}}$ \\
-    {\scriptsize\texttt{VolumeElementGradientSolver}} & {\scriptsize\texttt{variable\_volume\_gradient\_...\_coeff\_}} & $(d N_{\mathrm{var}})\times N_{p}$ & Broken gradient $\mathbf{W}_{E}^{\mathrm{vol}}$ \\
-    {\scriptsize\texttt{VolumeElementGradientSolver}} & {\scriptsize\texttt{variable\_interface\_gradient\_...\_coeff\_}} & $(d N_{\mathrm{var}})\times N_{p}$ (BR1) \newline $(d N_{\mathrm{var}})\times(N_{\mathrm{f}}N_{p})$ (BR2) & Global lifting $\mathbf{W}_{E}^{\mathrm{int}}$ (BR1) or face liftings $\mathbf{W}_{E|e}^{\mathrm{int}}$ (BR2) \\
+    {\scriptsize\texttt{VolumeElementGradientSolver}} & {\scriptsize\texttt{variable\_volume\_gradient\_...\_coeff\_}} & $(d N_{\mathrm{var}})\times N_{p}$ & Broken gradient $\mathbf{W}_{E}^{\mathrm{vol}}$ (plus \texttt{\_residual\_}) \\
+    {\scriptsize\texttt{VolumeElementGradientSolver}} & {\scriptsize\texttt{variable\_volume\_gradient\_adj\_quad\_}} & $(d N_{\mathrm{var}})\times N_{q,\partial}$ & Face broken-gradient flux $\mathbf{G}_{E,e}^{\mathrm{vol}}$ \\
+    {\scriptsize\texttt{VolumeElementGradientSolver}} & {\scriptsize\texttt{variable\_interface\_gradient\_adj\_quad\_}} & $(d N_{\mathrm{var}})\times N_{q,\partial}$ & Face lifting flux $\mathbf{G}_{E,e}^{\mathrm{int}}$ (NS only) \\
+    {\scriptsize\texttt{VolumeElementGradientSolver}} & {\scriptsize\texttt{variable\_interface\_gradient\_...\_coeff\_}} & $(d N_{\mathrm{var}})\times N_{p}$ (BR1) \newline $(d N_{\mathrm{var}})\times N_{p,\partial}$ (BR2) & Global lifting $\mathbf{W}_{E}^{\mathrm{int}}$ (BR1) or packed face-trace liftings $\mathbf{W}_{E|e}^{\mathrm{int}}(:,\mathcal{I}_{e})$ (BR2) \\
     {\scriptsize\texttt{AdjacencyElementSolver}} & {\scriptsize\texttt{boundary\_dummy\_right\_...\_variable\_}} & $N_{\mathrm{comp}}\times N_{q,e}$ & Boundary exterior computational states \\
     {\scriptsize\texttt{AdjacencyElementSolver}} & {\scriptsize\texttt{interface\_right\_conserved\_variable\_}} & $N_{\mathrm{var}}\times N_{q,e}$ & Sliding-interface interpolated state $\mathbf{u}^{+}$ \\
+    {\scriptsize\texttt{AdjacencyElementSolver}} & {\scriptsize\texttt{interface\_right\_...\_gradient\_}} & $(d N_{\mathrm{var}})\times N_{q,e}$ & Sliding-interface interpolated gradient $\mathbf{w}^{+}$ (NS) \\
     \bottomrule
   \end{tabular}}
 \end{table}

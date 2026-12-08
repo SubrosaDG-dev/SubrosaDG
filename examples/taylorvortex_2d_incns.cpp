@@ -42,10 +42,9 @@ using SimulationControl = SubrosaDG::SimulationControl<
                             SubrosaDG::BoundaryTimeEnum::Steady, SubrosaDG::SourceTermEnum::None>,
     SubrosaDG::NumericalControl<SubrosaDG::MeshModelEnum::Quadrangle, SubrosaDG::InitialConditionEnum::Function,
                                 SubrosaDG::TimeIntegrationEnum::SSPRK3>,
-    SubrosaDG::IncompressibleNSVariable<SubrosaDG::ThermodynamicModelEnum::Constant,
-                                        SubrosaDG::EquationOfStateEnum::WeakCompressibleFluid,
-                                        SubrosaDG::TransportModelEnum::Constant, SubrosaDG::ConvectiveFluxEnum::Exact,
-                                        SubrosaDG::ViscousFluxEnum::BR2>>;
+    SubrosaDG::IncompressibleNSVariable<
+        SubrosaDG::ThermodynamicModelEnum::Constant, SubrosaDG::EquationOfStateEnum::WeakCompressibleFluid,
+        SubrosaDG::TransportModelEnum::Constant, SubrosaDG::ConvectiveFluxEnum::TRRS, SubrosaDG::ViscousFluxEnum::BR2>>;
 
 template <typename SimulationControl>
 inline void SubrosaDG::InitialCondition<SimulationControl>::computePrimitiveFromCoordinate(
