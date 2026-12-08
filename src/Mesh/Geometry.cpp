@@ -310,23 +310,23 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
     for (Isize i = range.begin(); i != range.end(); i++) {
       if constexpr (Is0dElement<AdjacencyElementTrait>) {
         this->jacobian_determinant_multiply_weight_(i)(0) = 1.0_r * this->quadrature_weight_(0);
-        return;
-      }
-      Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension> jacobian;
-      Real jacobian_determinant;
-      for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
-        jacobian.noalias() =
-            this->node_coordinate_(i) *
-            this->nodal_gradient_basis_function_(
-                    Eigen::seqN(j * AdjacencyElementTrait::kDimension, Eigen::fix<AdjacencyElementTrait::kDimension>),
-                    Eigen::placeholders::all)
-                .transpose();
-        if constexpr (Is1dElement<AdjacencyElementTrait>) {
-          jacobian_determinant = jacobian.norm();
-        } else if constexpr (Is2dElement<AdjacencyElementTrait>) {
-          jacobian_determinant = jacobian.col(0).cross(jacobian.col(1)).norm();
+      } else {
+        Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension> jacobian;
+        Real jacobian_determinant;
+        for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
+          jacobian.noalias() =
+              this->node_coordinate_(i) *
+              this->nodal_gradient_basis_function_(
+                      Eigen::seqN(j * AdjacencyElementTrait::kDimension, Eigen::fix<AdjacencyElementTrait::kDimension>),
+                      Eigen::placeholders::all)
+                  .transpose();
+          if constexpr (Is1dElement<AdjacencyElementTrait>) {
+            jacobian_determinant = jacobian.norm();
+          } else if constexpr (Is2dElement<AdjacencyElementTrait>) {
+            jacobian_determinant = jacobian.col(0).cross(jacobian.col(1)).norm();
+          }
+          this->jacobian_determinant_multiply_weight_(i)(j) = jacobian_determinant * this->quadrature_weight_(j);
         }
-        this->jacobian_determinant_multiply_weight_(i)(j) = jacobian_determinant * this->quadrature_weight_(j);
       }
     }
   });

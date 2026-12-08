@@ -20,6 +20,7 @@
 
 #include "Mesh/ReadControl.cpp"
 #include "Solver/SolveControl.cpp"
+#include "Solver/ViscousFlux.cpp"
 #include "Utils/WorkGroup.cpp"
 
 namespace SubrosaDG {

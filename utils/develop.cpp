@@ -19,6 +19,12 @@ struct PhysicalModelData {
   // ThermodynamicModel
   static constexpr double kSpecificHeatConstantPressure = 2.5;
   static constexpr double kSpecificHeatConstantVolume = kSpecificHeatConstantPressure / kSpecificHeatRatio;
+
+  // TransportModel
+  static constexpr double kReynoldsNumber = 200.0;
+  static constexpr double kDynamicViscosity = 1.4 * 0.2 * 1.0 / kReynoldsNumber;
+  static constexpr double kPrandtlNumber = 0.71;
+  static constexpr double kThermalConductivity = kSpecificHeatConstantPressure * kDynamicViscosity / kPrandtlNumber;
 };
 
 }  // namespace SubrosaDG
@@ -33,10 +39,11 @@ using SimulationControl = SubrosaDG::SimulationControl<
     SubrosaDG::SolveControl<SubrosaDG::DimensionEnum::D2, SubrosaDG::PolynomialOrderEnum::P1,
                             SubrosaDG::BoundaryTimeEnum::Steady, SubrosaDG::SourceTermEnum::None>,
     SubrosaDG::NumericalControl<SubrosaDG::MeshModelEnum::Quadrangle, SubrosaDG::InitialConditionEnum::Function,
-                                SubrosaDG::TimeIntegrationEnum::ForwardEuler>,
-    SubrosaDG::CompressibleEulerVariable<SubrosaDG::ThermodynamicModelEnum::Constant,
-                                         SubrosaDG::EquationOfStateEnum::IdealGas,
-                                         SubrosaDG::ConvectiveFluxEnum::LaxFriedrichs>>;
+                                SubrosaDG::TimeIntegrationEnum::SSPRK3>,
+    SubrosaDG::CompressibleNSVariable<SubrosaDG::ThermodynamicModelEnum::Constant,
+                                      SubrosaDG::EquationOfStateEnum::IdealGas,
+                                      SubrosaDG::TransportModelEnum::Sutherland, SubrosaDG::ConvectiveFluxEnum::HLLC,
+                                      SubrosaDG::ViscousFluxEnum::BR2>>;
 
 template <typename SimulationControl>
 inline void SubrosaDG::InitialCondition<SimulationControl>::computePrimitiveFromCoordinate(
@@ -63,7 +70,7 @@ int main(int argc, char* argv[]) {
   SubrosaDG::System<SimulationControl> system;
   system.setMesh(kExampleDirectory / "develop.msh", generateMesh);
   system.template addBoundaryCondition<SubrosaDG::BoundaryConditionEnum::RiemannFarfield>(1);
-  system.template addBoundaryCondition<SubrosaDG::BoundaryConditionEnum::AdiabaticSlipWall>(2);
+  system.template addBoundaryCondition<SubrosaDG::BoundaryConditionEnum::AdiabaticNonSlipWall>(2);
   system.setTimeIntegration(1.0_r);
   system.setViewConfig(kExampleDirectory, kExampleName);
   system.addViewVariable({SubrosaDG::ViewVariableEnum::Density, SubrosaDG::ViewVariableEnum::Velocity,
