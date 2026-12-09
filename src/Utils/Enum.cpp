@@ -111,6 +111,11 @@ enum class BoundaryConditionEnum : std::uint8_t {
   InterfaceRotate,
 };
 
+enum class InterfaceSurfaceEnum : std::uint8_t {
+  Endcap,
+  Cylinder,
+};
+
 enum class BoundaryTimeEnum : std::uint8_t {
   Steady,
   TimeVarying,
