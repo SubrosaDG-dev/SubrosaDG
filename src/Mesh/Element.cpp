@@ -586,6 +586,7 @@ inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
   }
   this->static_number_ = static_cast<Isize>(static_element_index.size());
   this->rotate_number_ = static_cast<Isize>(rotate_element_index.size());
+  this->jacobian_transpose_inverse_multiply_determinate_and_weight_initial_.resize(this->rotate_number_);
   std::size_t source_element_index;
   for (Isize i = 0; i < this->number_; i++) {
     if (i < this->static_number_) {
@@ -786,6 +787,8 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementMesh
   this->right_parent_.resize(this->number_);
   this->normal_vector_.resize(this->number_);
   this->node_coordinate_initial_.resize(this->number_);
+  this->quadrature_node_coordinate_initial_.resize(this->rotate_number_);
+  this->normal_vector_initial_.resize(this->rotate_number_);
   this->interface_opposite_element_index_.resize(2 * this->interface_number_);
   this->interface_basis_function_.resize(2 * this->interface_number_);
   this->center_node_coordinate_.resize(2 * this->interface_number_);

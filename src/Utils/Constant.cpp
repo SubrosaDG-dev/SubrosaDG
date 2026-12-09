@@ -32,6 +32,10 @@ inline constexpr Real kRealEpsilon{std::numeric_limits<Real>::epsilon()};
 inline constexpr Real kRealTolerance{std::numeric_limits<Real>::epsilon() * 100.0_r};
 inline constexpr int kRealSignificantDigits{std::numeric_limits<Real>::digits10};
 
+inline constexpr Isize kInterfaceMaxNewtonIteration{20};
+inline constexpr Real kInterfaceStagnationTolerance{kRealTolerance * 10.0_r};
+inline constexpr Real kInterfaceAngularTolerance{1.0e-6_r};
+
 #if !defined(SUBROSA_DG_GPU) || defined(SUBROSA_DG_DEVELOP)
 const sycl::device kDevice = sycl::device(sycl::cpu_selector_v);
 #else   // !defined(SUBROSA_DG_GPU) || defined(SUBROSA_DG_DEVELOP)
