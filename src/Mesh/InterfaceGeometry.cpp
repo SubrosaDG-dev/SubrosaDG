@@ -16,7 +16,6 @@
 #include <oneapi/tbb.h>
 
 #include <Eigen/Core>
-#include <Eigen/Geometry>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1183,8 +1182,6 @@ inline bool AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
         node_coordinate, global_coordinate, this->interface_rotation_frame_,
         this->interface_surface_type_(interface_local_index), this->lagrange_monomial_,
         this->lagrange_coefficient_matrix_, basis_function_value);
-  } else {
-    return false;
   }
 }
 
@@ -1206,8 +1203,6 @@ AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::computeAdjacencyEleme
         node_coordinate, global_coordinate, this->interface_rotation_frame_,
         this->interface_surface_type_(interface_local_index), this->lagrange_monomial_,
         this->lagrange_coefficient_matrix_, basis_function_value);
-  } else {
-    return false;
   }
 }
 

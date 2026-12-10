@@ -18,6 +18,7 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <ios>
 #include <sycl/sycl.hpp>
@@ -27,6 +28,7 @@
 #include "Solver/SolveControl.cpp"
 #include "Solver/SourceTerm.cpp"
 #include "Solver/VariableConvertor.cpp"
+#include "Solver/ViscousFlux.cpp"
 #include "Utils/BasicDataType.cpp"
 #include "Utils/Concept.cpp"
 #include "Utils/Constant.cpp"
@@ -52,6 +54,10 @@ struct TimeIntegrationData<SimulationControl, TimeIntegrationEnum::ForwardEuler>
   static constexpr int kStep = 1;
   static constexpr std::array<std::array<Real, 3>, kStep> kStepCoefficients{{{1.0_r, 0.0_r, 1.0_r}}};
   static constexpr std::array<Real, kStep> kButcherCoefficients{0.0_r};
+  // Pure inviscid DG + ForwardEuler is linearly unstable for p >= 1; entries are conservative fallback scales.
+  static constexpr std::array<Real, 5> kAdvectiveCFLScale{1.0_r / 6.0_r, 0.083476_r, 0.051773_r, 0.035693_r,
+                                                          0.026306_r};
+  static constexpr Real kViscousRealStabilityRadius = 2.0_r;
 };
 
 template <typename SimulationControl>
@@ -60,6 +66,10 @@ struct TimeIntegrationData<SimulationControl, TimeIntegrationEnum::HeunRK2> : Ti
   static constexpr std::array<std::array<Real, 3>, kStep> kStepCoefficients{
       {{1.0_r, 0.0_r, 1.0_r}, {0.5_r, 0.5_r, 0.5_r}}};
   static constexpr std::array<Real, kStep> kButcherCoefficients{0.0_r, 1.0_r};
+  // P1 matches the exact 1D upwind DG limit 1/3; p >= 2 are conservative fallbacks (inviscid RK2 is unstable for p>=2).
+  static constexpr std::array<Real, 5> kAdvectiveCFLScale{1.0_r / 3.0_r, 0.166952_r, 0.103547_r, 0.071386_r,
+                                                          0.052612_r};
+  static constexpr Real kViscousRealStabilityRadius = 2.0_r;
 };
 
 template <typename SimulationControl>
@@ -70,6 +80,9 @@ struct TimeIntegrationData<SimulationControl, TimeIntegrationEnum::SSPRK3> : Tim
        {3.0_r / 4.0_r, 1.0_r / 4.0_r, 1.0_r / 4.0_r},
        {1.0_r / 3.0_r, 2.0_r / 3.0_r, 2.0_r / 3.0_r}}};
   static constexpr std::array<Real, kStep> kButcherCoefficients{0.0_r, 1.0_r, 0.5_r};
+  // Exact 1D upwind Legendre DG stability limits for P1..P5 under SSPRK3.
+  static constexpr std::array<Real, 5> kAdvectiveCFLScale{0.409590_r, 0.209754_r, 0.130094_r, 0.089687_r, 0.066100_r};
+  static constexpr Real kViscousRealStabilityRadius = 2.512745_r;
 };
 
 template <typename SimulationControl, TimeIntegrationEnum TimeIntegrationType>
@@ -98,19 +111,90 @@ inline void TimeIntegration<SimulationControl, TimeIntegrationType>::readTime(So
   }
 }
 
+template <typename SimulationControl>
+[[nodiscard]] constexpr Real getViscousSpectralRadius(const Real viscous_stabilization_factor) {
+  constexpr Usize kOrderIndex = static_cast<Usize>(SimulationControl::kPolynomialOrder - 1);
+  if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR1) {
+    // Exact 1D Legendre BR1 diffusion spectral radii for P1..P5 (h = 1, nu = 1).
+    constexpr std::array<Real, 5> kBR1SpectralRadius{16.0000_r, 65.3067_r, 176.2805_r, 387.1915_r, 746.7009_r};
+    return kBR1SpectralRadius[kOrderIndex];
+  } else if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
+    // 1D Legendre BR2 diffusion spectral radius: exact at eta = 1 and a tight (+0.3% max) upper bound for eta >= 2.
+    constexpr std::array<Real, 5> kBR2UnitSpectralRadius{13.3485_r, 60.0000_r, 170.1249_r, 380.2351_r, 738.9049_r};
+    constexpr std::array<Real, 5> kBR2SpectralRadiusSlope{24.0_r, 108.0_r, 320.0_r, 750.0_r, 1512.0_r};
+    constexpr std::array<Real, 5> kBR2SpectralRadiusIntercept{12.0000_r, 69.8531_r, 220.0000_r, 524.0533_r,
+                                                              1059.5918_r};
+    return std::max(
+        kBR2UnitSpectralRadius[kOrderIndex],
+        kBR2SpectralRadiusSlope[kOrderIndex] * viscous_stabilization_factor - kBR2SpectralRadiusIntercept[kOrderIndex]);
+  } else {
+    return 0.0_r;
+  }
+}
+
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeVolumeElementDeltaTime(
-    const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh, const Real courant_friedrichs_lewy_number,
-    Real& delta_time) {
+    const Mesh<SimulationControl>& mesh, const Real courant_friedrichs_lewy_number, Real& delta_time) {
+  if (this->number_ == 0) {
+    return;
+  }
+  const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
+      mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+  using TimeIntegrationScheme = TimeIntegrationData<SimulationControl, SimulationControl::kTimeIntegration>;
+  constexpr Usize kOrderIndex = static_cast<Usize>(SimulationControl::kPolynomialOrder - 1);
+  constexpr Real kInverseAdvectiveCFLScale = 1.0_r / TimeIntegrationScheme::kAdvectiveCFLScale[kOrderIndex];
+  [[maybe_unused]] constexpr Real kInverseViscousRealStabilityRadius =
+      1.0_r / TimeIntegrationScheme::kViscousRealStabilityRadius;
+  [[maybe_unused]] constexpr Real kBaseViscousStabilizationFactor =
+      SimulationControl::kViscousFlux == ViscousFluxEnum::BR2
+          ? kBR2StabilizationMultiplier * static_cast<Real>(VolumeElementTrait::kAdjacencyNumber)
+          : 1.0_r;
+  [[maybe_unused]] constexpr Real kBaseViscousOrderFactor =
+      getViscousSpectralRadius<SimulationControl>(kBaseViscousStabilizationFactor) * kInverseViscousRealStabilityRadius;
+  constexpr bool kUsePerElementBR2StabilizationFactor =
+      IsNS<SimulationControl::kEquationModel> && SimulationControl::kViscousFlux == ViscousFluxEnum::BR2 &&
+      VolumeElementTrait::kAdjacencyNumber < getMaxVolumeElementAdjacencyNumber<SimulationControl>();
+  [[maybe_unused]] Eigen::Array<Real, Eigen::Dynamic, 1> per_element_viscous_stabilization_factor;
+  if constexpr (kUsePerElementBR2StabilizationFactor) {
+    per_element_viscous_stabilization_factor.setConstant(this->number_, kBaseViscousStabilizationFactor);
+    constexpr Real kInterfaceStabilizationFactor = getInterfaceBR2StabilizationFactor<SimulationControl>();
+    forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+      const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
+          mesh.*Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+      for (Isize f = 0; f < adjacency_element_mesh.interior_number_; f++) {
+        const AdjacencyParent& left_parent = adjacency_element_mesh.left_parent_(f);
+        const AdjacencyParent& right_parent = adjacency_element_mesh.right_parent_(f);
+        if (left_parent.gmsh_type_ != VolumeElementTrait::kGmshTypeNumber &&
+            right_parent.gmsh_type_ != VolumeElementTrait::kGmshTypeNumber) {
+          continue;
+        }
+        const Real face_factor =
+            getInteriorBR2StabilizationFactor<AdjacencyElementTrait, SimulationControl>(left_parent, right_parent);
+        if (left_parent.gmsh_type_ == VolumeElementTrait::kGmshTypeNumber) {
+          per_element_viscous_stabilization_factor(left_parent.index_) =
+              std::max(per_element_viscous_stabilization_factor(left_parent.index_), face_factor);
+        }
+        if (right_parent.gmsh_type_ == VolumeElementTrait::kGmshTypeNumber) {
+          per_element_viscous_stabilization_factor(right_parent.index_) =
+              std::max(per_element_viscous_stabilization_factor(right_parent.index_), face_factor);
+        }
+      }
+      const Isize interface_start = adjacency_element_mesh.interior_number_ + adjacency_element_mesh.boundary_number_;
+      for (Isize f = interface_start; f < adjacency_element_mesh.number_; f++) {
+        const AdjacencyParent& left_parent = adjacency_element_mesh.left_parent_(f);
+        if (left_parent.gmsh_type_ == VolumeElementTrait::kGmshTypeNumber) {
+          per_element_viscous_stabilization_factor(left_parent.index_) =
+              std::max(per_element_viscous_stabilization_factor(left_parent.index_), kInterfaceStabilizationFactor);
+        }
+      }
+    });
+  }
   const Real local_delta_time = tbb::parallel_reduce(
       tbb::blocked_range<Isize>(0, this->number_), kRealMax,
       [&](const tbb::blocked_range<Isize>& range, Real min_delta_time) -> Real {
         for (Isize i = range.begin(); i != range.end(); i++) {
-          const Real inverse_convective_scale = (SimulationControl::kPolynomialOrder + 1) *
-                                                (SimulationControl::kPolynomialOrder + 1) /
-                                                volume_element_mesh.characteristic_length_(i);
-          Real max_spectral_radius = 0.0_r;
-          Real max_diffusivity = 0.0_r;
+          Real max_advective_frequency = 0.0_r;
+          [[maybe_unused]] Real max_viscous_frequency = 0.0_r;
           Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_conserved_variable;
           Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber> quadrature_node_computational_variable;
           Eigen::Vector<Real, SimulationControl::kDimension> quadrature_node_rotation_velocity;
@@ -127,13 +211,27 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeV
                         quadrature_node_computational_variable),
                     Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
                         quadrature_node_computational_variable));
-            const Real spectral_radius =
-                (Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-                     quadrature_node_computational_variable) -
-                 quadrature_node_rotation_velocity)
-                    .norm() +
-                sound_speed;
-            max_spectral_radius = std::max(max_spectral_radius, spectral_radius);
+            const Eigen::Vector<Real, SimulationControl::kDimension> relative_velocity =
+                Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
+                    quadrature_node_computational_variable) -
+                quadrature_node_rotation_velocity;
+            const Real inverse_det_weight = 1.0_r / volume_element_mesh.jacobian_determinant_multiply_weight_(i)(j);
+            Real advective_frequency = 0.0_r;
+            [[maybe_unused]] Real metric_squared_norm_sum = 0.0_r;
+            for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+              // Stored metric column is det(J)_q * w_q * grad_x(xi_m); normalize by det(J)_q * w_q * l_ref,m.
+              const Eigen::Vector<Real, SimulationControl::kDimension> metric_vector =
+                  (inverse_det_weight / VolumeElementTrait::kReferenceAxisLength[static_cast<Usize>(m)]) *
+                  volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_(i).col(
+                      j * SimulationControl::kDimension + m);
+              const Real metric_squared_norm = metric_vector.squaredNorm();
+              advective_frequency +=
+                  std::abs(relative_velocity.dot(metric_vector)) + sound_speed * std::sqrt(metric_squared_norm);
+              if constexpr (IsNS<SimulationControl::kEquationModel>) {
+                metric_squared_norm_sum += metric_squared_norm;
+              }
+            }
+            max_advective_frequency = std::max(max_advective_frequency, advective_frequency);
             if constexpr (IsNS<SimulationControl::kEquationModel>) {
               const Real density = Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
                   quadrature_node_computational_variable);
@@ -149,12 +247,22 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeV
                   PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) /
                   (density * ThermodynamicModel<PhysicalModelData,
                                                 SimulationControl::kThermodynamicModel>::kSpecificHeatConstantVolume);
-              max_diffusivity = std::max({max_diffusivity, momentum_diffusivity, thermal_diffusivity});
+              const Real diffusivity = std::max(momentum_diffusivity, thermal_diffusivity);
+              max_viscous_frequency = std::max(max_viscous_frequency, diffusivity * metric_squared_norm_sum);
             }
           }
-          // Kloeckner et al., arXiv:1102.3190, Eq. (2.1): dt ~ 1/(lambda*N^2/h + nu*N^4/h^2), N = p.
-          const Real inverse_delta_time = max_spectral_radius * inverse_convective_scale +
-                                          max_diffusivity * inverse_convective_scale * inverse_convective_scale;
+          // Calibrated 1D RK-DG advective and BR1/BR2 viscous spectral radii with L1 coupling (upwind and BR2 share
+          // negative-real checkerboard modes).
+          Real inverse_delta_time = kInverseAdvectiveCFLScale * max_advective_frequency;
+          if constexpr (IsNS<SimulationControl::kEquationModel>) {
+            Real viscous_order_factor = kBaseViscousOrderFactor;
+            if constexpr (kUsePerElementBR2StabilizationFactor) {
+              viscous_order_factor =
+                  getViscousSpectralRadius<SimulationControl>(per_element_viscous_stabilization_factor(i)) *
+                  kInverseViscousRealStabilityRadius;
+            }
+            inverse_delta_time += viscous_order_factor * max_viscous_frequency;
+          }
           min_delta_time = std::min(min_delta_time, courant_friedrichs_lewy_number / inverse_delta_time);
         }
         return min_delta_time;
@@ -170,10 +278,7 @@ inline void TimeIntegration<SimulationControl, TimeIntegrationType>::computeDelt
   forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
     VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
         solver.*Solver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
-    const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
-        mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
-    volume_element_solver.computeVolumeElementDeltaTime(volume_element_mesh, this->courant_friedrichs_lewy_number_,
-                                                        this->delta_time_);
+    volume_element_solver.computeVolumeElementDeltaTime(mesh, this->courant_friedrichs_lewy_number_, this->delta_time_);
   });
 }
 

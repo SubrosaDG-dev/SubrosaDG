@@ -105,6 +105,24 @@ consteval int getVolumeElementAdjacencyNumber() {
 }
 
 template <ElementEnum ElementType>
+consteval std::array<Real, getElementDimension<ElementType>()> getVolumeElementReferenceAxisLength() {
+  // Gmsh reference intervals: [-1, 1] for line/quad/hex and pyramid base; [0, 1] for tri/tet and pyramid height.
+  if constexpr (ElementType == ElementEnum::Line) {
+    return {2.0_r};
+  } else if constexpr (ElementType == ElementEnum::Triangle) {
+    return {1.0_r, 1.0_r};
+  } else if constexpr (ElementType == ElementEnum::Quadrangle) {
+    return {2.0_r, 2.0_r};
+  } else if constexpr (ElementType == ElementEnum::Tetrahedron) {
+    return {1.0_r, 1.0_r, 1.0_r};
+  } else if constexpr (ElementType == ElementEnum::Pyramid) {
+    return {2.0_r, 2.0_r, 1.0_r};
+  } else if constexpr (ElementType == ElementEnum::Hexahedron) {
+    return {2.0_r, 2.0_r, 2.0_r};
+  }
+}
+
+template <ElementEnum ElementType>
 consteval std::array<ElementEnum, getVolumeElementAdjacencyNumber<ElementType>()> getVolumeElementPerAdjacencyType() {
   if constexpr (ElementType == ElementEnum::Line) {
     return {ElementEnum::Point, ElementEnum::Point};
@@ -1157,6 +1175,8 @@ struct VolumeElementTrait : ElementTrait<ElementType, PolynomialOrder> {
   static constexpr int kQuadratureOrder{getVolumeElementQuadratureOrder<PolynomialOrder>()};
   static constexpr int kQuadratureNumber{getVolumeElementQuadratureNumber<ElementType, PolynomialOrder>()};
   static constexpr int kAdjacencyNumber{getVolumeElementAdjacencyNumber<ElementType>()};
+  static constexpr std::array<Real, ElementTrait<ElementType, PolynomialOrder>::kDimension> kReferenceAxisLength{
+      getVolumeElementReferenceAxisLength<ElementType>()};
   static constexpr int kAllAdjacencyBasicNodeNumber{getVolumeElementAllAdjacencyNodeNumber<ElementType, 1>()};
   static constexpr int kAllAdjacencyNodeNumber{getVolumeElementAllAdjacencyNodeNumber<ElementType, PolynomialOrder>()};
   static constexpr int kMaxAdjacencyNodeNumber{getVolumeElementMaxAdjacencyNodeNumber<ElementType, PolynomialOrder>()};
