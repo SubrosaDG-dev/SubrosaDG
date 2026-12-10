@@ -684,8 +684,7 @@ inline void AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::co
           if constexpr (IsNS<SimulationControl::kEquationModel>) {
             const Real stabilization_factor =
                 SimulationControl::kViscousFlux == ViscousFluxEnum::BR2
-                    ? static_cast<Real>(
-                          getAdjacencyParentFaceNumber<AdjacencyElementTrait, SimulationControl>(left_parent))
+                    ? getBoundaryBR2StabilizationFactor<AdjacencyElementTrait, SimulationControl>(left_parent)
                     : 1.0_r;
             AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template get<
                 SimulationControl::kViscousFlux>(mesh, solver, left_conserved_variable_gradient, left_parent,
@@ -1038,7 +1037,7 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeB
       if constexpr (IsNS<SimulationControl::kEquationModel>) {
         const Real stabilization_factor =
             SimulationControl::kViscousFlux == ViscousFluxEnum::BR2
-                ? static_cast<Real>(getAdjacencyParentFaceNumber<AdjacencyElementTrait, SimulationControl>(left_parent))
+                ? getBoundaryBR2StabilizationFactor<AdjacencyElementTrait, SimulationControl>(left_parent)
                 : 1.0_r;
         AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template loadAndInterpolate<
             SimulationControl::kViscousFlux>(parent_pack, work_item, shared_buffer,

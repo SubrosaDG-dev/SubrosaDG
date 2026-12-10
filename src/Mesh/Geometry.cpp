@@ -16,7 +16,6 @@
 #include <oneapi/tbb.h>
 
 #include <Eigen/Core>
-#include <Eigen/Geometry>
 #include <sycl/sycl.hpp>
 
 #include "Mesh/ReadControl.cpp"

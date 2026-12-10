@@ -335,7 +335,7 @@ struct VolumeElementSolver : VolumeElementSolverData<VolumeElementTrait, Simulat
 
   inline void copyVolumeElementBasisFunctionCoefficient();
 
-  inline void computeVolumeElementDeltaTime(const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh,
+  inline void computeVolumeElementDeltaTime(const Mesh<SimulationControl>& mesh,
                                             /*const*/ Real courant_friedrichs_lewy_number, /*const*/ Real& delta_time);
 
   inline void rotateVolumeElementMesh(
