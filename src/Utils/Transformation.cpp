@@ -18,10 +18,6 @@
 #include <Eigen/Core>
 #include <cmath>
 #include <cstddef>
-#include <format>
-#include <iostream>
-#include <string>
-#include <string_view>
 #include <sycl/sycl.hpp>
 
 #include "Utils/BasicDataType.cpp"
@@ -189,59 +185,6 @@ inline void transferToHost(const Device::Array<Scalar, Rows, Cols>& array_device
         }
       });
   sycl::free(array_span_host, queue);
-}
-
-template <typename Scalar, int Rows, int Cols = 1>
-inline void checkDeviceData(const Eigen::Matrix<Scalar, Rows, Cols>& matrix_host,
-                            const Device::Matrix<Scalar, Rows, Cols>& matrix_device,
-                            const std::string_view variable_name) {
-  Eigen::Matrix<Scalar, Rows, Cols> matrix_copy;
-  queue.memcpy(matrix_copy.data(), matrix_device.data(), matrix_device.byteSize()).wait();
-  if (!matrix_host.isApprox(matrix_copy, kRealTolerance)) {
-    std::cerr << std::format("Device matrix {} does not match host matrix within tolerance!", variable_name) << '\n';
-  }
-  std::cout << std::format("Device matrix {} checkDeviceData passed!", variable_name) << '\n';
-}
-
-template <typename Scalar>
-inline void checkDeviceData(const Eigen::Array<Scalar, Eigen::Dynamic, 1>& array_host,
-                            const Device::Array<Scalar>& array_device, const std::string_view variable_name) {
-  const std::size_t size = static_cast<std::size_t>(array_host.size());
-  if (size == 0) {
-    return;
-  }
-  Eigen::Array<Scalar, Eigen::Dynamic, 1> array_copy(size);
-  queue.memcpy(array_copy.data(), array_device.data(), array_device.byteSize()).wait();
-  if (!array_host.isApprox(array_copy, kRealTolerance)) {
-    std::cerr << std::format("Device scalar array {} does not match host scalar array within tolerance!", variable_name)
-              << '\n';
-  }
-  std::cout << std::format("Device scalar array {} checkDeviceData passed!", variable_name) << '\n';
-}
-
-template <typename Scalar, int Rows, int Cols = 1>
-inline void checkDeviceData(const Eigen::Array<Eigen::Matrix<Scalar, Rows, Cols>, Eigen::Dynamic, 1>& array_host,
-                            const Device::Array<Scalar, Rows, Cols>& array_device,
-                            const std::string_view variable_name) {
-  const std::size_t size = static_cast<std::size_t>(array_host.size());
-  if (size == 0) {
-    return;
-  }
-  Scalar* array_span_host = sycl::malloc_host<Scalar>(size * static_cast<std::size_t>(Rows * Cols), queue);
-  queue.memcpy(array_span_host, array_device.data(), array_device.byteSize()).wait();
-  for (Isize i = 0; i < array_host.size(); i++) {
-    Eigen::Map<Eigen::Matrix<Scalar, Rows, Cols>, Eigen::Unaligned, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>>
-        array_span_map(array_span_host + i,
-                       Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(array_host.size() * Rows, array_host.size()));
-    if (!array_host(i).isApprox(array_span_map, kRealTolerance)) {
-      std::cerr << std::format("Device matrix array {} element {} does not match host array element within tolerance!",
-                               variable_name, i)
-                << '\n';
-      break;
-    }
-  }
-  sycl::free(array_span_host, queue);
-  std::cout << std::format("Device matrix array {} checkDeviceData passed!", variable_name) << '\n';
 }
 
 }  // namespace SubrosaDG::Utils

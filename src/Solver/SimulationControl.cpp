@@ -1177,7 +1177,6 @@ struct VolumeElementTrait : ElementTrait<ElementType, PolynomialOrder> {
   static constexpr int kAdjacencyNumber{getVolumeElementAdjacencyNumber<ElementType>()};
   static constexpr std::array<Real, ElementTrait<ElementType, PolynomialOrder>::kDimension> kReferenceAxisLength{
       getVolumeElementReferenceAxisLength<ElementType>()};
-  static constexpr int kAllAdjacencyBasicNodeNumber{getVolumeElementAllAdjacencyNodeNumber<ElementType, 1>()};
   static constexpr int kAllAdjacencyNodeNumber{getVolumeElementAllAdjacencyNodeNumber<ElementType, PolynomialOrder>()};
   static constexpr int kMaxAdjacencyNodeNumber{getVolumeElementMaxAdjacencyNodeNumber<ElementType, PolynomialOrder>()};
   static constexpr int kAllAdjacencyQuadratureNumber{

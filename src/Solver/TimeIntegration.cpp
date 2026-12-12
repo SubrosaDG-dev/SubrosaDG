@@ -135,9 +135,6 @@ template <typename SimulationControl>
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeVolumeElementDeltaTime(
     const Mesh<SimulationControl>& mesh, const Real courant_friedrichs_lewy_number, Real& delta_time) {
-  if (this->number_ == 0) {
-    return;
-  }
   const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
       mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
   using TimeIntegrationScheme = TimeIntegrationData<SimulationControl, SimulationControl::kTimeIntegration>;
@@ -303,9 +300,6 @@ inline void Solver<SimulationControl>::copyBasisFunctionCoefficient() {
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void
 VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::copyVolumeElementBasisFunctionCoefficient() {
-  if (this->number_ == 0) {
-    return;
-  }
   const std::size_t copy_bytes = static_cast<std::size_t>(this->number_) * SimulationControl::kConservedVariableNumber *
                                  VolumeElementTrait::kBasisFunctionNumber * sizeof(Real);
   queue.memcpy(this->variable_basis_function_coefficient_last_.data(),
@@ -454,9 +448,6 @@ inline void
 VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeElementBasisFunctionCoefficient(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
     const TimeIntegration<SimulationControl>& time_integration, const int rk_step) {
-  if (this->number_ == 0) {
-    return;
-  }
   using WorkGroup =
       Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber, SimulationControl::kConservedVariableNumber>;
   using SharedResidual = Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber,
@@ -627,9 +618,6 @@ inline void Solver<SimulationControl>::updateGradientBasisFunctionCoefficient(co
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeElementBaseGradient(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh) {
-  if (this->number_ == 0) {
-    return;
-  }
   using WorkGroup =
       Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber,
                               SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>;
@@ -712,9 +700,6 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeElementBR1Gradient(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh) {
-  if (this->number_ == 0) {
-    return;
-  }
   using WorkGroup =
       Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber,
                               SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>;
@@ -810,9 +795,6 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeElementBR2Gradient(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh) {
-  if (this->number_ == 0) {
-    return;
-  }
   using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber,
                                             SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                                             VolumeElementTrait::kMaxAdjacencyNodeNumber>;
@@ -954,9 +936,6 @@ template <typename VolumeElementTrait, typename SimulationControl>
 inline void
 VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeElementGradientBasisFunctionCoefficient(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh) {
-  if (this->number_ == 0) {
-    return;
-  }
   this->updateVolumeElementBaseGradient(volume_element_mesh);
   if constexpr (IsNS<SimulationControl::kEquationModel>) {
     if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR1) {
@@ -1023,9 +1002,6 @@ template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::computeVolumeElementMeanAbsoluteResidual(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
     Device::Vector<Real, SimulationControl::kConservedVariableNumber>& residual) {
-  if (this->number_ == 0) {
-    return;
-  }
   using WorkGroup =
       Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber, SimulationControl::kConservedVariableNumber>;
   constexpr Isize kColumnsPerThread = WorkGroup::getColumnsPerThread(VolumeElementTrait::kBasisFunctionNumber);
@@ -1177,9 +1153,6 @@ inline void SolverDevice<SimulationControl>::computeMeanAbsoluteResidual(const M
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::transferVolumeElementCoefficientToHost(
     VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver) {
-  if (this->number_ == 0) {
-    return;
-  }
   Utils::transferToHost(this->variable_basis_function_coefficient_,
                         volume_element_solver.variable_basis_function_coefficient_);
 }
@@ -1207,10 +1180,10 @@ inline void Solver<SimulationControl>::stepSolver(Mesh<SimulationControl>& mesh,
       this->updateBoundaryVariable(mesh, stage_time);
     }
     this->updateInterfaceVariable(mesh);
-    this->computeVolumeGradientQuadrature(mesh);
-    this->computeAdjacencyGradientQuadrature(mesh);
-    this->updateGradientBasisFunctionCoefficient(mesh);
     if constexpr (IsNS<SimulationControl::kEquationModel>) {
+      this->computeVolumeGradientQuadrature(mesh);
+      this->computeAdjacencyGradientQuadrature(mesh);
+      this->updateGradientBasisFunctionCoefficient(mesh);
       this->updateInterfaceVariableGradient(mesh);
     }
     this->computeVolumeQuadrature(mesh, source_term);
@@ -1231,10 +1204,10 @@ inline void SolverDevice<SimulationControl>::stepSolver(MeshDevice<SimulationCon
       this->updateBoundaryVariable(mesh, stage_time);
     }
     this->updateInterfaceVariable(mesh);
-    this->computeVolumeGradientQuadrature(mesh);
-    this->computeAdjacencyGradientQuadrature(mesh);
-    this->updateGradientBasisFunctionCoefficient(mesh);
     if constexpr (IsNS<SimulationControl::kEquationModel>) {
+      this->computeVolumeGradientQuadrature(mesh);
+      this->computeAdjacencyGradientQuadrature(mesh);
+      this->updateGradientBasisFunctionCoefficient(mesh);
       this->updateInterfaceVariableGradient(mesh);
     }
     this->computeVolumeQuadrature(mesh, source_term);

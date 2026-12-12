@@ -59,7 +59,7 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::rotateVo
 
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::rotateVolumeElementMesh(
-    VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
+    const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
     const Device::Vector<Real, SimulationControl::kDimension>& rotation_center,
     [[maybe_unused]] const Device::Vector<Real, 3>& rotation_axis, const Real rotation_angular_velocity,
     const Device::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& rotation_matrix) {
@@ -77,8 +77,6 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::ro
       rotation_matrix_view = rotation_matrix.view();
   const Device::ArrayView<const Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>
       node_coordinate_initial_array = volume_element_mesh.node_coordinate_initial_.view();
-  const Device::ArrayView<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>
-      node_coordinate_array = volume_element_mesh.node_coordinate_.view();
   const Device::ArrayView<Real, SimulationControl::kDimension, VolumeElementTrait::kAllNodeNumber>
       variable_rotation_velocity_coefficient_array = this->variable_rotation_velocity_coefficient_.view();
   queue.submit([&](sycl::handler& cgh) -> void {
@@ -90,8 +88,6 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::ro
       const Isize element_index = work_item.element_index_ + static_number;
       const Device::MatrixView<const Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>
           node_coordinate_initial = node_coordinate_initial_array.view(element_index, element_number);
-      const Device::MatrixView<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>
-          node_coordinate = node_coordinate_array.view(element_index, element_number);
       const Device::MatrixView<Real, SimulationControl::kDimension, VolumeElementTrait::kAllNodeNumber>
           variable_rotation_velocity_coefficient =
               variable_rotation_velocity_coefficient_array.view(element_index, element_number);
@@ -108,7 +104,6 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::ro
             sum += rotation_matrix_view(m, n) * initial_offset(n);
           }
           rotated_offset(m) = sum;
-          node_coordinate(m, j) = rotation_center_view(m) + sum;
         }
         if constexpr (SimulationControl::kDimension == 2) {
           variable_rotation_velocity_coefficient(0, j) = -rotation_angular_velocity * rotated_offset(1);

@@ -30,7 +30,6 @@ inline constexpr Real kRealMin{std::numeric_limits<Real>::min()};
 inline constexpr Real kRealMax{std::numeric_limits<Real>::max()};
 inline constexpr Real kRealEpsilon{std::numeric_limits<Real>::epsilon()};
 inline constexpr Real kRealTolerance{std::numeric_limits<Real>::epsilon() * 100.0_r};
-inline constexpr int kRealSignificantDigits{std::numeric_limits<Real>::digits10};
 
 inline constexpr Real kBR2StabilizationMultiplier{1.0_r};
 

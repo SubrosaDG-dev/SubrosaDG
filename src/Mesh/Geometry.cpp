@@ -27,38 +27,6 @@
 namespace SubrosaDG {
 
 template <typename VolumeElementTrait>
-template <typename... AdjacencyElementMesh>
-inline void VolumeElementMesh<VolumeElementTrait>::computeVolumeElementCharacteristicLength(
-    const AdjacencyElementMesh&... adjacency_element_mesh) {
-  this->characteristic_length_.setZero();
-  const auto add_boundary_measure = [&](const auto& adjacency_mesh) {
-    for (Isize i = 0; i < adjacency_mesh.number_; i++) {
-      const Real measure = adjacency_mesh.jacobian_determinant_multiply_weight_(i).sum();
-      const AdjacencyParent& left_parent = adjacency_mesh.left_parent_(i);
-      if (left_parent.gmsh_type_ == VolumeElementTrait::kGmshTypeNumber) {
-        this->characteristic_length_(left_parent.index_) += measure;
-      }
-      if (i < adjacency_mesh.interior_number_) {
-        const AdjacencyParent& right_parent = adjacency_mesh.right_parent_(i);
-        if (right_parent.gmsh_type_ == VolumeElementTrait::kGmshTypeNumber) {
-          this->characteristic_length_(right_parent.index_) += measure;
-        }
-      }
-    }
-  };
-  (add_boundary_measure(adjacency_element_mesh), ...);
-  tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
-    for (Isize i = range.begin(); i != range.end(); i++) {
-      const Real volume = this->jacobian_determinant_multiply_weight_(i).sum();
-      const Real boundary_measure = this->characteristic_length_(i);
-      // h = 2*d*V/S is an equivalent diameter, not a general polyhedron's exact insphere diameter.
-      // In 1D the two endpoint measures sum to 2. Rigid rotation preserves V, S, and h.
-      this->characteristic_length_(i) = 2.0_r * VolumeElementTrait::kDimension * volume / boundary_measure;
-    }
-  });
-}
-
-template <typename VolumeElementTrait>
 inline void VolumeElementMesh<VolumeElementTrait>::computeVolumeElementQuadratureNodeCoordinate() {
   tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
@@ -72,9 +40,6 @@ inline void VolumeElementMesh<VolumeElementTrait>::computeVolumeElementQuadratur
 
 template <typename VolumeElementTrait>
 inline void VolumeElementMesh<VolumeElementTrait>::computeVolumeElementJacobian() {
-  if (this->number_ == 0) {
-    return;
-  }
   tbb::parallel_for(tbb::blocked_range<Isize>(0, this->number_), [&](const tbb::blocked_range<Isize>& range) -> void {
     for (Isize i = range.begin(); i != range.end(); i++) {
       Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension> jacobian;

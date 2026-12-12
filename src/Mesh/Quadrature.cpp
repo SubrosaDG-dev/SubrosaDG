@@ -22,7 +22,6 @@
 
 #include "Mesh/Polynomial.cpp"
 #include "Utils/BasicDataType.cpp"
-#include "Utils/Transformation.cpp"
 
 namespace SubrosaDG {
 
@@ -106,15 +105,6 @@ struct ElementQuadrature {
       }
       this->quadrature_weight_(i) = static_cast<Real>(weights[static_cast<Usize>(i)]);
     }
-  }
-};
-
-template <typename ElementTrait>
-struct ElementQuadratureDevice {
-  Device::Vector<Real, ElementTrait::kQuadratureNumber> quadrature_weight_;
-
-  void transferElementQuadratureToDevice(const ElementQuadrature<ElementTrait>& element_quadrature) {
-    Utils::transferToDevice(element_quadrature.quadrature_weight_, this->quadrature_weight_);
   }
 };
 

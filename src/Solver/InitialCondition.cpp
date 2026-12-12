@@ -137,9 +137,6 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::tr
   this->number_ = volume_element_solver.number_;
   this->static_number_ = volume_element_solver.static_number_;
   this->rotate_number_ = volume_element_solver.rotate_number_;
-  if (this->number_ == 0) {
-    return;
-  }
   // VolumeElementSolverBase
   this->variable_basis_function_coefficient_last_.resize(this->number_);
   this->variable_basis_function_coefficient_.resize(this->number_);
@@ -170,7 +167,6 @@ inline void AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::in
   this->interior_number_ = adjacency_element_mesh.interior_number_;
   this->boundary_number_ = adjacency_element_mesh.boundary_number_;
   this->interface_number_ = adjacency_element_mesh.interface_number_;
-  this->static_number_ = adjacency_element_mesh.static_number_;
   this->interior_static_number_ = adjacency_element_mesh.interior_static_number_;
   this->boundary_static_number_ = adjacency_element_mesh.boundary_static_number_;
   this->rotate_number_ = adjacency_element_mesh.rotate_number_;
@@ -192,7 +188,6 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::transfer
   this->interior_number_ = adjacency_element_solver.interior_number_;
   this->boundary_number_ = adjacency_element_solver.boundary_number_;
   this->interface_number_ = adjacency_element_solver.interface_number_;
-  this->static_number_ = adjacency_element_solver.static_number_;
   this->interior_static_number_ = adjacency_element_solver.interior_static_number_;
   this->boundary_static_number_ = adjacency_element_solver.boundary_static_number_;
   this->rotate_number_ = adjacency_element_solver.rotate_number_;

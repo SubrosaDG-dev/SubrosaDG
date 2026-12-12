@@ -97,7 +97,9 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::writeVol
 template <typename SimulationControl>
 inline void Solver<SimulationControl>::writeRawBinary(const std::filesystem::path& raw_binary_path, const Real time,
                                                       const Real delta_time) {
-  this->write_raw_binary_future_.get();
+  if (this->write_raw_binary_future_.valid()) {
+    this->write_raw_binary_future_.get();
+  }
   this->raw_binary_ss_.clear();
   // The mesh and polynomial order fix the payload size for every frame in this solve.
   this->raw_binary_ss_.seekp(0, std::ios::beg);

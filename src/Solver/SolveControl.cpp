@@ -385,7 +385,7 @@ struct VolumeElementSolverDevice : VolumeElementSolverDataDevice<VolumeElementTr
   inline void copyVolumeElementBasisFunctionCoefficient();
 
   inline void rotateVolumeElementMesh(
-      VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
+      const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
       const Device::Vector<Real, SimulationControl::kDimension>& rotation_center,
       [[maybe_unused]] const Device::Vector<Real, 3>& rotation_axis, /*const*/ Real rotation_angular_velocity,
       const Device::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& rotation_matrix);
@@ -472,7 +472,6 @@ struct AdjacencyElementSolver : AdjacencyElementSolverData<AdjacencyElementTrait
   Isize boundary_number_{0};
   Isize interface_number_{0};
 
-  Isize static_number_{0};
   Isize interior_static_number_{0};
   Isize boundary_static_number_{0};
 
@@ -851,7 +850,6 @@ struct AdjacencyElementSolverDevice : AdjacencyElementSolverDataDevice<Adjacency
   Isize boundary_number_{0};
   Isize interface_number_{0};
 
-  Isize static_number_{0};
   Isize interior_static_number_{0};
   Isize boundary_static_number_{0};
 
