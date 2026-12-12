@@ -46,6 +46,7 @@
 \linespread{1.5}
 
 \setlength\parindent{0em}
+\setlength{\emergencystretch}{1.5em}
 
 \title{\textbf{\stencil@value@name}}
 \author{}
@@ -55,6 +56,8 @@
 
 \RequirePackage{booktabs}
 
+\RequirePackage[tableposition=top,skip=6pt]{caption}
+
 \RequirePackage{enumerate}
 
 \RequirePackage{graphicx}
@@ -62,7 +65,10 @@
 \RequirePackage{float}
 
 \RequirePackage{tikz}
+\usetikzlibrary{arrows.meta,calc,positioning,patterns,decorations.pathreplacing,fit,backgrounds}
 \RequirePackage{pgfplots}
+
+\newcommand{\codebreak}{\allowbreak}
 
 \RequirePackage{algorithm2e}
 
