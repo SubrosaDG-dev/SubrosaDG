@@ -27,8 +27,10 @@ git_local_changes(GIT_CHANGE)
 subrosa_dg_extract_version()
 set(SUBROSA_DG_VERSION_STRING "${SUBROSA_DG_VERSION} - ${SHORT_SHA1} - ${GIT_CHANGE}")
 
-# set option for develop build
+# set build and floating-point options
 option(SUBROSA_DG_DEVELOP "Build SubrosaDG in Develop" OFF)
+option(SUBROSA_DG_SINGLE_PRECISION "Use single precision for SubrosaDG" OFF)
+option(SUBROSA_DG_GPU_FAST_MATH "Enable fast math for GPU kernels in Release builds" OFF)
 
 # set option for gpu vendor
 option(SUBROSA_DG_SYCL "Build SubrosaDG with SYCL" OFF)
@@ -45,10 +47,10 @@ endif()
 option(SUBROSA_DG_BUILD_EXAMPLES "Build SubrosaDG example cases" OFF)
 option(SUBROSA_DG_BUILD_DOCS "Build SubrosaDG document" OFF)
 
-# message error if not fedora
+# check supported Linux distributions
 cmake_host_system_information(RESULT DISTRO_ID QUERY DISTRIB_ID)
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL Linux AND NOT DISTRO_ID STREQUAL fedora)
-    message(FATAL_ERROR "SubrosaDG requires Fedora to compile.")
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL Linux AND NOT (DISTRO_ID STREQUAL ubuntu OR DISTRO_ID STREQUAL fedora))
+    message(FATAL_ERROR "SubrosaDG requires Ubuntu or Fedora to compile on Linux.")
 endif()
 
 # message error if build in source dir
@@ -179,13 +181,16 @@ set(SUBROSA_DG_FLAGS)
 string(APPEND SUBROSA_DG_DEBUG_FLAGS "-Wall -Wshadow -Wextra -Wconversion -Wdocumentation -Wno-narrowing ")
 string(APPEND SUBROSA_DG_RELEASE_FLAGS "-march=native ")
 
-# add device compilation flags
+# GPU presets supply the architecture. Keep defaults for builds configured without a preset.
 if(SUBROSA_DG_SYCL)
-    set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=intel_gpu_bmg_g21 ")
+    set(SUBROSA_DG_SYCL_ARCH "bmg_g21" CACHE STRING "Intel GPU architecture")
+    set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=intel_gpu_${SUBROSA_DG_SYCL_ARCH} ")
 elseif(SUBROSA_DG_CUDA)
-    set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=nvidia_gpu_sm_89 ")
+    set(SUBROSA_DG_CUDA_ARCH "sm_89" CACHE STRING "NVIDIA GPU architecture")
+    set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=nvidia_gpu_${SUBROSA_DG_CUDA_ARCH} ")
 elseif(SUBROSA_DG_ROCM)
-    set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=amd_gpu_gfx1010 \
+    set(SUBROSA_DG_ROCM_ARCH "gfx1010" CACHE STRING "AMD GPU architecture")
+    set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=amd_gpu_${SUBROSA_DG_ROCM_ARCH} \
         --rocm-device-lib-path=/usr/lib64/rocm/llvm/lib/clang/20/amdgcn/bitcode ")
 else()
     set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=spir64_x86_64 ")
@@ -200,6 +205,11 @@ set(SUBROSA_DG_FLAGS "$<$<CONFIG:Debug>:${SUBROSA_DG_DEBUG_FLAGS}> $<$<CONFIG:Re
     -Wno-return-type")
 string(REPLACE " " ";" SUBROSA_DG_FLAGS ${SUBROSA_DG_FLAGS})
 list(APPEND SUBROSA_DG_COMPILE_OPTIONS ${SUBROSA_DG_FLAGS})
+if(SUBROSA_DG_GPU_FAST_MATH AND (SUBROSA_DG_SYCL OR SUBROSA_DG_CUDA OR SUBROSA_DG_ROCM))
+    # Keep NaN and infinity checks valid when enabling device-side fast math.
+    list(APPEND SUBROSA_DG_COMPILE_OPTIONS
+        "$<$<CONFIG:Release>:SHELL:-Xsycl-target-frontend -ffast-math -Xsycl-target-frontend -fno-finite-math-only>")
+endif()
 
 # set link options
 string(REPLACE " " ";" SUBROSA_DG_DEVICE_FLAGS ${SUBROSA_DG_DEVICE_FLAGS})
@@ -258,6 +268,7 @@ endif()
 # set compilation definitions
 foreach(SUBROSA_DG_OPTION IN ITEMS
     SUBROSA_DG_DEVELOP
+    SUBROSA_DG_SINGLE_PRECISION
     SUBROSA_DG_GPU)
     if(${SUBROSA_DG_OPTION})
         list(APPEND SUBROSA_DG_COMPILE_DEFINITIONS ${SUBROSA_DG_OPTION})

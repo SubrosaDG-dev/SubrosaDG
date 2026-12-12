@@ -87,6 +87,7 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
                 "SUBROSA_DG_SYCL": true,
+                "SUBROSA_DG_SYCL_ARCH": "bmg_g21",
                 "SUBROSA_DG_BUILD_EXAMPLES": true
             }
         },
@@ -98,6 +99,7 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
                 "SUBROSA_DG_CUDA": true,
+                "SUBROSA_DG_CUDA_ARCH": "sm_89",
                 "SUBROSA_DG_BUILD_EXAMPLES": true
             }
         },
@@ -109,6 +111,7 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
                 "SUBROSA_DG_ROCM": true,
+                "SUBROSA_DG_ROCM_ARCH": "gfx1010",
                 "SUBROSA_DG_BUILD_EXAMPLES": true
             }
         },
