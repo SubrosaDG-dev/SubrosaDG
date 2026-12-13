@@ -12,10 +12,10 @@
 
 namespace SubrosaDG {
 
-// Illustrative air properties for the laminar solver; the reference paper uses SST URANS.
+// Laminar showcase with a reduced acoustic speed. The reference paper uses SST URANS.
 struct PhysicalModelData {
   // EquationOfState
-  static constexpr double kReferenceSoundSpeed = 340.0;
+  static constexpr double kReferenceSoundSpeed = 120.0;
   static constexpr double kReferenceDensity = 1.225;
 
   // ThermodynamicModel
@@ -47,7 +47,7 @@ inline constexpr SubrosaDG::Real kZeroPressureDensity =
     static_cast<SubrosaDG::Real>(0.99 * SubrosaDG::PhysicalModelData::kReferenceDensity);
 
 using SimulationControl = SubrosaDG::SimulationControl<
-    SubrosaDG::SolveControl<SubrosaDG::DimensionEnum::D2, SubrosaDG::PolynomialOrderEnum::P1,
+    SubrosaDG::SolveControl<SubrosaDG::DimensionEnum::D2, SubrosaDG::PolynomialOrderEnum::P4,
                             SubrosaDG::BoundaryTimeEnum::Steady, SubrosaDG::SourceTermEnum::None>,
     SubrosaDG::NumericalControl<SubrosaDG::MeshModelEnum::TriangleQuadrangle, SubrosaDG::InitialConditionEnum::Function,
                                 SubrosaDG::TimeIntegrationEnum::SSPRK3>,
@@ -87,12 +87,12 @@ int main(int argc, char* argv[]) {
   system.template addBoundaryCondition<SubrosaDG::BoundaryConditionEnum::AdiabaticNonSlipWall>(4);
   system.template addVolumeCondition<SubrosaDG::InteriorConditionEnum::Static>(5);
   system.template addVolumeCondition<SubrosaDG::InteriorConditionEnum::Rotate>(6);
+  system.setTimeIntegration(0.8_r, {0, 100});
+  system.setViewConfig(kExampleDirectory, kExampleName, -1);
   system.synchronize();
   if (mesh_only) {
     return EXIT_SUCCESS;
   }
-  system.setTimeIntegration(0.5_r);
-  system.setViewConfig(kExampleDirectory, kExampleName);
   system.addViewVariable({SubrosaDG::ViewVariableEnum::Density, SubrosaDG::ViewVariableEnum::Velocity,
                           SubrosaDG::ViewVariableEnum::Pressure, SubrosaDG::ViewVariableEnum::Vorticity});
   system.solve();
@@ -101,29 +101,29 @@ int main(int argc, char* argv[]) {
 }
 
 void generateMesh(const std::filesystem::path& mesh_file_path) {
-  // Onel et al. (2025), doi:10.1002/cpe.8353, Table 2, Figure 2 and Mesh-B in Table 3.
+  // Geometry from Onel et al. (2025), doi:10.1002/cpe.8353, Table 2 and Figure 2. Mesh adapted for high-order DG.
   // All lengths are in metres. The shaft and struts are absent from the paper's 2D geometry.
   constexpr double kRotorDiameter = 2.0 * kRotorRadius;
   constexpr double kInterfaceRadius = 1.5 * kRotorRadius;
   constexpr double kInletDistance = 40.0 * kRotorDiameter;
   constexpr double kOutletDistance = 100.0 * kRotorDiameter;
   constexpr double kLateralDistance = 30.0 * kRotorDiameter;
-  constexpr int kInterfaceCells = 664;
-  constexpr int kAirfoilNodes = 480;
+  constexpr int kInterfaceCells = 160;
+  constexpr int kAirfoilCellsPerSide = 60;
   constexpr int kProfileSamples = 100;
-  constexpr double kFirstLayerHeight = 5.0e-5;
+  constexpr double kFirstLayerHeight = 8.0e-4;
   constexpr double kLayerGrowth = 1.2;
-  constexpr int kLayerCount = 13;
+  constexpr int kLayerCount = 7;
   // Zero pitch, quarter-chord mounting and zero initial azimuth are explicit geometry assumptions.
   // At zero azimuth blade 1 is above the centre, with its leading edge pointing to the left.
   constexpr double kMountingChordFraction = 0.25;
   constexpr double kInitialAzimuth = 0.0;
-  // The paper specifies wake sizes but not its exact extent; expose the latter as mesh choices.
+  // Retain the near wake and coarsen the far field outside the showcase viewport.
   constexpr double kWakeLength = 10.0 * kRotorDiameter;
   constexpr double kWakeEndHalfWidth = 1.5 * kRotorDiameter;
-  constexpr double kWakeEndSize = 0.1205;
-  constexpr double kFarfieldSize = 2.0 * kRotorDiameter;
-  constexpr double kSizeGrowth = 0.15;
+  constexpr double kWakeEndSize = 0.25;
+  constexpr double kFarfieldSize = 4.0 * kRotorDiameter;
+  constexpr double kSizeGrowth = 0.20;
   const double interface_size = 2.0 * std::numbers::pi_v<double> * kInterfaceRadius / kInterfaceCells;
   const double layer_thickness = kFirstLayerHeight * (std::pow(kLayerGrowth, kLayerCount) - 1.0) / (kLayerGrowth - 1.0);
 
@@ -189,10 +189,10 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
       physical_group_tag[3].emplace_back(curve_tag);
       blade_curve_tag.emplace_back(curve_tag);
     }
-    // 239 + 239 + 2 segments give 480 distinct surface nodes per blade at P1.
-    gmsh::model::geo::mesh::setTransfiniteCurve(upper_curve_tag, kAirfoilNodes / 2, "Bump", 0.2);
-    gmsh::model::geo::mesh::setTransfiniteCurve(lower_curve_tag, kAirfoilNodes / 2, "Bump", 0.2);
-    gmsh::model::geo::mesh::setTransfiniteCurve(trailing_curve_tag, 3);
+    gmsh::model::geo::mesh::setTransfiniteCurve(upper_curve_tag, kAirfoilCellsPerSide + 1, "Bump", 0.2);
+    gmsh::model::geo::mesh::setTransfiniteCurve(lower_curve_tag, kAirfoilCellsPerSide + 1, "Bump", 0.2);
+    // A single 0.93 mm trailing-edge segment matches the first layer height.
+    gmsh::model::geo::mesh::setTransfiniteCurve(trailing_curve_tag, 2);
   }
   const int farfield_loop_tag = gmsh::model::geo::addCurveLoop(
       {farfield_curve_tag(0), farfield_curve_tag(1), farfield_curve_tag(2), farfield_curve_tag(3)});
@@ -233,7 +233,8 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   gmsh::model::mesh::field::setNumber(boundary_layer_field_tag, "Thickness", layer_thickness * (1.0 + 1.0e-8));
   gmsh::model::mesh::field::setNumber(boundary_layer_field_tag, "Quads", 1);
   gmsh::model::mesh::field::setNumbers(boundary_layer_field_tag, "FanPointsList", trailing_edge_point_tag);
-  gmsh::model::mesh::field::setNumbers(boundary_layer_field_tag, "FanPointsSizesList", {5, 5, 5, 5, 5, 5});
+  // Keep the corner fans coarse to avoid tiny triangles limiting the explicit time step.
+  gmsh::model::mesh::field::setNumbers(boundary_layer_field_tag, "FanPointsSizesList", {1, 1, 1, 1, 1, 1});
   gmsh::model::mesh::field::setAsBoundaryLayer(boundary_layer_field_tag);
   gmsh::option::setNumber("Mesh.MeshSizeExtendFromBoundary", 0);
   gmsh::option::setNumber("Mesh.MeshSizeFromPoints", 0);

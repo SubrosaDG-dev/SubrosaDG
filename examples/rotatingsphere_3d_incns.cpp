@@ -44,7 +44,7 @@ inline constexpr SubrosaDG::Real kAngularVelocity =
     kRotationRate * kInflowVelocity / static_cast<SubrosaDG::Real>(kSphereRadius);
 
 using SimulationControl = SubrosaDG::SimulationControl<
-    SubrosaDG::SolveControl<SubrosaDG::DimensionEnum::D3, SubrosaDG::PolynomialOrderEnum::P1,
+    SubrosaDG::SolveControl<SubrosaDG::DimensionEnum::D3, SubrosaDG::PolynomialOrderEnum::P3,
                             SubrosaDG::BoundaryTimeEnum::Steady, SubrosaDG::SourceTermEnum::None>,
     SubrosaDG::NumericalControl<SubrosaDG::MeshModelEnum::Hexahedron, SubrosaDG::InitialConditionEnum::Function,
                                 SubrosaDG::TimeIntegrationEnum::SSPRK3>,
@@ -83,7 +83,7 @@ int main(int argc, char* argv[]) {
   system.template addBoundaryCondition<SubrosaDG::BoundaryConditionEnum::AdiabaticNonSlipWall>(2);
   system.template addVolumeCondition<SubrosaDG::InteriorConditionEnum::Static>(3);
   system.template addVolumeCondition<SubrosaDG::InteriorConditionEnum::Rotate>(4);
-  system.setTimeIntegration(0.8_r);
+  system.setTimeIntegration(1.0_r);
   system.setViewConfig(kExampleDirectory, kExampleName);
   system.addViewVariable({SubrosaDG::ViewVariableEnum::Density, SubrosaDG::ViewVariableEnum::Velocity,
                           SubrosaDG::ViewVariableEnum::Pressure, SubrosaDG::ViewVariableEnum::MachNumber,
@@ -106,7 +106,7 @@ void generateGeometry() {
   constexpr int kAxialCells = 11;
   constexpr int kSphereRadialCells = 7;
   constexpr double kFarfieldProgression = 1.3;
-  constexpr double kSphereRadialProgression = 1.2;
+  constexpr double kSphereRadialProgression = 1.1;
   Eigen::Matrix<int, 4, 2, Eigen::RowMajor> point_direction;
   // clang-format off
   point_direction << -1, -1,
