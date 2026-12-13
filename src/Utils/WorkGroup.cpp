@@ -16,8 +16,9 @@
 #include <cstddef>
 #include <sycl/sycl.hpp>
 
+#include "Cmake.cpp"
 #include "Utils/BasicDataType.cpp"
-#include "Utils/Constant.cpp"
+#include "Utils/MatrixDevice.cpp"
 
 namespace SubrosaDG::Device {
 
@@ -53,17 +54,48 @@ struct ElementWorkGroup {
   }
 
   [[nodiscard]] static sycl::nd_range<1> getNdRange(const Isize element_number) {
-    const std::size_t group_count = static_cast<std::size_t>((element_number + kElementBlock - 1) / kElementBlock);
+    const auto group_count = static_cast<std::size_t>((element_number + kElementBlock - 1) / kElementBlock);
     return {sycl::range<1>{group_count * static_cast<std::size_t>(kWorkGroupSize)},
             sycl::range<1>{static_cast<std::size_t>(kWorkGroupSize)}};
   }
 };
 
+// NOLINTBEGIN(readability-identifier-naming)
+inline constexpr Usize KiB{1024};
+// NOLINTEND(readability-identifier-naming)
+inline constexpr Usize kElementBlockSharedMemoryBudget{32 * KiB};
+
+// Keep P3 element blocking at 32 KiB while letting high-SMEM GPUs use wider gradient batches for P4/P5
+// (104 KiB covers P5 Hexahedron 3D NS batches: 15 * 216 * 4 * 8 = 103,680 bytes).
+consteval Usize getGradientBatchSharedMemoryBudget() {
+#if defined(SUBROSA_DG_GPU) && !defined(SUBROSA_DG_DEVELOP)
+  if constexpr (kDeviceMaxSharedMemoryBytes >= 104 * KiB) {
+    return 104 * KiB;
+  } else if constexpr (kDeviceMaxSharedMemoryBytes >= 64 * KiB) {
+    return 64 * KiB;
+  } else {
+    return 32 * KiB;
+  }
+#else   // defined(SUBROSA_DG_GPU) && !defined(SUBROSA_DG_DEVELOP)
+  return 32 * KiB;
+#endif  // defined(SUBROSA_DG_GPU) && !defined(SUBROSA_DG_DEVELOP)
+}
+
+inline constexpr Usize kGradientBatchSharedMemoryBudget{getGradientBatchSharedMemoryBudget()};
+
+static_assert(kDeviceMaxSharedMemoryBytes >= kElementBlockSharedMemoryBudget,
+              "kDeviceMaxSharedMemoryBytes must be at least kElementBlockSharedMemoryBudget.");
+static_assert(kGradientBatchSharedMemoryBudget <= kDeviceMaxSharedMemoryBytes,
+              "kGradientBatchSharedMemoryBudget exceeds kDeviceMaxSharedMemoryBytes.");
+
 template <int BasisFunctionNumber, int SharedRows = 0, int SharedCols = BasisFunctionNumber>
 consteval int getVolumeElementBlock() {
-  if constexpr (SharedRows > 0 && BasisFunctionNumber <= 64 &&
-                static_cast<Usize>(SharedRows * SharedCols * 8) * sizeof(Real) <= kSharedMemoryBudget) {
-    return 8;
+  if constexpr (SharedRows > 0 && BasisFunctionNumber <= 64) {
+    if constexpr (SharedMatrix<Real, SharedRows, SharedCols, 8>::kBufferBytes <= kElementBlockSharedMemoryBudget) {
+      return 8;
+    } else {
+      return 4;
+    }
   } else {
     return 4;
   }
@@ -75,12 +107,14 @@ using VolumeWorkGroup = ElementWorkGroup<getVolumeElementBlock<BasisFunctionNumb
 
 template <int ConservedNumber, int Dimension, int Cols, int ElementBlock>
 consteval int getGradientBatchSize() {
-  constexpr Usize kRowBytes = static_cast<Usize>(Cols * ElementBlock) * sizeof(Real);
-  if constexpr (static_cast<Usize>(ConservedNumber * Dimension) * kRowBytes <= kSharedMemoryBudget) {
+  if constexpr (SharedMatrix<Real, ConservedNumber * Dimension, Cols, ElementBlock>::kBufferBytes <=
+                kGradientBatchSharedMemoryBudget) {
     return ConservedNumber * Dimension;
-  } else if constexpr (static_cast<Usize>(ConservedNumber) * kRowBytes <= kSharedMemoryBudget) {
+  } else if constexpr (SharedMatrix<Real, ConservedNumber, Cols, ElementBlock>::kBufferBytes <=
+                       kGradientBatchSharedMemoryBudget) {
     return ConservedNumber;
-  } else if constexpr (static_cast<Usize>(Dimension) * kRowBytes <= kSharedMemoryBudget) {
+  } else if constexpr (SharedMatrix<Real, Dimension, Cols, ElementBlock>::kBufferBytes <=
+                       kGradientBatchSharedMemoryBudget) {
     return Dimension;
   } else {
     return 1;

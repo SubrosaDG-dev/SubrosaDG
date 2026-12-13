@@ -19,6 +19,7 @@
 #include <array>
 #include <sycl/sycl.hpp>
 
+#include "Cmake.cpp"
 #include "Mesh/ReadControl.cpp"
 #include "Solver/ConvectiveFlux.cpp"
 #include "Solver/SimulationControl.cpp"
@@ -386,6 +387,8 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
                                                WorkGroup::kElementBlock>;
   using SharedJacobian = Device::SharedMatrix<Real, SimulationControl::kDimension * SimulationControl::kDimension,
                                               kQuadratureTile, WorkGroup::kElementBlock>;
+  static_assert(SharedConserved::kBufferBytes + SharedJacobian::kBufferBytes <= kDeviceMaxSharedMemoryBytes,
+                "computeVolumeElementGradientQuadrature shared memory exceeds kDeviceMaxSharedMemoryBytes.");
   const Isize element_number = this->number_;
   const Device::DenseMatrixView<const Real, VolumeElementTrait::kQuadratureNumber,
                                 VolumeElementTrait::kBasisFunctionNumber>

@@ -405,6 +405,7 @@ inline void addAdjacencyQuadratureProjectionToShared(
         adjacency_quadrature_array,
     const Isize component_base,
     Device::SharedMatrix<Real, BatchSize, VolumeElementTrait::kBasisFunctionNumber, ElementBlock>& shared_residual) {
+#pragma clang loop unroll(disable)
   for (Usize face = 0; face < VolumeElementTrait::kAdjacencyNumber; face++) {
     const Isize quadrature_start = VolumeElementTrait::kAdjacencyQuadratureSequence[face];
     const Isize quadrature_number = VolumeElementTrait::kPerAdjacencyQuadratureNumber[face];
@@ -414,28 +415,25 @@ inline void addAdjacencyQuadratureProjectionToShared(
     if (work_item.isValid()) {
       const Device::MatrixView<const Real, ComponentCount, VolumeElementTrait::kAllAdjacencyQuadratureNumber>
           adjacency_quadrature = adjacency_quadrature_array.view(work_item.element_index_, element_number);
-      for (Isize face_node = work_item.local_thread_; face_node < node_number; face_node += ThreadPerElement) {
+      // Flatten (local_component, face_node) with face_node innermost so threads in a warp share local_component and
+      // broadcast-coalesce SoA adjacency_quadrature reads; each (local_component, basis_index) is unique per face.
+      const Isize total_entries = BatchSize * node_number;
+      for (Isize entry = work_item.local_thread_; entry < total_entries; entry += ThreadPerElement) {
+        const Isize local_component = entry / node_number;
+        const Isize face_node = entry % node_number;
         const Isize basis_index =
             VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_start + face_node)];
         const Isize value_start = basis_start + face_node * quadrature_number;
-        Device::StaticVector<Real, BatchSize> face_sums;
-        face_sums.setZero();
+        Real face_sum = 0.0_r;
+#pragma clang loop unroll(disable)
         for (Isize quadrature_index = 0; quadrature_index < quadrature_number; quadrature_index++) {
-          const Real basis_value = nodal_adjacency_basis_function(value_start + quadrature_index);
-#pragma unroll
-          for (Isize local_component = 0; local_component < BatchSize; local_component++) {
-            face_sums(local_component) +=
-                adjacency_quadrature(component_base + local_component, quadrature_start + quadrature_index) *
-                basis_value;
-          }
+          face_sum += adjacency_quadrature(component_base + local_component, quadrature_start + quadrature_index) *
+                      nodal_adjacency_basis_function(value_start + quadrature_index);
         }
-#pragma unroll
-        for (Isize local_component = 0; local_component < BatchSize; local_component++) {
-          if constexpr (IsSubtract) {
-            shared_residual(local_component, basis_index) -= face_sums(local_component);
-          } else {
-            shared_residual(local_component, basis_index) += face_sums(local_component);
-          }
+        if constexpr (IsSubtract) {
+          shared_residual(local_component, basis_index) -= face_sum;
+        } else {
+          shared_residual(local_component, basis_index) += face_sum;
         }
       }
     }
@@ -1214,7 +1212,6 @@ inline void SolverDevice<SimulationControl>::stepSolver(MeshDevice<SimulationCon
     this->computeAdjacencyQuadrature(mesh);
     this->updateBasisFunctionCoefficient(mesh, time_integration, i);
   }
-  queue.wait();
 }
 
 }  // namespace SubrosaDG

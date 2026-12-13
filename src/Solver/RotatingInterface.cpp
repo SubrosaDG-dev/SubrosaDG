@@ -16,8 +16,11 @@
 #include <oneapi/tbb.h>
 
 #include <Eigen/Core>
+#include <array>
 #include <sycl/sycl.hpp>
 
+#include "Mesh/InterfaceGeometry.cpp"
+#include "Mesh/Polynomial.cpp"
 #include "Mesh/ReadControl.cpp"
 #include "Solver/SolveControl.cpp"
 #include "Solver/ViscousFlux.cpp"
@@ -311,14 +314,13 @@ inline void AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::up
           for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
             adjacency_quadrature_node_coordinate =
                 adjacency_element_mesh.quadrature_node_coordinate_(element_index).col(j);
-            const Isize interface_opposite_element_index =
-                adjacency_element_mesh.getAdjacencyOppositeElementIndexFromGlobalCoordinate(
-                    solver.rotation_center_, solver.rotation_matrix_, adjacency_quadrature_node_coordinate, i);
+            Isize interface_opposite_element_index = -1;
+            adjacency_element_mesh.resolveAdjacencyOppositeElement(
+                solver.rotation_center_, solver.rotation_matrix_, adjacency_quadrature_node_coordinate, i,
+                interface_opposite_element_index, interface_basis_function);
             adjacency_element_mesh.interface_opposite_element_index_(i)(j) = interface_opposite_element_index;
             const AdjacencyParent& interface_parent =
                 adjacency_element_mesh.left_parent_(interface_opposite_element_index);
-            adjacency_element_mesh.computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
-                adjacency_quadrature_node_coordinate, interface_basis_function, interface_opposite_element_index);
             adjacency_element_mesh.interface_basis_function_(i).col(j) = interface_basis_function;
             dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
                 interface_parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
@@ -447,21 +449,30 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
       for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
         adjacency_quadrature_node_coordinate(m) = quadrature_node_coordinate(m, j);
       }
-      const Isize interface_element_index = lookup_view.getAdjacencyOppositeElementIndexFromGlobalCoordinate(
-          rotation_center_view, rotation_matrix_view, adjacency_quadrature_node_coordinate, i);
+      Isize interface_element_index = -1;
+      Device::StaticVector<Real, AdjacencyElementTrait::kDimension> local_coordinate;
+      lookup_view.resolveAdjacencyOppositeElement(rotation_center_view, rotation_matrix_view,
+                                                  adjacency_quadrature_node_coordinate, i, interface_element_index,
+                                                  local_coordinate);
       const Device::VectorView<Isize, AdjacencyElementTrait::kQuadratureNumber> interface_opposite_element_index =
           interface_opposite_element_index_array.view(i, total_interface_number);
       interface_opposite_element_index(j) = interface_element_index;
-      const AdjacencyParent& interface_parent = left_parent_array(interface_element_index);
-      Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber> interface_basis_function;
-      lookup_view.computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
-          adjacency_quadrature_node_coordinate, interface_basis_function, interface_element_index);
-      const Device::MatrixView<Real, AdjacencyElementTrait::kBasisFunctionNumber,
-                               AdjacencyElementTrait::kQuadratureNumber>
-          cached_interface_basis_function = interface_basis_function_array.view(i, total_interface_number);
-      for (Isize a = 0; a < AdjacencyElementTrait::kBasisFunctionNumber; a++) {
-        cached_interface_basis_function(a, j) = interface_basis_function(a);
+      std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_xi;
+      Lagrange<AdjacencyElementTrait::kPolynomialOrder>::value(local_coordinate(0), basis_xi);
+      [[maybe_unused]] std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_eta;
+      if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+        Lagrange<AdjacencyElementTrait::kPolynomialOrder>::value(local_coordinate(1), basis_eta);
       }
+      {
+        const Device::MatrixView<Real, AdjacencyElementTrait::kBasisFunctionNumber,
+                                 AdjacencyElementTrait::kQuadratureNumber>
+            cached_interface_basis_function = interface_basis_function_array.view(i, total_interface_number);
+#pragma clang loop unroll(disable)
+        for (Isize a = 0; a < AdjacencyElementTrait::kBasisFunctionNumber; a++) {
+          cached_interface_basis_function(a, j) = lookup_view.evaluateTensorBasisValue(basis_xi, basis_eta, a);
+        }
+      }
+      const AdjacencyParent& interface_parent = left_parent_array(interface_element_index);
       parent_pack.dispatch(
           interface_parent.gmsh_type_,
           [&]<typename VolumeElementTrait>(
@@ -478,8 +489,9 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
                     Device::Slice<1>::seqN(j));
             Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> conserved_sum;
             conserved_sum.setZero();
+#pragma clang loop unroll(disable)
             for (Isize a = 0; a < AdjacencyElementTrait::kBasisFunctionNumber; a++) {
-              const Real basis_value = interface_basis_function(a);
+              const Real basis_value = lookup_view.evaluateTensorBasisValue(basis_xi, basis_eta, a);
               const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_offset + a)];
 #pragma unroll
               for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {

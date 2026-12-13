@@ -21,7 +21,9 @@
 #include <vector>
 
 #include "Mesh/Polynomial.cpp"
+#include "Solver/SimulationControl.cpp"
 #include "Utils/BasicDataType.cpp"
+#include "Utils/Enum.cpp"
 
 namespace SubrosaDG {
 

@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "Mesh/BasisFunction.cpp"
+#include "Mesh/Polynomial.cpp"
 #include "Mesh/Quadrature.cpp"
 #include "Solver/SimulationControl.cpp"
 #include "Utils/BasicDataType.cpp"
@@ -285,6 +286,11 @@ struct VolumeElementMesh : ElementMesh<VolumeElementTrait>,
                Eigen::Dynamic, 1>
       jacobian_transpose_inverse_multiply_determinate_and_weight_initial_;
 
+  static inline void reorderVolumeElementIndicesByHilbert(
+      std::vector<std::size_t>& source_indices, const std::vector<std::size_t>& element_tags,
+      const std::vector<std::size_t>& node_tags,
+      const Eigen::Matrix<Real, VolumeElementTrait::kDimension, Eigen::Dynamic>& node_coordinate);
+
   inline void getVolumeElementMesh(
       const Eigen::Matrix<Real, VolumeElementTrait::kDimension, Eigen::Dynamic>& node_coordinate,
       MeshPhysical& physical);
@@ -398,7 +404,8 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
   Eigen::Array<Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAdjacencyNumber>,
                Eigen::Dynamic, 1>
       edge_normal_vector_;
-  Eigen::Array<Real, Eigen::Dynamic, 1> interface_theta_center_;
+  Eigen::Array<Real, Eigen::Dynamic, 1> interface_cos_theta_center_;
+  Eigen::Array<Real, Eigen::Dynamic, 1> interface_sin_theta_center_;
   Eigen::Array<Real, Eigen::Dynamic, 1> interface_cos_half_angle_;
   Eigen::Array<InterfaceSurfaceEnum, Eigen::Dynamic, 1> interface_surface_type_;
   InterfaceRotationFrame interface_rotation_frame_;
@@ -454,20 +461,24 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
       const Eigen::Vector<Real, 3>& rotation_axis);
 
-  [[nodiscard]] inline bool isOutsideAngularSpan(/*const*/ Real selection_theta,
+  [[nodiscard]] inline bool isOutsideAngularSpan(/*const*/ Real selection_cos_theta, /*const*/ Real selection_sin_theta,
                                                  /*const*/ Isize candidate_local_index) const;
 
-  [[nodiscard]] inline Isize getAdjacencyOppositeElementIndexFromGlobalCoordinate(
+  inline bool computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
+      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
+      Eigen::Vector<Real, AdjacencyElementTrait::kDimension>& local_coordinate, /*const*/ Isize element_index) const;
+
+  inline void evaluateAdjacencyElementBasisFunctionFromLocalCoordinate(
+      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension>& local_coordinate,
+      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value) const;
+
+  inline void resolveAdjacencyOppositeElement(
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
       const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension + 1>&
           rotation_matrix,
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      /*const*/ Isize interface_local_index) const;
-
-  inline bool computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
-      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value,
-      /*const*/ Isize element_index) const;
+      /*const*/ Isize interface_local_index, Isize& opposite_element_index,
+      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value) const;
 };
 
 struct AdjacencyRotateIndexViewDevice {
@@ -496,10 +507,7 @@ struct AdjacencyInterfaceLookupViewDevice {
   Isize interface_number_{0};
 
   Device::DenseMatrixView<const Isize, AdjacencyElementTrait::kDimension, AdjacencyElementTrait::kBasisFunctionNumber>
-      lagrange_monomial_;
-  Device::DenseMatrixView<const Real, AdjacencyElementTrait::kBasisFunctionNumber,
-                          AdjacencyElementTrait::kBasisFunctionNumber>
-      lagrange_coefficient_matrix_;
+      lagrange_tensor_index_;
   Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
       node_coordinate_;
   Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
@@ -510,7 +518,8 @@ struct AdjacencyInterfaceLookupViewDevice {
   Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1> vertical_vector_;
   Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAdjacencyNumber>
       edge_normal_vector_;
-  Device::ArrayView<const Real> interface_theta_center_;
+  Device::ArrayView<const Real> interface_cos_theta_center_;
+  Device::ArrayView<const Real> interface_sin_theta_center_;
   Device::ArrayView<const Real> interface_cos_half_angle_;
   Device::ArrayView<const InterfaceSurfaceEnum> interface_surface_type_;
   InterfaceRotationFrameDevice interface_rotation_frame_;
@@ -519,21 +528,28 @@ struct AdjacencyInterfaceLookupViewDevice {
   Device::ArrayView<const Isize> interface_candidate_offset_;
   Device::ArrayView<const Isize> interface_candidate_index_;
 
-  [[nodiscard]] inline bool isOutsideAngularSpan(/*const*/ Real selection_theta,
+  [[nodiscard]] inline bool isOutsideAngularSpan(/*const*/ Real selection_cos_theta, /*const*/ Real selection_sin_theta,
                                                  /*const*/ Isize candidate_local_index) const;
 
-  [[nodiscard]] inline Isize getAdjacencyOppositeElementIndexFromGlobalCoordinate(
+  inline bool computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
+      const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
+      Device::StaticVector<Real, AdjacencyElementTrait::kDimension>& local_coordinate,
+      /*const*/ Isize element_index) const;
+
+  [[nodiscard]] inline Real evaluateTensorBasisValue(
+      const std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber>& basis_xi,
+      [[maybe_unused]] const std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber>&
+          basis_eta,
+      /*const*/ Isize node_index) const;
+
+  inline void resolveAdjacencyOppositeElement(
       /*const*/ Device::DenseVectorView<const Real, AdjacencyElementTrait::kDimension + 1> rotation_center,
       /*const*/
       Device::DenseMatrixView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension + 1>
           rotation_matrix,
       const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      /*const*/ Isize interface_local_index) const;
-
-  inline bool computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
-      const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value,
-      /*const*/ Isize element_index) const;
+      /*const*/ Isize interface_local_index, Isize& opposite_element_index,
+      Device::StaticVector<Real, AdjacencyElementTrait::kDimension>& local_coordinate) const;
 };
 
 template <typename AdjacencyElementTrait>
@@ -578,7 +594,8 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
   Device::Array<Real, AdjacencyElementTrait::kDimension + 1> vertical_vector_;
   Device::Array<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAdjacencyNumber>
       edge_normal_vector_;
-  Device::Array<Real> interface_theta_center_;
+  Device::Array<Real> interface_cos_theta_center_;
+  Device::Array<Real> interface_sin_theta_center_;
   Device::Array<Real> interface_cos_half_angle_;
   Device::Array<InterfaceSurfaceEnum> interface_surface_type_;
   InterfaceRotationFrameDevice interface_rotation_frame_;
@@ -603,14 +620,14 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
         .interior_number_ = this->interior_number_,
         .boundary_number_ = this->boundary_number_,
         .interface_number_ = this->interface_number_,
-        .lagrange_monomial_ = this->lagrange_monomial_.view(),
-        .lagrange_coefficient_matrix_ = this->lagrange_coefficient_matrix_.view(),
+        .lagrange_tensor_index_ = this->lagrange_tensor_index_.view(),
         .node_coordinate_ = this->node_coordinate_.view(),
         .node_coordinate_initial_ = this->node_coordinate_initial_.view(),
         .center_node_coordinate_ = this->center_node_coordinate_.view(),
         .vertical_vector_ = this->vertical_vector_.view(),
         .edge_normal_vector_ = this->edge_normal_vector_.view(),
-        .interface_theta_center_ = this->interface_theta_center_.view(),
+        .interface_cos_theta_center_ = this->interface_cos_theta_center_.view(),
+        .interface_sin_theta_center_ = this->interface_sin_theta_center_.view(),
         .interface_cos_half_angle_ = this->interface_cos_half_angle_.view(),
         .interface_surface_type_ = this->interface_surface_type_.view(),
         .interface_rotation_frame_ = this->interface_rotation_frame_,
@@ -658,7 +675,8 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
     Utils::transferToDevice(adjacency_element_mesh.center_node_coordinate_, this->center_node_coordinate_);
     Utils::transferToDevice(adjacency_element_mesh.vertical_vector_, this->vertical_vector_);
     Utils::transferToDevice(adjacency_element_mesh.edge_normal_vector_, this->edge_normal_vector_);
-    Utils::transferToDevice(adjacency_element_mesh.interface_theta_center_, this->interface_theta_center_);
+    Utils::transferToDevice(adjacency_element_mesh.interface_cos_theta_center_, this->interface_cos_theta_center_);
+    Utils::transferToDevice(adjacency_element_mesh.interface_sin_theta_center_, this->interface_sin_theta_center_);
     Utils::transferToDevice(adjacency_element_mesh.interface_cos_half_angle_, this->interface_cos_half_angle_);
     Utils::transferToDevice(adjacency_element_mesh.interface_surface_type_, this->interface_surface_type_);
     this->interface_rotation_frame_.transferInterfaceRotationFrameToDevice(

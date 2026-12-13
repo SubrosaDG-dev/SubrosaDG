@@ -56,6 +56,11 @@ struct System {
   SolverDevice<SimulationControl> solver_device_;
 #endif  // SUBROSA_DG_GPU
 
+  void setMesh(const std::filesystem::path& mesh_file_path) {
+    this->command_line_.initializeMesh(mesh_file_path);
+    this->mesh_.initializeMesh(mesh_file_path);
+  }
+
   void setMesh(const std::filesystem::path& mesh_file_path,
                const std::function<void(const std::filesystem::path& mesh_file_path)>& generate_mesh_function)
     requires(SimulationControl::kInitialCondition == InitialConditionEnum::Function ||
@@ -238,6 +243,10 @@ struct System {
             this->time_integration_.delta_time_);
       }
     }
+#ifdef SUBROSA_DG_GPU
+    // Ensure queued device work finishes before reporting total solve wall time when the last step skips host reads.
+    queue.wait();
+#endif  // SUBROSA_DG_GPU
     if (this->solver_.write_raw_binary_future_.valid()) {
       this->solver_.write_raw_binary_future_.get();
     }

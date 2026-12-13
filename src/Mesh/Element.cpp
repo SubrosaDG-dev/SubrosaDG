@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <iterator>
 #include <magic_enum/magic_enum.hpp>
@@ -33,9 +34,59 @@
 #include "Solver/SimulationControl.cpp"
 #include "Utils/BasicDataType.cpp"
 #include "Utils/Concept.cpp"
+#include "Utils/Constant.cpp"
 #include "Utils/Enum.cpp"
 
 namespace SubrosaDG {
+
+template <int Dimension>
+struct HilbertCurve {
+  static constexpr Usize kDimension{static_cast<Usize>(Dimension)};
+  static constexpr int kBits{(Dimension == 3) ? 21 : 31};
+  static constexpr std::uint32_t kMaxQuantizedInteger{(std::uint32_t{1} << kBits) - 1U};
+  static constexpr double kMaxQuantizedCoordinate{static_cast<double>(kMaxQuantizedInteger)};
+
+  [[nodiscard]] static std::uint64_t encode(std::array<std::uint32_t, kDimension> coordinates) {
+    if constexpr (Dimension == 1) {
+      return static_cast<std::uint64_t>(coordinates[0]);
+    } else {
+      constexpr std::uint32_t kMaxBit{std::uint32_t{1} << (kBits - 1)};
+      // Skilling's AxestoTranspose transforms integer grid coordinates into transposed Hilbert bits.
+      for (std::uint32_t bit = kMaxBit; bit > 1U; bit >>= 1U) {
+        const std::uint32_t mask = bit - 1U;
+        for (Usize axis = 0; axis < kDimension; axis++) {
+          if ((coordinates[axis] & bit) != 0U) {
+            coordinates[0] ^= mask;
+          } else {
+            const std::uint32_t exchange = (coordinates[0] ^ coordinates[axis]) & mask;
+            coordinates[0] ^= exchange;
+            coordinates[axis] ^= exchange;
+          }
+        }
+      }
+      for (Usize axis = 1; axis < kDimension; axis++) {
+        coordinates[axis] ^= coordinates[axis - 1];
+      }
+      std::uint32_t gray_shift = 0U;
+      for (std::uint32_t bit = kMaxBit; bit > 1U; bit >>= 1U) {
+        if ((coordinates[kDimension - 1] & bit) != 0U) {
+          gray_shift ^= bit - 1U;
+        }
+      }
+      for (Usize axis = 0; axis < kDimension; axis++) {
+        coordinates[axis] ^= gray_shift;
+      }
+      std::uint64_t key{0};
+      for (int bit_index = kBits - 1; bit_index >= 0; bit_index--) {
+        const std::uint32_t shift = static_cast<std::uint32_t>(bit_index);
+        for (Usize axis = 0; axis < kDimension; axis++) {
+          key = (key << 1U) | static_cast<std::uint64_t>((coordinates[axis] >> shift) & 1U);
+        }
+      }
+      return key;
+    }
+  }
+};
 
 template <typename AdjacencyElementTrait, typename VolumeElementTrait>
 inline std::pair<Isize, Isize> getAdjacencyElmentParentAndSelfSequence(const Isize adjacency_number) {
@@ -549,6 +600,58 @@ inline void AdjacencyElementMeshSupplemental<AdjacencyElementTrait>::sortAdjacen
 }
 
 template <typename VolumeElementTrait>
+inline void VolumeElementMesh<VolumeElementTrait>::reorderVolumeElementIndicesByHilbert(
+    std::vector<std::size_t>& source_indices, const std::vector<std::size_t>& element_tags,
+    const std::vector<std::size_t>& node_tags,
+    const Eigen::Matrix<Real, VolumeElementTrait::kDimension, Eigen::Dynamic>& node_coordinate) {
+  if (source_indices.size() <= 1) {
+    return;
+  }
+  using Hilbert = HilbertCurve<VolumeElementTrait::kDimension>;
+  constexpr int kDimension = VolumeElementTrait::kDimension;
+  constexpr Real kInverseBasicNodeNumber = 1.0_r / static_cast<Real>(VolumeElementTrait::kBasicNodeNumber);
+
+  // Use only corner vertices (kBasicNodeNumber) so P1..P5 meshes of the same geometry produce the exact same order.
+  std::vector<Eigen::Vector<Real, kDimension>> centroids(source_indices.size());
+  Eigen::Vector<Real, kDimension> min_coordinate = Eigen::Vector<Real, kDimension>::Constant(kRealMax);
+  Eigen::Vector<Real, kDimension> max_coordinate = Eigen::Vector<Real, kDimension>::Constant(-kRealMax);
+  for (std::size_t k = 0; k < source_indices.size(); k++) {
+    const std::size_t source_index = source_indices[k];
+    Eigen::Vector<Real, kDimension> centroid = Eigen::Vector<Real, kDimension>::Zero();
+    for (Isize j = 0; j < VolumeElementTrait::kBasicNodeNumber; j++) {
+      const Isize node_tag =
+          static_cast<Isize>(node_tags[source_index * static_cast<std::size_t>(VolumeElementTrait::kAllNodeNumber) +
+                                       static_cast<std::size_t>(j)]);
+      centroid += node_coordinate.col(node_tag - 1);
+    }
+    centroid *= kInverseBasicNodeNumber;
+    centroids[k] = centroid;
+    min_coordinate = min_coordinate.cwiseMin(centroid);
+    max_coordinate = max_coordinate.cwiseMax(centroid);
+  }
+
+  std::vector<std::uint64_t> hilbert_keys(element_tags.size());
+  const Eigen::Vector<Real, kDimension> span = max_coordinate - min_coordinate;
+  for (std::size_t k = 0; k < source_indices.size(); k++) {
+    std::array<std::uint32_t, Hilbert::kDimension> quantized_coordinate{};
+    for (Isize axis = 0; axis < kDimension; axis++) {
+      if (span(axis) > 0.0_r) {
+        const double normalized = std::clamp(
+            static_cast<double>(centroids[k](axis) - min_coordinate(axis)) / static_cast<double>(span(axis)), 0.0, 1.0);
+        quantized_coordinate[static_cast<Usize>(axis)] = std::min(
+            static_cast<std::uint32_t>(normalized * Hilbert::kMaxQuantizedCoordinate), Hilbert::kMaxQuantizedInteger);
+      } else {
+        quantized_coordinate[static_cast<Usize>(axis)] = 0U;
+      }
+    }
+    hilbert_keys[source_indices[k]] = Hilbert::encode(quantized_coordinate);
+  }
+  std::ranges::sort(source_indices, {}, [&](const std::size_t source_index) -> std::pair<std::uint64_t, std::size_t> {
+    return {hilbert_keys[source_index], element_tags[source_index]};
+  });
+}
+
+template <typename VolumeElementTrait>
 inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
     const Eigen::Matrix<Real, VolumeElementTrait::kDimension, Eigen::Dynamic>& node_coordinate,
     MeshPhysical& physical) {
@@ -580,6 +683,8 @@ inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
       static_element_index.emplace_back(i);
     }
   }
+  reorderVolumeElementIndicesByHilbert(static_element_index, element_tags, node_tags, node_coordinate);
+  reorderVolumeElementIndicesByHilbert(rotate_element_index, element_tags, node_tags, node_coordinate);
   this->static_number_ = static_cast<Isize>(static_element_index.size());
   this->rotate_number_ = static_cast<Isize>(rotate_element_index.size());
   this->jacobian_transpose_inverse_multiply_determinate_and_weight_initial_.resize(this->rotate_number_);

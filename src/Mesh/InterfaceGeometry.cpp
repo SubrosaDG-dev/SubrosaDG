@@ -331,7 +331,8 @@ inline void AdjacencyElementInterfaceCandidateCache<AdjacencyElementTrait>::buil
   std::ranges::copy(candidate_index, mesh.interface_candidate_index_.data());
   for (Isize i = 0; i < 2 * mesh.interface_number_; i++) {
     const InterfaceElementRange& current_range = this->element_range_[static_cast<Usize>(i)];
-    mesh.interface_theta_center_(i) = current_range.theta_center_;
+    mesh.interface_cos_theta_center_(i) = std::cos(current_range.theta_center_);
+    mesh.interface_sin_theta_center_(i) = std::sin(current_range.theta_center_);
     mesh.interface_cos_half_angle_(i) = current_range.cos_half_angle_;
     mesh.interface_surface_type_(i) = current_range.surface_type_;
   }
@@ -365,7 +366,8 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
       this->interface_candidate_index_(i + this->interface_number_) = interface_begin_index + i;
     }
   } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-    this->interface_theta_center_.resize(2 * this->interface_number_);
+    this->interface_cos_theta_center_.resize(2 * this->interface_number_);
+    this->interface_sin_theta_center_.resize(2 * this->interface_number_);
     this->interface_cos_half_angle_.resize(2 * this->interface_number_);
     this->interface_surface_type_.resize(2 * this->interface_number_);
     if (this->interface_number_ == 0) {
@@ -479,32 +481,30 @@ struct InterfaceInverseMap {
     local_coordinate(1) = std::clamp(eta, -2.0_r, 2.0_r);
   }
 
-  static bool computeBasisFunction(
+  static bool computeLocalCoordinate(
       const Eigen::Matrix<Real, 2, AdjacencyElementTrait::kAllNodeNumber>& node_coordinate,
       const Eigen::Vector<Real, 2>& global_coordinate,
-      const Eigen::Matrix<Isize, 1, AdjacencyElementTrait::kBasisFunctionNumber>& lagrange_monomial,
-      const Eigen::Matrix<Real, AdjacencyElementTrait::kBasisFunctionNumber,
-                          AdjacencyElementTrait::kBasisFunctionNumber>& lagrange_coefficient_matrix,
-      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value)
+      const Eigen::Matrix<Isize, 1, AdjacencyElementTrait::kBasisFunctionNumber>& lagrange_tensor_index,
+      Eigen::Vector<Real, 1>& adjacency_local_coordinate)
     requires(AdjacencyElementTrait::kElementType == ElementEnum::Line)
   {
-    using LagrangeBasis = Lagrange<AdjacencyElementTrait::kElementType, AdjacencyElementTrait::kPolynomialOrder>;
-    Eigen::Vector<Real, 1> adjacency_local_coordinate;
     solveLinearInverse(node_coordinate.col(0), node_coordinate.col(1), global_coordinate, adjacency_local_coordinate);
     const auto is_inside_reference_element = [&] -> bool {
       return std::abs(adjacency_local_coordinate(0)) <= 1.0_r + kRealTolerance;
     };
-    Eigen::Matrix<Real, 1, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_gradient_value;
-    Eigen::Vector<Real, 2> difference_vector;
-    Eigen::Vector<Real, 2> tangent_vector;
+    std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_xi;
+    std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> derivative_xi;
     Real previous_delta = kRealMax;
     for (Isize iteration = 0; iteration < kInterfaceMaxNewtonIteration; iteration++) {
-      LagrangeBasis::value(adjacency_local_coordinate, lagrange_monomial, lagrange_coefficient_matrix,
-                           basis_function_value);
-      LagrangeBasis::gradient(adjacency_local_coordinate, lagrange_monomial, lagrange_coefficient_matrix,
-                              basis_function_gradient_value);
-      difference_vector.noalias() = node_coordinate * basis_function_value - global_coordinate;
-      tangent_vector.noalias() = node_coordinate * basis_function_gradient_value.transpose();
+      Lagrange<AdjacencyElementTrait::kPolynomialOrder>::valueAndDerivative(adjacency_local_coordinate(0), basis_xi,
+                                                                            derivative_xi);
+      Eigen::Vector<Real, 2> difference_vector = -global_coordinate;
+      Eigen::Vector<Real, 2> tangent_vector = Eigen::Vector<Real, 2>::Zero();
+      for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
+        const Usize xi_index = static_cast<Usize>(lagrange_tensor_index(0, n));
+        difference_vector += node_coordinate.col(n) * basis_xi[xi_index];
+        tangent_vector += node_coordinate.col(n) * derivative_xi[xi_index];
+      }
       const Real hessian = tangent_vector.squaredNorm();
       if (!(hessian > kRealMin)) {
         return false;
@@ -517,22 +517,17 @@ struct InterfaceInverseMap {
       previous_delta = abs_delta;
       adjacency_local_coordinate(0) -= delta_local_coordinate;
     }
-    LagrangeBasis::value(adjacency_local_coordinate, lagrange_monomial, lagrange_coefficient_matrix,
-                         basis_function_value);
     return is_inside_reference_element();
   }
 
-  static bool computeBasisFunction(
+  static bool computeLocalCoordinate(
       const Eigen::Matrix<Real, 3, AdjacencyElementTrait::kAllNodeNumber>& node_coordinate,
       const Eigen::Vector<Real, 3>& global_coordinate, const InterfaceRotationFrame& rotation_frame,
       const InterfaceSurfaceEnum surface_type,
-      const Eigen::Matrix<Isize, 2, AdjacencyElementTrait::kBasisFunctionNumber>& lagrange_monomial,
-      const Eigen::Matrix<Real, AdjacencyElementTrait::kBasisFunctionNumber,
-                          AdjacencyElementTrait::kBasisFunctionNumber>& lagrange_coefficient_matrix,
-      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value)
+      const Eigen::Matrix<Isize, 2, AdjacencyElementTrait::kBasisFunctionNumber>& lagrange_tensor_index,
+      Eigen::Vector<Real, 2>& adjacency_local_coordinate)
     requires(AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle)
   {
-    using LagrangeBasis = Lagrange<AdjacencyElementTrait::kElementType, AdjacencyElementTrait::kPolynomialOrder>;
     const Eigen::Matrix<Real, 3, 4> corner_offset =
         node_coordinate(Eigen::placeholders::all, Eigen::seqN(0, Eigen::fix<4>)).colwise() - rotation_frame.center_;
     const Eigen::Vector<Real, 3> query_offset = global_coordinate - rotation_frame.center_;
@@ -570,24 +565,36 @@ struct InterfaceInverseMap {
       target_u = std::atan2(local_tangent.dot(query_offset), local_radial.dot(query_offset));
       target_v = rotation_frame.axis_.dot(query_offset);
     }
-    Eigen::Vector<Real, 2> adjacency_local_coordinate;
     solveBilinearInverse(corner_u, corner_v, target_u, target_v, adjacency_local_coordinate);
     const auto is_inside_reference_element = [&] -> bool {
       return (adjacency_local_coordinate.array().abs() <= 1.0_r + kRealTolerance).all();
     };
-    Eigen::Matrix<Real, 2, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_gradient_value;
+    std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_xi;
+    std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> derivative_xi;
+    std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_eta;
+    std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> derivative_eta;
     Eigen::Vector<Real, 3> evaluated_offset;
     Eigen::Matrix<Real, 3, 2> surface_tangent;
     Eigen::Vector<Real, 2> parametric_residual;
     Eigen::Matrix<Real, 2, 2> parametric_jacobian;
     Real previous_delta_squared = kRealMax;
     for (Isize iteration = 0; iteration < kInterfaceMaxNewtonIteration; iteration++) {
-      LagrangeBasis::value(adjacency_local_coordinate, lagrange_monomial, lagrange_coefficient_matrix,
-                           basis_function_value);
-      LagrangeBasis::gradient(adjacency_local_coordinate, lagrange_monomial, lagrange_coefficient_matrix,
-                              basis_function_gradient_value);
-      evaluated_offset.noalias() = node_coordinate * basis_function_value - rotation_frame.center_;
-      surface_tangent.noalias() = node_coordinate * basis_function_gradient_value.transpose();
+      Lagrange<AdjacencyElementTrait::kPolynomialOrder>::valueAndDerivative(adjacency_local_coordinate(0), basis_xi,
+                                                                            derivative_xi);
+      Lagrange<AdjacencyElementTrait::kPolynomialOrder>::valueAndDerivative(adjacency_local_coordinate(1), basis_eta,
+                                                                            derivative_eta);
+      evaluated_offset = -rotation_frame.center_;
+      surface_tangent.setZero();
+      for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
+        const Usize xi_index = static_cast<Usize>(lagrange_tensor_index(0, n));
+        const Usize eta_index = static_cast<Usize>(lagrange_tensor_index(1, n));
+        const Real basis_value = basis_xi[xi_index] * basis_eta[eta_index];
+        const Real basis_derivative_xi = derivative_xi[xi_index] * basis_eta[eta_index];
+        const Real basis_derivative_eta = basis_xi[xi_index] * derivative_eta[eta_index];
+        evaluated_offset += node_coordinate.col(n) * basis_value;
+        surface_tangent.col(0) += node_coordinate.col(n) * basis_derivative_xi;
+        surface_tangent.col(1) += node_coordinate.col(n) * basis_derivative_eta;
+      }
       if (surface_type == InterfaceSurfaceEnum::Endcap) {
         parametric_residual(0) = rotation_frame.transverse_x_.dot(evaluated_offset) - target_u;
         parametric_residual(1) = rotation_frame.transverse_y_.dot(evaluated_offset) - target_v;
@@ -627,8 +634,6 @@ struct InterfaceInverseMap {
       previous_delta_squared = delta_squared;
       adjacency_local_coordinate -= delta_local_coordinate;
     }
-    LagrangeBasis::value(adjacency_local_coordinate, lagrange_monomial, lagrange_coefficient_matrix,
-                         basis_function_value);
     return is_inside_reference_element();
   }
 };
@@ -715,44 +720,41 @@ struct InterfaceInverseMapDevice {
     local_coordinate(1) = sycl::clamp(eta, -2.0_r, 2.0_r);
   }
 
-  static bool computeBasisFunction(
+  static bool computeLocalCoordinate(
       const Device::MatrixView<const Real, 2, AdjacencyElementTrait::kAllNodeNumber> node_coordinate,
       const Device::StaticVector<Real, 2>& global_coordinate,
-      const Device::DenseMatrixView<const Isize, 1, AdjacencyElementTrait::kBasisFunctionNumber> lagrange_monomial,
-      const Device::DenseMatrixView<const Real, AdjacencyElementTrait::kBasisFunctionNumber,
-                                    AdjacencyElementTrait::kBasisFunctionNumber>
-          lagrange_coefficient_matrix,
-      Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value)
+      const Device::DenseMatrixView<const Isize, 1, AdjacencyElementTrait::kBasisFunctionNumber> lagrange_tensor_index,
+      Device::StaticVector<Real, 1>& adjacency_local_coordinate)
     requires(AdjacencyElementTrait::kElementType == ElementEnum::Line)
   {
-    using LagrangeBasis = Lagrange<AdjacencyElementTrait::kElementType, AdjacencyElementTrait::kPolynomialOrder>;
     Device::StaticVector<Real, 2> start_coordinate;
     Device::StaticVector<Real, 2> end_coordinate;
     start_coordinate(0) = node_coordinate(0, 0);
     start_coordinate(1) = node_coordinate(1, 0);
     end_coordinate(0) = node_coordinate(0, 1);
     end_coordinate(1) = node_coordinate(1, 1);
-    Device::StaticVector<Real, 1> adjacency_local_coordinate;
     solveLinearInverse(start_coordinate, end_coordinate, global_coordinate, adjacency_local_coordinate);
     const auto is_inside_reference_element = [&] -> bool {
       return sycl::fabs(adjacency_local_coordinate(0)) <= 1.0_r + kRealTolerance;
     };
-    Device::StaticMatrix<Real, 1, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_gradient_value;
+    std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_xi;
+    std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> derivative_xi;
     Real previous_delta = kRealMax;
     for (Isize iteration = 0; iteration < kInterfaceMaxNewtonIteration; iteration++) {
-      LagrangeBasis::value(adjacency_local_coordinate, lagrange_monomial, lagrange_coefficient_matrix,
-                           basis_function_value);
-      LagrangeBasis::gradient(adjacency_local_coordinate, lagrange_monomial, lagrange_coefficient_matrix,
-                              basis_function_gradient_value);
+      Lagrange<AdjacencyElementTrait::kPolynomialOrder>::valueAndDerivative(adjacency_local_coordinate(0), basis_xi,
+                                                                            derivative_xi);
       Real difference_x = -global_coordinate(0);
       Real difference_y = -global_coordinate(1);
       Real tangent_x = 0.0_r;
       Real tangent_y = 0.0_r;
+#pragma clang loop unroll(disable)
       for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
+        const Isize xi_index = lagrange_tensor_index(0, n);
         const Real coordinate_x = node_coordinate(0, n);
         const Real coordinate_y = node_coordinate(1, n);
-        const Real basis_value = basis_function_value(n);
-        const Real basis_gradient = basis_function_gradient_value(0, n);
+        const Real basis_value = Lagrange<AdjacencyElementTrait::kPolynomialOrder>::selectValue(basis_xi, xi_index);
+        const Real basis_gradient =
+            Lagrange<AdjacencyElementTrait::kPolynomialOrder>::selectValue(derivative_xi, xi_index);
         difference_x += coordinate_x * basis_value;
         difference_y += coordinate_y * basis_value;
         tangent_x += coordinate_x * basis_gradient;
@@ -770,121 +772,137 @@ struct InterfaceInverseMapDevice {
       previous_delta = abs_delta;
       adjacency_local_coordinate(0) -= delta_local_coordinate;
     }
-    LagrangeBasis::value(adjacency_local_coordinate, lagrange_monomial, lagrange_coefficient_matrix,
-                         basis_function_value);
     return is_inside_reference_element();
   }
 
-  static bool computeBasisFunction(
+  static bool computeLocalCoordinate(
       const Device::MatrixView<const Real, 3, AdjacencyElementTrait::kAllNodeNumber> node_coordinate,
       const Device::StaticVector<Real, 3>& global_coordinate, const InterfaceRotationFrameDevice& rotation_frame,
       const InterfaceSurfaceEnum surface_type,
-      const Device::DenseMatrixView<const Isize, 2, AdjacencyElementTrait::kBasisFunctionNumber> lagrange_monomial,
-      const Device::DenseMatrixView<const Real, AdjacencyElementTrait::kBasisFunctionNumber,
-                                    AdjacencyElementTrait::kBasisFunctionNumber>
-          lagrange_coefficient_matrix,
-      Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value)
+      const Device::DenseMatrixView<const Isize, 2, AdjacencyElementTrait::kBasisFunctionNumber> lagrange_tensor_index,
+      Device::StaticVector<Real, 2>& adjacency_local_coordinate)
     requires(AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle)
   {
-    using LagrangeBasis = Lagrange<AdjacencyElementTrait::kElementType, AdjacencyElementTrait::kPolynomialOrder>;
     Device::StaticVector<Real, 3> query_offset;
     for (Isize m = 0; m < 3; m++) {
       query_offset(m) = global_coordinate(m) - rotation_frame.center_(m);
     }
-    Device::StaticVector<Real, 4> corner_u;
-    Device::StaticVector<Real, 4> corner_v;
     Real target_u = 0.0_r;
     Real target_v = 0.0_r;
     Device::StaticVector<Real, 3> local_radial;
     Device::StaticVector<Real, 3> local_tangent;
-    if (surface_type == InterfaceSurfaceEnum::Endcap) {
-      for (Isize k = 0; k < 4; k++) {
-        Device::StaticVector<Real, 3> corner_offset;
-        for (Isize m = 0; m < 3; m++) {
-          corner_offset(m) = node_coordinate(m, k) - rotation_frame.center_(m);
+    // Scope bilinear-guess temporaries so their live ranges do not overlap with the Newton loop registers.
+    {
+      Device::StaticVector<Real, 4> corner_u;
+      Device::StaticVector<Real, 4> corner_v;
+      if (surface_type == InterfaceSurfaceEnum::Endcap) {
+        for (Isize k = 0; k < 4; k++) {
+          Device::StaticVector<Real, 3> corner_offset;
+          for (Isize m = 0; m < 3; m++) {
+            corner_offset(m) = node_coordinate(m, k) - rotation_frame.center_(m);
+          }
+          corner_u(k) = dotProduct(rotation_frame.transverse_x_, corner_offset);
+          corner_v(k) = dotProduct(rotation_frame.transverse_y_, corner_offset);
         }
-        corner_u(k) = dotProduct(rotation_frame.transverse_x_, corner_offset);
-        corner_v(k) = dotProduct(rotation_frame.transverse_y_, corner_offset);
-      }
-      target_u = dotProduct(rotation_frame.transverse_x_, query_offset);
-      target_v = dotProduct(rotation_frame.transverse_y_, query_offset);
-    } else {
-      Device::StaticVector<Real, 4> corner_transverse_x;
-      Device::StaticVector<Real, 4> corner_transverse_y;
-      Real mean_transverse_x = 0.0_r;
-      Real mean_transverse_y = 0.0_r;
-      for (Isize k = 0; k < 4; k++) {
-        Device::StaticVector<Real, 3> corner_offset;
-        for (Isize m = 0; m < 3; m++) {
-          corner_offset(m) = node_coordinate(m, k) - rotation_frame.center_(m);
+        target_u = dotProduct(rotation_frame.transverse_x_, query_offset);
+        target_v = dotProduct(rotation_frame.transverse_y_, query_offset);
+      } else {
+        Device::StaticVector<Real, 4> corner_transverse_x;
+        Device::StaticVector<Real, 4> corner_transverse_y;
+        Real mean_transverse_x = 0.0_r;
+        Real mean_transverse_y = 0.0_r;
+        for (Isize k = 0; k < 4; k++) {
+          Device::StaticVector<Real, 3> corner_offset;
+          for (Isize m = 0; m < 3; m++) {
+            corner_offset(m) = node_coordinate(m, k) - rotation_frame.center_(m);
+          }
+          corner_transverse_x(k) = dotProduct(rotation_frame.transverse_x_, corner_offset);
+          corner_transverse_y(k) = dotProduct(rotation_frame.transverse_y_, corner_offset);
+          corner_v(k) = dotProduct(rotation_frame.axis_, corner_offset);
+          mean_transverse_x += corner_transverse_x(k);
+          mean_transverse_y += corner_transverse_y(k);
         }
-        corner_transverse_x(k) = dotProduct(rotation_frame.transverse_x_, corner_offset);
-        corner_transverse_y(k) = dotProduct(rotation_frame.transverse_y_, corner_offset);
-        corner_v(k) = dotProduct(rotation_frame.axis_, corner_offset);
-        mean_transverse_x += corner_transverse_x(k);
-        mean_transverse_y += corner_transverse_y(k);
+        const Real mean_radius =
+            sycl::sqrt(mean_transverse_x * mean_transverse_x + mean_transverse_y * mean_transverse_y);
+        if (!(mean_radius > kRealTolerance)) {
+          return false;
+        }
+        // Align the local angular zero with the current face center to avoid any +/-pi branch cut after rotation.
+        const Real cos_reference = mean_transverse_x / mean_radius;
+        const Real sin_reference = mean_transverse_y / mean_radius;
+        for (Isize m = 0; m < 3; m++) {
+          local_radial(m) =
+              cos_reference * rotation_frame.transverse_x_(m) + sin_reference * rotation_frame.transverse_y_(m);
+          local_tangent(m) =
+              -sin_reference * rotation_frame.transverse_x_(m) + cos_reference * rotation_frame.transverse_y_(m);
+        }
+        for (Isize k = 0; k < 4; k++) {
+          const Real local_x = cos_reference * corner_transverse_x(k) + sin_reference * corner_transverse_y(k);
+          const Real local_y = -sin_reference * corner_transverse_x(k) + cos_reference * corner_transverse_y(k);
+          corner_u(k) = sycl::atan2(local_y, local_x);
+        }
+        target_u = sycl::atan2(dotProduct(local_tangent, query_offset), dotProduct(local_radial, query_offset));
+        target_v = dotProduct(rotation_frame.axis_, query_offset);
       }
-      const Real mean_radius =
-          sycl::sqrt(mean_transverse_x * mean_transverse_x + mean_transverse_y * mean_transverse_y);
-      if (!(mean_radius > kRealTolerance)) {
-        return false;
-      }
-      // Align the local angular zero with the current face center to avoid any +/-pi branch cut after rotation.
-      const Real cos_reference = mean_transverse_x / mean_radius;
-      const Real sin_reference = mean_transverse_y / mean_radius;
-      for (Isize m = 0; m < 3; m++) {
-        local_radial(m) =
-            cos_reference * rotation_frame.transverse_x_(m) + sin_reference * rotation_frame.transverse_y_(m);
-        local_tangent(m) =
-            -sin_reference * rotation_frame.transverse_x_(m) + cos_reference * rotation_frame.transverse_y_(m);
-      }
-      for (Isize k = 0; k < 4; k++) {
-        const Real local_x = cos_reference * corner_transverse_x(k) + sin_reference * corner_transverse_y(k);
-        const Real local_y = -sin_reference * corner_transverse_x(k) + cos_reference * corner_transverse_y(k);
-        corner_u(k) = sycl::atan2(local_y, local_x);
-      }
-      target_u = sycl::atan2(dotProduct(local_tangent, query_offset), dotProduct(local_radial, query_offset));
-      target_v = dotProduct(rotation_frame.axis_, query_offset);
+      solveBilinearInverse(corner_u, corner_v, target_u, target_v, adjacency_local_coordinate);
     }
-    Device::StaticVector<Real, 2> adjacency_local_coordinate;
-    solveBilinearInverse(corner_u, corner_v, target_u, target_v, adjacency_local_coordinate);
     const auto is_inside_reference_element = [&] -> bool {
       return sycl::fabs(adjacency_local_coordinate(0)) <= 1.0_r + kRealTolerance &&
              sycl::fabs(adjacency_local_coordinate(1)) <= 1.0_r + kRealTolerance;
     };
-    Device::StaticMatrix<Real, 2, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_gradient_value;
-    Device::StaticVector<Real, 3> evaluated_offset;
-    Device::StaticVector<Real, 3> tangent_xi;
-    Device::StaticVector<Real, 3> tangent_eta;
-    Device::StaticVector<Real, 2> parametric_residual;
-    Device::StaticMatrix<Real, 2, 2> parametric_jacobian;
     Real previous_delta_squared = kRealMax;
     for (Isize iteration = 0; iteration < kInterfaceMaxNewtonIteration; iteration++) {
-      LagrangeBasis::value(adjacency_local_coordinate, lagrange_monomial, lagrange_coefficient_matrix,
-                           basis_function_value);
-      LagrangeBasis::gradient(adjacency_local_coordinate, lagrange_monomial, lagrange_coefficient_matrix,
-                              basis_function_gradient_value);
+      std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_xi;
+      std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> derivative_xi;
+      std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_eta;
+      std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> derivative_eta;
+      Lagrange<AdjacencyElementTrait::kPolynomialOrder>::valueAndDerivative(adjacency_local_coordinate(0), basis_xi,
+                                                                            derivative_xi);
+      Lagrange<AdjacencyElementTrait::kPolynomialOrder>::valueAndDerivative(adjacency_local_coordinate(1), basis_eta,
+                                                                            derivative_eta);
+      Device::StaticVector<Real, 3> evaluated_offset;
+      Device::StaticVector<Real, 3> tangent_xi;
+      Device::StaticVector<Real, 3> tangent_eta;
       for (Isize m = 0; m < 3; m++) {
-        Real position_sum = -rotation_frame.center_(m);
-        Real tangent_xi_sum = 0.0_r;
-        Real tangent_eta_sum = 0.0_r;
-        for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
-          const Real coordinate = node_coordinate(m, n);
-          position_sum += coordinate * basis_function_value(n);
-          tangent_xi_sum += coordinate * basis_function_gradient_value(0, n);
-          tangent_eta_sum += coordinate * basis_function_gradient_value(1, n);
-        }
-        evaluated_offset(m) = position_sum;
-        tangent_xi(m) = tangent_xi_sum;
-        tangent_eta(m) = tangent_eta_sum;
+        evaluated_offset(m) = -rotation_frame.center_(m);
+        tangent_xi(m) = 0.0_r;
+        tangent_eta(m) = 0.0_r;
       }
+#pragma clang loop unroll(disable)
+      for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
+        const Isize xi_index = lagrange_tensor_index(0, n);
+        const Isize eta_index = lagrange_tensor_index(1, n);
+        const Real basis_xi_value = Lagrange<AdjacencyElementTrait::kPolynomialOrder>::selectValue(basis_xi, xi_index);
+        const Real basis_eta_value =
+            Lagrange<AdjacencyElementTrait::kPolynomialOrder>::selectValue(basis_eta, eta_index);
+        const Real derivative_xi_value =
+            Lagrange<AdjacencyElementTrait::kPolynomialOrder>::selectValue(derivative_xi, xi_index);
+        const Real derivative_eta_value =
+            Lagrange<AdjacencyElementTrait::kPolynomialOrder>::selectValue(derivative_eta, eta_index);
+        const Real basis_value = basis_xi_value * basis_eta_value;
+        const Real basis_derivative_xi = derivative_xi_value * basis_eta_value;
+        const Real basis_derivative_eta = basis_xi_value * derivative_eta_value;
+        for (Isize m = 0; m < 3; m++) {
+          const Real coordinate = node_coordinate(m, n);
+          evaluated_offset(m) += coordinate * basis_value;
+          tangent_xi(m) += coordinate * basis_derivative_xi;
+          tangent_eta(m) += coordinate * basis_derivative_eta;
+        }
+      }
+      // Keep the 2x2 Newton residual and Jacobian as flat scalars to avoid local-memory spills on device.
+      Real residual_0 = 0.0_r;
+      Real residual_1 = 0.0_r;
+      Real jacobian_00 = 0.0_r;
+      Real jacobian_01 = 0.0_r;
+      Real jacobian_10 = 0.0_r;
+      Real jacobian_11 = 0.0_r;
       if (surface_type == InterfaceSurfaceEnum::Endcap) {
-        parametric_residual(0) = dotProduct(rotation_frame.transverse_x_, evaluated_offset) - target_u;
-        parametric_residual(1) = dotProduct(rotation_frame.transverse_y_, evaluated_offset) - target_v;
-        parametric_jacobian(0, 0) = dotProduct(rotation_frame.transverse_x_, tangent_xi);
-        parametric_jacobian(0, 1) = dotProduct(rotation_frame.transverse_x_, tangent_eta);
-        parametric_jacobian(1, 0) = dotProduct(rotation_frame.transverse_y_, tangent_xi);
-        parametric_jacobian(1, 1) = dotProduct(rotation_frame.transverse_y_, tangent_eta);
+        residual_0 = dotProduct(rotation_frame.transverse_x_, evaluated_offset) - target_u;
+        residual_1 = dotProduct(rotation_frame.transverse_y_, evaluated_offset) - target_v;
+        jacobian_00 = dotProduct(rotation_frame.transverse_x_, tangent_xi);
+        jacobian_01 = dotProduct(rotation_frame.transverse_x_, tangent_eta);
+        jacobian_10 = dotProduct(rotation_frame.transverse_y_, tangent_xi);
+        jacobian_11 = dotProduct(rotation_frame.transverse_y_, tangent_eta);
       } else {
         const Real local_u = dotProduct(local_radial, evaluated_offset);
         const Real local_v = dotProduct(local_tangent, evaluated_offset);
@@ -896,25 +914,19 @@ struct InterfaceInverseMapDevice {
         const Real tangent_derivative_xi = dotProduct(local_tangent, tangent_xi);
         const Real radial_derivative_eta = dotProduct(local_radial, tangent_eta);
         const Real tangent_derivative_eta = dotProduct(local_tangent, tangent_eta);
-        parametric_residual(0) = sycl::atan2(local_v, local_u) - target_u;
-        parametric_residual(1) = dotProduct(rotation_frame.axis_, evaluated_offset) - target_v;
-        parametric_jacobian(0, 0) = (local_u * tangent_derivative_xi - local_v * radial_derivative_xi) / radius_squared;
-        parametric_jacobian(0, 1) =
-            (local_u * tangent_derivative_eta - local_v * radial_derivative_eta) / radius_squared;
-        parametric_jacobian(1, 0) = dotProduct(rotation_frame.axis_, tangent_xi);
-        parametric_jacobian(1, 1) = dotProduct(rotation_frame.axis_, tangent_eta);
+        residual_0 = sycl::atan2(local_v, local_u) - target_u;
+        residual_1 = dotProduct(rotation_frame.axis_, evaluated_offset) - target_v;
+        jacobian_00 = (local_u * tangent_derivative_xi - local_v * radial_derivative_xi) / radius_squared;
+        jacobian_01 = (local_u * tangent_derivative_eta - local_v * radial_derivative_eta) / radius_squared;
+        jacobian_10 = dotProduct(rotation_frame.axis_, tangent_xi);
+        jacobian_11 = dotProduct(rotation_frame.axis_, tangent_eta);
       }
-      const Real determinant =
-          parametric_jacobian(0, 0) * parametric_jacobian(1, 1) - parametric_jacobian(0, 1) * parametric_jacobian(1, 0);
+      const Real determinant = jacobian_00 * jacobian_11 - jacobian_01 * jacobian_10;
       if (!(sycl::fabs(determinant) > kRealMin)) {
         return false;
       }
-      const Real delta_xi =
-          (parametric_jacobian(1, 1) * parametric_residual(0) - parametric_jacobian(0, 1) * parametric_residual(1)) /
-          determinant;
-      const Real delta_eta =
-          (-parametric_jacobian(1, 0) * parametric_residual(0) + parametric_jacobian(0, 0) * parametric_residual(1)) /
-          determinant;
+      const Real delta_xi = (jacobian_11 * residual_0 - jacobian_01 * residual_1) / determinant;
+      const Real delta_eta = (-jacobian_10 * residual_0 + jacobian_00 * residual_1) / determinant;
       const Real delta_squared = delta_xi * delta_xi + delta_eta * delta_eta;
       if (delta_squared < kRealTolerance * kRealTolerance ||
           (delta_squared >= previous_delta_squared &&
@@ -925,34 +937,73 @@ struct InterfaceInverseMapDevice {
       adjacency_local_coordinate(0) -= delta_xi;
       adjacency_local_coordinate(1) -= delta_eta;
     }
-    LagrangeBasis::value(adjacency_local_coordinate, lagrange_monomial, lagrange_coefficient_matrix,
-                         basis_function_value);
     return is_inside_reference_element();
   }
 };
 
 template <typename AdjacencyElementTrait>
 [[nodiscard]] inline bool AdjacencyElementMesh<AdjacencyElementTrait>::isOutsideAngularSpan(
-    const Real selection_theta, const Isize candidate_local_index) const {
-  return std::cos(selection_theta - this->interface_theta_center_(candidate_local_index)) <
+    const Real selection_cos_theta, const Real selection_sin_theta, const Isize candidate_local_index) const {
+  return selection_cos_theta * this->interface_cos_theta_center_(candidate_local_index) +
+             selection_sin_theta * this->interface_sin_theta_center_(candidate_local_index) <
          this->interface_cos_half_angle_(candidate_local_index);
 }
 
 template <typename AdjacencyElementTrait>
 [[nodiscard]] inline bool AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::isOutsideAngularSpan(
-    const Real selection_theta, const Isize candidate_local_index) const {
-  return sycl::cos(selection_theta - this->interface_theta_center_(candidate_local_index)) <
+    const Real selection_cos_theta, const Real selection_sin_theta, const Isize candidate_local_index) const {
+  return selection_cos_theta * this->interface_cos_theta_center_(candidate_local_index) +
+             selection_sin_theta * this->interface_sin_theta_center_(candidate_local_index) <
          this->interface_cos_half_angle_(candidate_local_index);
 }
 
 template <typename AdjacencyElementTrait>
-[[nodiscard]] inline Isize
-AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFromGlobalCoordinate(
+inline bool AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
+    const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
+    Eigen::Vector<Real, AdjacencyElementTrait::kDimension>& local_coordinate, const Isize element_index) const {
+  const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>&
+      node_coordinate = this->node_coordinate_(element_index);
+  if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
+    return InterfaceInverseMap<AdjacencyElementTrait>::computeLocalCoordinate(
+        node_coordinate, global_coordinate, this->lagrange_tensor_index_, local_coordinate);
+  } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+    const Isize interface_local_index = element_index - this->interior_number_ - this->boundary_number_;
+    return InterfaceInverseMap<AdjacencyElementTrait>::computeLocalCoordinate(
+        node_coordinate, global_coordinate, this->interface_rotation_frame_,
+        this->interface_surface_type_(interface_local_index), this->lagrange_tensor_index_, local_coordinate);
+  }
+}
+
+template <typename AdjacencyElementTrait>
+inline void AdjacencyElementMesh<AdjacencyElementTrait>::evaluateAdjacencyElementBasisFunctionFromLocalCoordinate(
+    const Eigen::Vector<Real, AdjacencyElementTrait::kDimension>& local_coordinate,
+    Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value) const {
+  if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
+    std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_xi;
+    Lagrange<AdjacencyElementTrait::kPolynomialOrder>::value(local_coordinate(0), basis_xi);
+    for (Isize a = 0; a < AdjacencyElementTrait::kBasisFunctionNumber; a++) {
+      basis_function_value(a) = basis_xi[static_cast<Usize>(this->lagrange_tensor_index_(0, a))];
+    }
+  } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+    std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_xi;
+    std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_eta;
+    Lagrange<AdjacencyElementTrait::kPolynomialOrder>::value(local_coordinate(0), basis_xi);
+    Lagrange<AdjacencyElementTrait::kPolynomialOrder>::value(local_coordinate(1), basis_eta);
+    for (Isize a = 0; a < AdjacencyElementTrait::kBasisFunctionNumber; a++) {
+      basis_function_value(a) = basis_xi[static_cast<Usize>(this->lagrange_tensor_index_(0, a))] *
+                                basis_eta[static_cast<Usize>(this->lagrange_tensor_index_(1, a))];
+    }
+  }
+}
+
+template <typename AdjacencyElementTrait>
+inline void AdjacencyElementMesh<AdjacencyElementTrait>::resolveAdjacencyOppositeElement(
     const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
     const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension + 1>&
         rotation_matrix,
     const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-    const Isize interface_local_index) const {
+    const Isize interface_local_index, Isize& opposite_element_index,
+    Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value) const {
   Isize result_element_index = -1;
   Real minimum_distance_squared = kRealMax;
   const Isize interface_begin_index = this->interior_number_ + this->boundary_number_;
@@ -968,11 +1019,20 @@ AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFro
   } else {
     selection_coordinate = global_coordinate;
   }
-  Real selection_theta = 0.0_r;
+  Real selection_cos_theta = 0.0_r;
+  Real selection_sin_theta = 0.0_r;
+  bool has_selection_angle = false;
   if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
     const Eigen::Vector<Real, 3> selection_offset = selection_coordinate - this->interface_rotation_frame_.center_;
-    selection_theta = std::atan2(this->interface_rotation_frame_.transverse_y_.dot(selection_offset),
-                                 this->interface_rotation_frame_.transverse_x_.dot(selection_offset));
+    const Real selection_x = this->interface_rotation_frame_.transverse_x_.dot(selection_offset);
+    const Real selection_y = this->interface_rotation_frame_.transverse_y_.dot(selection_offset);
+    const Real radius_squared = selection_x * selection_x + selection_y * selection_y;
+    if (radius_squared > kRealMin) {
+      const Real inverse_radius = 1.0_r / std::sqrt(radius_squared);
+      selection_cos_theta = selection_x * inverse_radius;
+      selection_sin_theta = selection_y * inverse_radius;
+      has_selection_angle = true;
+    }
   }
   for (Isize i = begin; i < end; i++) {
     Real distance_squared = 0.0_r;
@@ -981,7 +1041,8 @@ AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFro
     if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
       distance_squared = (this->center_node_coordinate_(candidate_local_index) - selection_coordinate).squaredNorm();
     } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-      if (this->isOutsideAngularSpan(selection_theta, candidate_local_index)) {
+      if (has_selection_angle &&
+          this->isOutsideAngularSpan(selection_cos_theta, selection_sin_theta, candidate_local_index)) {
         continue;
       }
       const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kBasicNodeNumber>&
@@ -1009,43 +1070,90 @@ AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFro
       result_element_index = interface_element_index;
     }
   }
-  if (result_element_index < 0) {
-    Real minimum_projection_distance_squared = kRealMax;
-    for (Isize k = begin; k < end; k++) {
-      const Isize candidate = this->interface_candidate_index_(k);
+  Eigen::Vector<Real, AdjacencyElementTrait::kDimension> local_coordinate;
+  local_coordinate.setZero();
+  const bool has_fast_candidate = (result_element_index >= 0);
+  const Isize solve_begin = has_fast_candidate ? 0 : begin;
+  const Isize solve_end = has_fast_candidate ? 1 : end;
+  Real minimum_projection_distance_squared = kRealMax;
+  for (Isize k = solve_begin; k < solve_end; k++) {
+    const Isize candidate = has_fast_candidate ? result_element_index : this->interface_candidate_index_(k);
+    if (!has_fast_candidate) {
       if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
         const Isize candidate_local_index = candidate - interface_begin_index;
-        if (this->isOutsideAngularSpan(selection_theta, candidate_local_index)) {
+        if (has_selection_angle &&
+            this->isOutsideAngularSpan(selection_cos_theta, selection_sin_theta, candidate_local_index)) {
           continue;
         }
       }
-      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_value;
-      // The inverse map reads current nodes, so use the original current query, not selection_coordinate.
-      if (!this->computeAdjacencyElementBasisFunctionFromGlobalCoordinate(global_coordinate, basis_function_value,
-                                                                          candidate)) {
-        continue;
-      }
-      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1> projected_coordinate =
-          this->node_coordinate_(candidate) * basis_function_value;
-      const Real distance_squared = (projected_coordinate - global_coordinate).squaredNorm();
-      if (distance_squared < minimum_projection_distance_squared) {
-        minimum_projection_distance_squared = distance_squared;
-        result_element_index = candidate;
-      }
+    }
+    Eigen::Vector<Real, AdjacencyElementTrait::kDimension> candidate_local_coordinate;
+    // The inverse map reads current nodes, so use the original current query, not selection_coordinate.
+    const bool inside = this->computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
+        global_coordinate, candidate_local_coordinate, candidate);
+    if (has_fast_candidate) {
+      local_coordinate = candidate_local_coordinate;
+      break;
+    }
+    if (!inside) {
+      continue;
+    }
+    Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber> candidate_basis_value;
+    this->evaluateAdjacencyElementBasisFunctionFromLocalCoordinate(candidate_local_coordinate, candidate_basis_value);
+    const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1> projected_coordinate =
+        this->node_coordinate_(candidate) * candidate_basis_value;
+    const Real distance_squared = (projected_coordinate - global_coordinate).squaredNorm();
+    if (distance_squared < minimum_projection_distance_squared) {
+      minimum_projection_distance_squared = distance_squared;
+      result_element_index = candidate;
+      local_coordinate = candidate_local_coordinate;
     }
   }
-  return result_element_index;
+  opposite_element_index = result_element_index;
+  this->evaluateAdjacencyElementBasisFunctionFromLocalCoordinate(local_coordinate, basis_function_value);
 }
 
 template <typename AdjacencyElementTrait>
-[[nodiscard]] inline Isize
-AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::getAdjacencyOppositeElementIndexFromGlobalCoordinate(
+inline bool
+AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
+    const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
+    Device::StaticVector<Real, AdjacencyElementTrait::kDimension>& local_coordinate, const Isize element_index) const {
+  const Device::MatrixView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
+      node_coordinate = this->node_coordinate_.view(element_index, this->number_);
+  if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
+    return InterfaceInverseMapDevice<AdjacencyElementTrait>::computeLocalCoordinate(
+        node_coordinate, global_coordinate, this->lagrange_tensor_index_, local_coordinate);
+  } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+    const Isize interface_local_index = element_index - this->interior_number_ - this->boundary_number_;
+    return InterfaceInverseMapDevice<AdjacencyElementTrait>::computeLocalCoordinate(
+        node_coordinate, global_coordinate, this->interface_rotation_frame_,
+        this->interface_surface_type_(interface_local_index), this->lagrange_tensor_index_, local_coordinate);
+  }
+}
+
+template <typename AdjacencyElementTrait>
+[[nodiscard]] inline Real AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::evaluateTensorBasisValue(
+    const std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber>& basis_xi,
+    [[maybe_unused]] const std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber>& basis_eta,
+    const Isize node_index) const {
+  Real basis_value = Lagrange<AdjacencyElementTrait::kPolynomialOrder>::selectValue(
+      basis_xi, this->lagrange_tensor_index_(0, node_index));
+  if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+    basis_value *= Lagrange<AdjacencyElementTrait::kPolynomialOrder>::selectValue(
+        basis_eta, this->lagrange_tensor_index_(1, node_index));
+  }
+  return basis_value;
+}
+
+template <typename AdjacencyElementTrait>
+inline void AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::resolveAdjacencyOppositeElement(
     const Device::DenseVectorView<const Real, AdjacencyElementTrait::kDimension + 1> rotation_center,
     const Device::DenseMatrixView<const Real, AdjacencyElementTrait::kDimension + 1,
                                   AdjacencyElementTrait::kDimension + 1>
         rotation_matrix,
     const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-    const Isize interface_local_index) const {
+    const Isize interface_local_index, Isize& opposite_element_index,
+    Device::StaticVector<Real, AdjacencyElementTrait::kDimension>& local_coordinate) const {
   Isize result_element_index = -1;
   Real minimum_distance_squared = kRealMax;
   const Isize interface_begin_index = this->interior_number_ + this->boundary_number_;
@@ -1068,7 +1176,9 @@ AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::getAdjacencyOppositeE
       selection_coordinate(m) = global_coordinate(m);
     }
   }
-  Real selection_theta = 0.0_r;
+  Real selection_cos_theta = 0.0_r;
+  Real selection_sin_theta = 0.0_r;
+  bool has_selection_angle = false;
   if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
     Real selection_x = 0.0_r;
     Real selection_y = 0.0_r;
@@ -1077,7 +1187,13 @@ AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::getAdjacencyOppositeE
       selection_x += this->interface_rotation_frame_.transverse_x_(m) * offset;
       selection_y += this->interface_rotation_frame_.transverse_y_(m) * offset;
     }
-    selection_theta = sycl::atan2(selection_y, selection_x);
+    const Real radius_squared = selection_x * selection_x + selection_y * selection_y;
+    if (radius_squared > kRealMin) {
+      const Real inverse_radius = sycl::rsqrt(radius_squared);
+      selection_cos_theta = selection_x * inverse_radius;
+      selection_sin_theta = selection_y * inverse_radius;
+      has_selection_angle = true;
+    }
   }
   for (Isize i = begin; i < end; i++) {
     Real distance_squared = 0.0_r;
@@ -1091,7 +1207,8 @@ AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::getAdjacencyOppositeE
                             (center_node_coordinate(m) - selection_coordinate(m));
       }
     } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-      if (this->isOutsideAngularSpan(selection_theta, candidate_local_index)) {
+      if (has_selection_angle &&
+          this->isOutsideAngularSpan(selection_cos_theta, selection_sin_theta, candidate_local_index)) {
         continue;
       }
       Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1> projected_coordinate;
@@ -1129,81 +1246,60 @@ AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::getAdjacencyOppositeE
       result_element_index = interface_element_index;
     }
   }
-  if (result_element_index < 0) {
-    Real minimum_projection_distance_squared = kRealMax;
-    for (Isize k = begin; k < end; k++) {
-      const Isize candidate = this->interface_candidate_index_(k);
+  // Keep a single Newton call site for both the fast geometric match and the curved-face fallback to avoid
+  // duplicating the inverse-map frame in device code.
+  local_coordinate.setZero();
+  const bool has_fast_candidate = (result_element_index >= 0);
+  const Isize solve_begin = has_fast_candidate ? 0 : begin;
+  const Isize solve_end = has_fast_candidate ? 1 : end;
+  Real minimum_projection_distance_squared = kRealMax;
+  for (Isize k = solve_begin; k < solve_end; k++) {
+    const Isize candidate = has_fast_candidate ? result_element_index : this->interface_candidate_index_(k);
+    if (!has_fast_candidate) {
       if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
         const Isize candidate_local_index = candidate - interface_begin_index;
-        if (this->isOutsideAngularSpan(selection_theta, candidate_local_index)) {
+        if (has_selection_angle &&
+            this->isOutsideAngularSpan(selection_cos_theta, selection_sin_theta, candidate_local_index)) {
           continue;
         }
       }
-      Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber> basis_function_value;
-      // Match the current query to current nodes, as in the host fallback.
-      if (!this->computeAdjacencyElementBasisFunctionFromGlobalCoordinate(global_coordinate, basis_function_value,
-                                                                          candidate)) {
-        continue;
+    }
+    Device::StaticVector<Real, AdjacencyElementTrait::kDimension> candidate_local_coordinate;
+    // Match the current query to current nodes, as in the host fallback.
+    const bool inside = this->computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
+        global_coordinate, candidate_local_coordinate, candidate);
+    if (has_fast_candidate) {
+      local_coordinate = candidate_local_coordinate;
+      break;
+    }
+    if (!inside) {
+      continue;
+    }
+    std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_xi;
+    Lagrange<AdjacencyElementTrait::kPolynomialOrder>::value(candidate_local_coordinate(0), basis_xi);
+    [[maybe_unused]] std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber> basis_eta;
+    if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+      Lagrange<AdjacencyElementTrait::kPolynomialOrder>::value(candidate_local_coordinate(1), basis_eta);
+    }
+    const Device::MatrixView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
+        node_coordinate = this->node_coordinate_.view(candidate, this->number_);
+    Real distance_squared = 0.0_r;
+    for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
+      Real projected_coordinate = 0.0_r;
+#pragma clang loop unroll(disable)
+      for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
+        projected_coordinate += node_coordinate(m, n) * this->evaluateTensorBasisValue(basis_xi, basis_eta, n);
       }
-      const Device::MatrixView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
-          node_coordinate = this->node_coordinate_.view(candidate, this->number_);
-      Real distance_squared = 0.0_r;
-      for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
-        Real projected_coordinate = 0.0_r;
-        for (Isize n = 0; n < AdjacencyElementTrait::kAllNodeNumber; n++) {
-          projected_coordinate += node_coordinate(m, n) * basis_function_value(n);
-        }
-        const Real difference = projected_coordinate - global_coordinate(m);
-        distance_squared += difference * difference;
-      }
-      if (distance_squared < minimum_projection_distance_squared) {
-        minimum_projection_distance_squared = distance_squared;
-        result_element_index = candidate;
-      }
+      const Real difference = projected_coordinate - global_coordinate(m);
+      distance_squared += difference * difference;
+    }
+    if (distance_squared < minimum_projection_distance_squared) {
+      minimum_projection_distance_squared = distance_squared;
+      result_element_index = candidate;
+      local_coordinate = candidate_local_coordinate;
     }
   }
-  return result_element_index;
-}
-
-template <typename AdjacencyElementTrait>
-inline bool AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
-    const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-    Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value,
-    const Isize element_index) const {
-  const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>&
-      node_coordinate = this->node_coordinate_(element_index);
-  if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-    return InterfaceInverseMap<AdjacencyElementTrait>::computeBasisFunction(
-        node_coordinate, global_coordinate, this->lagrange_monomial_, this->lagrange_coefficient_matrix_,
-        basis_function_value);
-  } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-    const Isize interface_local_index = element_index - this->interior_number_ - this->boundary_number_;
-    return InterfaceInverseMap<AdjacencyElementTrait>::computeBasisFunction(
-        node_coordinate, global_coordinate, this->interface_rotation_frame_,
-        this->interface_surface_type_(interface_local_index), this->lagrange_monomial_,
-        this->lagrange_coefficient_matrix_, basis_function_value);
-  }
-}
-
-template <typename AdjacencyElementTrait>
-inline bool
-AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
-    const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-    Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value,
-    const Isize element_index) const {
-  const Device::MatrixView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
-      node_coordinate = this->node_coordinate_.view(element_index, this->number_);
-  if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-    return InterfaceInverseMapDevice<AdjacencyElementTrait>::computeBasisFunction(
-        node_coordinate, global_coordinate, this->lagrange_monomial_, this->lagrange_coefficient_matrix_,
-        basis_function_value);
-  } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-    const Isize interface_local_index = element_index - this->interior_number_ - this->boundary_number_;
-    return InterfaceInverseMapDevice<AdjacencyElementTrait>::computeBasisFunction(
-        node_coordinate, global_coordinate, this->interface_rotation_frame_,
-        this->interface_surface_type_(interface_local_index), this->lagrange_monomial_,
-        this->lagrange_coefficient_matrix_, basis_function_value);
-  }
+  opposite_element_index = result_element_index;
 }
 
 }  // namespace SubrosaDG

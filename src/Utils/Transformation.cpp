@@ -119,7 +119,7 @@ inline void transferToDeviceTranspose(const Eigen::Matrix<Scalar, Rows, Cols>& m
 template <typename Scalar>
 inline void transferToDevice(const Eigen::Array<Scalar, Eigen::Dynamic, 1>& array_host,
                              Device::Array<Scalar>& array_device) {
-  array_device.resize(array_host.size());
+  array_device.resize(static_cast<Isize>(array_host.size()));
   if (array_device.empty()) {
     return;
   }
@@ -129,11 +129,11 @@ inline void transferToDevice(const Eigen::Array<Scalar, Eigen::Dynamic, 1>& arra
 template <typename Scalar, int Rows, int Cols = 1>
 inline void transferToDevice(const Eigen::Array<Eigen::Matrix<Scalar, Rows, Cols>, Eigen::Dynamic, 1>& array_host,
                              Device::Array<Scalar, Rows, Cols>& array_device) {
-  array_device.resize(array_host.size());
+  array_device.resize(static_cast<Isize>(array_host.size()));
   if (array_device.empty()) {
     return;
   }
-  const std::size_t size = static_cast<std::size_t>(array_host.size());
+  const auto size = static_cast<std::size_t>(array_host.size());
   Scalar* array_span_host = sycl::malloc_host<Scalar>(size * static_cast<std::size_t>(Rows * Cols), queue);
   tbb::parallel_for(
       tbb::blocked_range<Isize>(0, static_cast<Isize>(size)), [&](const tbb::blocked_range<Isize>& range) -> void {
@@ -172,7 +172,7 @@ inline void transferToHost(const Device::Array<Scalar, Rows, Cols>& array_device
   if (array_device.empty()) {
     return;
   }
-  const std::size_t size = static_cast<std::size_t>(array_host.size());
+  const auto size = static_cast<std::size_t>(array_host.size());
   Scalar* array_span_host = sycl::malloc_host<Scalar>(size * static_cast<std::size_t>(Rows * Cols), queue);
   queue.memcpy(array_span_host, array_device.data(), array_device.byteSize()).wait();
   tbb::parallel_for(
