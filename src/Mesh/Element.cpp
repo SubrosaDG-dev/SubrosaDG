@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <iterator>
 #include <magic_enum/magic_enum.hpp>
@@ -33,9 +34,59 @@
 #include "Solver/SimulationControl.cpp"
 #include "Utils/BasicDataType.cpp"
 #include "Utils/Concept.cpp"
+#include "Utils/Constant.cpp"
 #include "Utils/Enum.cpp"
 
 namespace SubrosaDG {
+
+template <int Dimension>
+struct HilbertCurve {
+  static constexpr Usize kDimension{static_cast<Usize>(Dimension)};
+  static constexpr int kBits{(Dimension == 3) ? 21 : 31};
+  static constexpr std::uint32_t kMaxQuantizedInteger{(std::uint32_t{1} << kBits) - 1U};
+  static constexpr double kMaxQuantizedCoordinate{static_cast<double>(kMaxQuantizedInteger)};
+
+  [[nodiscard]] static std::uint64_t encode(std::array<std::uint32_t, kDimension> coordinates) {
+    if constexpr (Dimension == 1) {
+      return static_cast<std::uint64_t>(coordinates[0]);
+    } else {
+      constexpr std::uint32_t kMaxBit{std::uint32_t{1} << (kBits - 1)};
+      // Skilling's AxestoTranspose transforms integer grid coordinates into transposed Hilbert bits.
+      for (std::uint32_t bit = kMaxBit; bit > 1U; bit >>= 1U) {
+        const std::uint32_t mask = bit - 1U;
+        for (Usize axis = 0; axis < kDimension; axis++) {
+          if ((coordinates[axis] & bit) != 0U) {
+            coordinates[0] ^= mask;
+          } else {
+            const std::uint32_t exchange = (coordinates[0] ^ coordinates[axis]) & mask;
+            coordinates[0] ^= exchange;
+            coordinates[axis] ^= exchange;
+          }
+        }
+      }
+      for (Usize axis = 1; axis < kDimension; axis++) {
+        coordinates[axis] ^= coordinates[axis - 1];
+      }
+      std::uint32_t gray_shift = 0U;
+      for (std::uint32_t bit = kMaxBit; bit > 1U; bit >>= 1U) {
+        if ((coordinates[kDimension - 1] & bit) != 0U) {
+          gray_shift ^= bit - 1U;
+        }
+      }
+      for (Usize axis = 0; axis < kDimension; axis++) {
+        coordinates[axis] ^= gray_shift;
+      }
+      std::uint64_t key{0};
+      for (int bit_index = kBits - 1; bit_index >= 0; bit_index--) {
+        const std::uint32_t shift = static_cast<std::uint32_t>(bit_index);
+        for (Usize axis = 0; axis < kDimension; axis++) {
+          key = (key << 1U) | static_cast<std::uint64_t>((coordinates[axis] >> shift) & 1U);
+        }
+      }
+      return key;
+    }
+  }
+};
 
 template <typename AdjacencyElementTrait, typename VolumeElementTrait>
 inline std::pair<Isize, Isize> getAdjacencyElmentParentAndSelfSequence(const Isize adjacency_number) {
@@ -549,6 +600,58 @@ inline void AdjacencyElementMeshSupplemental<AdjacencyElementTrait>::sortAdjacen
 }
 
 template <typename VolumeElementTrait>
+inline void VolumeElementMesh<VolumeElementTrait>::reorderVolumeElementIndicesByHilbert(
+    std::vector<std::size_t>& source_indices, const std::vector<std::size_t>& element_tags,
+    const std::vector<std::size_t>& node_tags,
+    const Eigen::Matrix<Real, VolumeElementTrait::kDimension, Eigen::Dynamic>& node_coordinate) {
+  if (source_indices.size() <= 1) {
+    return;
+  }
+  using Hilbert = HilbertCurve<VolumeElementTrait::kDimension>;
+  constexpr int kDimension = VolumeElementTrait::kDimension;
+  constexpr Real kInverseBasicNodeNumber = 1.0_r / static_cast<Real>(VolumeElementTrait::kBasicNodeNumber);
+
+  // Use only corner vertices (kBasicNodeNumber) so P1..P5 meshes of the same geometry produce the exact same order.
+  std::vector<Eigen::Vector<Real, kDimension>> centroids(source_indices.size());
+  Eigen::Vector<Real, kDimension> min_coordinate = Eigen::Vector<Real, kDimension>::Constant(kRealMax);
+  Eigen::Vector<Real, kDimension> max_coordinate = Eigen::Vector<Real, kDimension>::Constant(-kRealMax);
+  for (std::size_t k = 0; k < source_indices.size(); k++) {
+    const std::size_t source_index = source_indices[k];
+    Eigen::Vector<Real, kDimension> centroid = Eigen::Vector<Real, kDimension>::Zero();
+    for (Isize j = 0; j < VolumeElementTrait::kBasicNodeNumber; j++) {
+      const Isize node_tag =
+          static_cast<Isize>(node_tags[source_index * static_cast<std::size_t>(VolumeElementTrait::kAllNodeNumber) +
+                                       static_cast<std::size_t>(j)]);
+      centroid += node_coordinate.col(node_tag - 1);
+    }
+    centroid *= kInverseBasicNodeNumber;
+    centroids[k] = centroid;
+    min_coordinate = min_coordinate.cwiseMin(centroid);
+    max_coordinate = max_coordinate.cwiseMax(centroid);
+  }
+
+  std::vector<std::uint64_t> hilbert_keys(element_tags.size());
+  const Eigen::Vector<Real, kDimension> span = max_coordinate - min_coordinate;
+  for (std::size_t k = 0; k < source_indices.size(); k++) {
+    std::array<std::uint32_t, Hilbert::kDimension> quantized_coordinate{};
+    for (Isize axis = 0; axis < kDimension; axis++) {
+      if (span(axis) > 0.0_r) {
+        const double normalized = std::clamp(
+            static_cast<double>(centroids[k](axis) - min_coordinate(axis)) / static_cast<double>(span(axis)), 0.0, 1.0);
+        quantized_coordinate[static_cast<Usize>(axis)] = std::min(
+            static_cast<std::uint32_t>(normalized * Hilbert::kMaxQuantizedCoordinate), Hilbert::kMaxQuantizedInteger);
+      } else {
+        quantized_coordinate[static_cast<Usize>(axis)] = 0U;
+      }
+    }
+    hilbert_keys[source_indices[k]] = Hilbert::encode(quantized_coordinate);
+  }
+  std::ranges::sort(source_indices, {}, [&](const std::size_t source_index) -> std::pair<std::uint64_t, std::size_t> {
+    return {hilbert_keys[source_index], element_tags[source_index]};
+  });
+}
+
+template <typename VolumeElementTrait>
 inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
     const Eigen::Matrix<Real, VolumeElementTrait::kDimension, Eigen::Dynamic>& node_coordinate,
     MeshPhysical& physical) {
@@ -561,15 +664,11 @@ inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
         std::format("{} element number is zero.", magic_enum::enum_name(VolumeElementTrait::kElementType)));
   }
   this->gmsh_tag_.resize(this->number_);
-  this->gmsh_physical_index_.resize(this->number_);
-  this->interior_condition_type_.resize(this->number_);
-  this->node_tag_.resize(this->number_);
   this->jacobian_determinant_multiply_weight_.resize(this->number_);
   this->node_coordinate_.resize(this->number_);
   this->quadrature_node_coordinate_.resize(this->number_);
   this->local_mass_matrix_inverse_.resize(this->number_);
   this->jacobian_transpose_inverse_multiply_determinate_and_weight_.resize(this->number_);
-  this->characteristic_length_.resize(this->number_);
   this->node_coordinate_initial_.resize(this->number_);
   std::vector<std::size_t> static_element_index;
   std::vector<std::size_t> rotate_element_index;
@@ -584,27 +683,24 @@ inline void VolumeElementMesh<VolumeElementTrait>::getVolumeElementMesh(
       static_element_index.emplace_back(i);
     }
   }
+  reorderVolumeElementIndicesByHilbert(static_element_index, element_tags, node_tags, node_coordinate);
+  reorderVolumeElementIndicesByHilbert(rotate_element_index, element_tags, node_tags, node_coordinate);
   this->static_number_ = static_cast<Isize>(static_element_index.size());
   this->rotate_number_ = static_cast<Isize>(rotate_element_index.size());
+  this->jacobian_transpose_inverse_multiply_determinate_and_weight_initial_.resize(this->rotate_number_);
   std::size_t source_element_index;
   for (Isize i = 0; i < this->number_; i++) {
     if (i < this->static_number_) {
       source_element_index = static_element_index[static_cast<Usize>(i)];
-      this->interior_condition_type_(i) = InteriorConditionEnum::Static;
     } else {
       source_element_index = rotate_element_index[static_cast<Usize>(i - this->static_number_)];
-      this->interior_condition_type_(i) = InteriorConditionEnum::Rotate;
     }
     this->gmsh_tag_(i) = static_cast<Isize>(element_tags[source_element_index]);
-    const auto gmsh_physical_index = static_cast<Usize>(
-        physical.gmsh_tag_to_element_physical_information_.at(this->gmsh_tag_(i)).gmsh_physical_index_);
-    this->gmsh_physical_index_(i) = static_cast<Isize>(gmsh_physical_index);
     physical.gmsh_tag_to_element_physical_information_[this->gmsh_tag_(i)].element_index_ = i;
     for (Isize j = 0; j < VolumeElementTrait::kAllNodeNumber; j++) {
       const auto node_tag = static_cast<Isize>(
           node_tags[source_element_index * VolumeElementTrait::kAllNodeNumber + static_cast<Usize>(j)]);
       this->node_coordinate_(i).col(j) = node_coordinate.col(node_tag - 1);
-      this->node_tag_(i)(j) = node_tag;
     }
     this->node_coordinate_initial_(i) = this->node_coordinate_(i);
   }
@@ -629,11 +725,9 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementInte
     const Isize element_index = i;
     if (i < this->interior_static_number_) {
       interior_tag = adjacency_element_mesh_supplemental.interior_static_tag_[static_cast<Usize>(i)];
-      this->interior_condition_type_(element_index) = InteriorConditionEnum::Static;
     } else {
       interior_tag = adjacency_element_mesh_supplemental
                          .interior_rotate_tag_[static_cast<Usize>(i - this->interior_static_number_)];
-      this->interior_condition_type_(element_index) = InteriorConditionEnum::Rotate;
     }
     this->gmsh_tag_(element_index) = static_cast<Isize>(max_tag) + i + 1;
     interior_gmsh_tag[static_cast<Usize>(i)] = static_cast<std::size_t>(this->gmsh_tag_(element_index));
@@ -673,11 +767,9 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementBoun
     const Isize element_index = i + this->interior_number_;
     if (i < this->boundary_static_number_) {
       boundary_tag = adjacency_element_mesh_supplemental.boundary_static_tag_[static_cast<Usize>(i)];
-      this->interior_condition_type_(element_index) = InteriorConditionEnum::Static;
     } else {
       boundary_tag = adjacency_element_mesh_supplemental
                          .boundary_rotate_tag_[static_cast<Usize>(i - this->boundary_static_number_)];
-      this->interior_condition_type_(element_index) = InteriorConditionEnum::Rotate;
     }
     const PerAdjacencyElementInformation<AdjacencyElementTrait>& adjacency_element_information =
         adjacency_element_mesh_supplemental.information_map_.at(boundary_tag);
@@ -730,7 +822,6 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementInte
           static_cast<Isize>(max_tag) + i + 1 + static_cast<Isize>(parent) * this->interface_number_;
       interface_gmsh_tag[static_cast<Usize>(interface_local_index)] =
           static_cast<std::size_t>(this->gmsh_tag_(element_index));
-      this->interior_condition_type_(element_index) = InteriorConditionEnum::Interface;
       this->boundary_condition_type_(element_index) =
           is_static ? BoundaryConditionEnum::InterfaceStatic : BoundaryConditionEnum::InterfaceRotate;
       const std::array<Isize, AdjacencyElementTrait::kAllNodeNumber>& parent_node_tag =
@@ -766,7 +857,6 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementMesh
   this->interface_number_ = static_cast<Isize>(adjacency_element_mesh_supplemental.interface_tag_.size());
   this->interior_static_number_ = static_cast<Isize>(adjacency_element_mesh_supplemental.interior_static_tag_.size());
   this->boundary_static_number_ = static_cast<Isize>(adjacency_element_mesh_supplemental.boundary_static_tag_.size());
-  this->static_number_ = this->interior_static_number_ + this->boundary_static_number_ + this->interface_number_;
   this->interior_rotate_number_ = static_cast<Isize>(adjacency_element_mesh_supplemental.interior_rotate_tag_.size());
   this->boundary_rotate_number_ = static_cast<Isize>(adjacency_element_mesh_supplemental.boundary_rotate_tag_.size());
   this->rotate_number_ = this->interior_rotate_number_ + this->boundary_rotate_number_ + this->interface_number_;
@@ -775,7 +865,6 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementMesh
   this->number_ = this->interior_number_ + this->boundary_number_ + 2 * this->interface_number_;
   this->gmsh_tag_.resize(this->number_);
   this->gmsh_physical_index_.resize(this->number_);
-  this->interior_condition_type_.resize(this->number_);
   this->node_tag_.resize(this->number_);
   this->jacobian_determinant_multiply_weight_.resize(this->number_);
   this->node_coordinate_.resize(this->number_);
@@ -786,6 +875,8 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::getAdjacencyElementMesh
   this->right_parent_.resize(this->number_);
   this->normal_vector_.resize(this->number_);
   this->node_coordinate_initial_.resize(this->number_);
+  this->quadrature_node_coordinate_initial_.resize(this->rotate_number_);
+  this->normal_vector_initial_.resize(this->rotate_number_);
   this->interface_opposite_element_index_.resize(2 * this->interface_number_);
   this->interface_basis_function_.resize(2 * this->interface_number_);
   this->center_node_coordinate_.resize(2 * this->interface_number_);

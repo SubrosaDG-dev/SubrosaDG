@@ -70,27 +70,47 @@ template <typename SimulationControl>
 inline void SubrosaDG::BoundaryCondition<SimulationControl>::computePrimitiveFromCoordinate(
     const Eigen::Vector<SubrosaDG::Real, SimulationControl::kDimension>& coordinate,
     Eigen::Vector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber>& boundary_primitive_variable,
-    const Real time, const SubrosaDG::Isize gmsh_physical_index) {
-  const Eigen::Vector<SubrosaDG::Real, SimulationControl::kDimension> relative_coordinate =
-      coordinate -
-      Eigen::Vector<SubrosaDG::Real, SimulationControl::kDimension>{kVortexMaximumVelocity * time, 0.0_r, 0.0_r};
-  const SubrosaDG::Real radius_squared =
-      relative_coordinate.x() * relative_coordinate.x() + relative_coordinate.y() * relative_coordinate.y();
+    const SubrosaDG::Real time, const SubrosaDG::Isize gmsh_physical_index) {
+  const SubrosaDG::Real relative_x = coordinate.x() - kVortexMaximumVelocity * time;
+  const SubrosaDG::Real relative_y = coordinate.y();
+  const SubrosaDG::Real radius_squared = relative_x * relative_x + relative_y * relative_y;
   if (gmsh_physical_index == 1) {
+    const SubrosaDG::Real strength_mach_squared = (kVortexStrength * kMachNumber) * (kVortexStrength * kMachNumber);
+    const SubrosaDG::Real temperature_ratio =
+        1.0_r - (kSpecificHeatRatio - 1.0_r) * strength_mach_squared / 2.0_r *
+                    std::exp(1.0_r - radius_squared / (kVortexRadius * kVortexRadius));
+    const SubrosaDG::Real velocity_decay = std::exp(0.5_r - 0.5_r * radius_squared / (kVortexRadius * kVortexRadius));
     boundary_primitive_variable = {
-        kVortexReferenceDensity *
-            std::pow(1.0_r - (kSpecificHeatRatio - 1.0_r) * std::pow((kVortexStrength * kMachNumber), 2.0_r) / 2.0_r *
-                                 std::exp(1.0_r - radius_squared / (kVortexRadius * kVortexRadius)),
-                     1.0_r / (kSpecificHeatRatio - 1.0_r)),
-        kVortexMaximumVelocity *
-            (1.0_r - kVortexStrength * relative_coordinate.y() / kVortexRadius *
-                         std::exp(0.5_r - 0.5_r * radius_squared / (kVortexRadius * kVortexRadius))),
-        kVortexMaximumVelocity * (kVortexStrength * relative_coordinate.x() / kVortexRadius *
-                                  std::exp(0.5_r - 0.5_r * radius_squared / (kVortexRadius * kVortexRadius))),
-        0.0_r,
-        kVortexReferenceTemperature *
-            (1.0_r - (kSpecificHeatRatio - 1.0_r) * std::pow((kVortexStrength * kMachNumber), 2.0_r) / 2.0_r *
-                         std::exp(1.0_r - radius_squared / (kVortexRadius * kVortexRadius)))};
+        kVortexReferenceDensity * std::pow(temperature_ratio, 1.0_r / (kSpecificHeatRatio - 1.0_r)),
+        kVortexMaximumVelocity * (1.0_r - kVortexStrength * relative_y / kVortexRadius * velocity_decay),
+        kVortexMaximumVelocity * (kVortexStrength * relative_x / kVortexRadius * velocity_decay), 0.0_r,
+        kVortexReferenceTemperature * temperature_ratio};
+  }
+}
+
+template <typename SimulationControl>
+inline void SubrosaDG::BoundaryConditionDevice<SimulationControl>::computePrimitiveFromCoordinate(
+    const SubrosaDG::Device::StaticVector<SubrosaDG::Real, SimulationControl::kDimension>& coordinate,
+    SubrosaDG::Device::StaticVector<SubrosaDG::Real, SimulationControl::kPrimitiveVariableNumber>&
+        boundary_primitive_variable,
+    const SubrosaDG::Real time, const SubrosaDG::Isize gmsh_physical_index) {
+  const SubrosaDG::Real relative_x = coordinate(0) - kVortexMaximumVelocity * time;
+  const SubrosaDG::Real relative_y = coordinate(1);
+  const SubrosaDG::Real radius_squared = relative_x * relative_x + relative_y * relative_y;
+  if (gmsh_physical_index == 1) {
+    const SubrosaDG::Real strength_mach_squared = (kVortexStrength * kMachNumber) * (kVortexStrength * kMachNumber);
+    const SubrosaDG::Real temperature_ratio =
+        1.0_r - (kSpecificHeatRatio - 1.0_r) * strength_mach_squared / 2.0_r *
+                    sycl::exp(1.0_r - radius_squared / (kVortexRadius * kVortexRadius));
+    const SubrosaDG::Real velocity_decay = sycl::exp(0.5_r - 0.5_r * radius_squared / (kVortexRadius * kVortexRadius));
+    boundary_primitive_variable(0) =
+        kVortexReferenceDensity * sycl::pow(temperature_ratio, 1.0_r / (kSpecificHeatRatio - 1.0_r));
+    boundary_primitive_variable(1) =
+        kVortexMaximumVelocity * (1.0_r - kVortexStrength * relative_y / kVortexRadius * velocity_decay);
+    boundary_primitive_variable(2) =
+        kVortexMaximumVelocity * (kVortexStrength * relative_x / kVortexRadius * velocity_decay);
+    boundary_primitive_variable(3) = 0.0_r;
+    boundary_primitive_variable(4) = kVortexReferenceTemperature * temperature_ratio;
   }
 }
 

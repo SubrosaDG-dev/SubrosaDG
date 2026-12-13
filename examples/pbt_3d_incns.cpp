@@ -126,6 +126,7 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   constexpr double kShaftSize = 0.006;
   constexpr double kSizeGrowth = 0.35;
   constexpr double kPyramidHeightRatio = 0.15;
+  constexpr int kShaftBottomCellsPerQuadrant = 4;
   constexpr int kCircumferentialCellsPerBlock = 4;  // Three blocks per quadrant.
   constexpr int kInterfaceAxialCells = 36;
   constexpr int kBottomAxialCells = kInterfaceAxialCells / 12;
@@ -512,6 +513,8 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
     }
   }
   for (int i = 0; i < 4; i++) {
+    // Match the hub mesh spacing to avoid thin tetrahedra at the shaft-to-hub junction.
+    gmsh::model::geo::mesh::setTransfiniteCurve(shaft_arc_tag(i, 0), kShaftBottomCellsPerQuadrant + 1);
     shaft_axial_line_tag(i) = gmsh::model::geo::addLine(shaft_point_tag(i, 0), shaft_point_tag(i, 1));
   }
   for (int i = 0; i < 4; i++) {
@@ -668,7 +671,7 @@ void generateMesh(const std::filesystem::path& mesh_file_path) {
   gmsh::option::setNumber("Mesh.Algorithm", 6);
   gmsh::option::setNumber("Mesh.Algorithm3D", 1);
   gmsh::option::setNumber("Mesh.Optimize", 1);
-  gmsh::option::setNumber("Mesh.OptimizeThreshold", 0.3);
+  gmsh::option::setNumber("Mesh.OptimizeThreshold", 0.5);
   gmsh::option::setNumber("Mesh.Renumber", 0);
   gmsh::model::mesh::generate(1);
 

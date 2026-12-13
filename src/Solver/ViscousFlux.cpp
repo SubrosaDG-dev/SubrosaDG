@@ -20,6 +20,7 @@
 #include "Solver/PhysicalModel.cpp"
 #include "Solver/VariableConvertor.cpp"
 #include "Utils/BasicDataType.cpp"
+#include "Utils/Constant.cpp"
 #include "Utils/Enum.cpp"
 
 namespace SubrosaDG {
@@ -35,21 +36,32 @@ template <typename AdjacencyElementTrait, typename SimulationControl>
                                                             const AdjacencyParent& right_parent) {
   const Isize left_face_number = getAdjacencyParentFaceNumber<AdjacencyElementTrait, SimulationControl>(left_parent);
   const Isize right_face_number = getAdjacencyParentFaceNumber<AdjacencyElementTrait, SimulationControl>(right_parent);
-  return static_cast<Real>(std::max(left_face_number, right_face_number));
+  return kBR2StabilizationMultiplier * static_cast<Real>(std::max(left_face_number, right_face_number));
 }
 
-// Sliding-interface donors can vary across quadrature points and stages.
+template <typename AdjacencyElementTrait, typename SimulationControl>
+[[nodiscard]] inline Real getBoundaryBR2StabilizationFactor(const AdjacencyParent& parent) {
+  return kBR2StabilizationMultiplier *
+         static_cast<Real>(getAdjacencyParentFaceNumber<AdjacencyElementTrait, SimulationControl>(parent));
+}
+
 template <typename SimulationControl>
-[[nodiscard]] consteval Real getInterfaceBR2StabilizationFactor() {
+[[nodiscard]] consteval int getMaxVolumeElementAdjacencyNumber() {
   constexpr MeshModelEnum kMeshModel = SimulationControl::kMeshModel;
-  return static_cast<Real>(std::max({
+  return std::max({
       kMeshModel == MeshModelEnum::Line ? getVolumeElementAdjacencyNumber<ElementEnum::Line>() : 0,
       HasTriangle<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Triangle>() : 0,
       HasQuadrangle<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Quadrangle>() : 0,
       HasTetrahedron<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Tetrahedron>() : 0,
       HasPyramid<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Pyramid>() : 0,
       HasHexahedron<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Hexahedron>() : 0,
-  }));
+  });
+}
+
+// Sliding-interface donors can vary across quadrature points and stages.
+template <typename SimulationControl>
+[[nodiscard]] consteval Real getInterfaceBR2StabilizationFactor() {
+  return kBR2StabilizationMultiplier * static_cast<Real>(getMaxVolumeElementAdjacencyNumber<SimulationControl>());
 }
 
 template <typename SimulationControl>
@@ -457,6 +469,21 @@ struct GradientFlux {
         normal_vector, boundary_quadrature_node_interface_gradient_variable,
         quadrature_node_variable_interface_gradient_adjacency_quadrature, jacobian_determinant_multiply_weight);
   }
+
+  static void computeVariableInterfaceGradientInterfaceAdjacencyQuadratureNormalFlux(
+      const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector,
+      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& left_quadrature_node_conserved_variable,
+      const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& right_quadrature_node_conserved_variable,
+      Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
+          quadrature_node_variable_interface_gradient_adjacency_quadrature,
+      const Real jacobian_determinant_multiply_weight) {
+    Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber> gradient_raw_flux;
+    GradientFlux<SimulationControl>::computeInterfaceGradientRawFlux(
+        normal_vector, left_quadrature_node_conserved_variable, right_quadrature_node_conserved_variable,
+        gradient_raw_flux);
+    quadrature_node_variable_interface_gradient_adjacency_quadrature.noalias() =
+        gradient_raw_flux.reshaped() * jacobian_determinant_multiply_weight;
+  }
 };
 
 template <typename SimulationControl>
@@ -538,6 +565,28 @@ struct GradientFluxDevice {
     GradientFluxDevice<SimulationControl>::computeVariableGradientAdjacencyQuadratureNormalFlux(
         normal_vector, boundary_quadrature_node_interface_gradient_variable,
         quadrature_node_variable_interface_gradient_adjacency_quadrature, jacobian_determinant_multiply_weight);
+  }
+
+  static void computeVariableInterfaceGradientInterfaceAdjacencyQuadratureNormalFlux(
+      const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector,
+      const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
+          left_quadrature_node_conserved_variable,
+      const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>&
+          right_quadrature_node_conserved_variable,
+      const Device::VectorView<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
+          quadrature_node_variable_interface_gradient_adjacency_quadrature,
+      const Real jacobian_determinant_multiply_weight) {
+    Device::StaticMatrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber>
+        gradient_raw_flux;
+    GradientFluxDevice<SimulationControl>::computeInterfaceGradientRawFlux(
+        normal_vector, left_quadrature_node_conserved_variable, right_quadrature_node_conserved_variable,
+        gradient_raw_flux);
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      for (Isize n = 0; n < SimulationControl::kConservedVariableNumber; n++) {
+        quadrature_node_variable_interface_gradient_adjacency_quadrature(m + n * SimulationControl::kDimension) =
+            gradient_raw_flux(m, n) * jacobian_determinant_multiply_weight;
+      }
+    }
   }
 };
 

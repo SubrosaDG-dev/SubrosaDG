@@ -444,9 +444,7 @@ inline void View<SimulationControl>::stepView(Mesh<SimulationControl>& mesh, Sol
                                               ViewSolver<SimulationControl>& view_solver, const int step) {
   solver.stepView(mesh, view_solver,
                   this->output_directory_ / std::format("raw/{}_{}.zst", this->output_file_name_prefix_, step));
-  if (mesh.volume_element_number_ > 0) {
-    this->writeVolumeView(mesh, view_solver, this->getBaseName("vc-1", step), step);
-  }
+  this->writeVolumeView(mesh, view_solver, this->getBaseName("vc-1", step), step);
   if constexpr (SimulationControl::kDimension >= 2) {
     for (Isize i = 0; i < mesh.physical_.number_; i++) {
       const PhysicalInformation& physical_information = mesh.physical_.information_[static_cast<Usize>(i)];

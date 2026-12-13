@@ -33,15 +33,6 @@ concept Is3dElement =
     ElementTrait::kElementType == ElementEnum::Hexahedron;
 
 template <MeshModelEnum MeshModelType>
-concept IsUniform = MeshModelType == MeshModelEnum::Line || MeshModelType == MeshModelEnum::Triangle ||
-                    MeshModelType == MeshModelEnum::Quadrangle || MeshModelType == MeshModelEnum::Tetrahedron ||
-                    MeshModelType == MeshModelEnum::Hexahedron;
-
-template <MeshModelEnum MeshModelType>
-concept IsMixed =
-    MeshModelType == MeshModelEnum::TriangleQuadrangle || MeshModelType == MeshModelEnum::TetrahedronPyramidHexahedron;
-
-template <MeshModelEnum MeshModelType>
 concept HasTriangle = MeshModelType == MeshModelEnum::Triangle || MeshModelType == MeshModelEnum::TriangleQuadrangle;
 
 template <MeshModelEnum MeshModelType>

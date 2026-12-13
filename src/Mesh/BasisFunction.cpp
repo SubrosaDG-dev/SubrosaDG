@@ -16,6 +16,7 @@
 #include <gmsh.h>
 
 #include <Eigen/Core>
+#include <cmath>
 #include <format>
 #include <vector>
 
@@ -27,6 +28,20 @@
 #include "Utils/Transformation.cpp"
 
 namespace SubrosaDG {
+
+template <ElementEnum ElementType, int PolynomialOrder>
+std::vector<double> getLagrangePoints() {
+  constexpr int kElementGmshTypeNumber{getElementGmshTypeNumber<ElementType, PolynomialOrder>()};
+  std::string element_name;
+  int dim;
+  int order;
+  int num_nodes;
+  std::vector<double> local_node_coord;
+  int num_primary_nodes;
+  gmsh::model::mesh::getElementProperties(kElementGmshTypeNumber, element_name, dim, order, num_nodes, local_node_coord,
+                                          num_primary_nodes);
+  return local_node_coord;
+}
 
 template <ElementEnum ElementType, int PolynomialOrder>
 std::vector<double> getLagrangeBasisFunction(const std::vector<double>& local_coordinate, const bool is_gradient) {
@@ -42,51 +57,16 @@ std::vector<double> getLagrangeBasisFunction(const std::vector<double>& local_co
 
 template <typename ElementTrait>
 struct ElementBasisFunction {
-  Eigen::Matrix<Real, ElementTrait::kDimension, ElementTrait::kBasicNodeNumber> lagrange_basic_node_coordinate_;
   Eigen::Matrix<Real, ElementTrait::kDimension, ElementTrait::kAllNodeNumber> lagrange_node_coordinate_;
-  Eigen::Matrix<Isize, ElementTrait::kDimension, ElementTrait::kBasisFunctionNumber> lagrange_monomial_;
-  Eigen::Matrix<Real, ElementTrait::kBasisFunctionNumber, ElementTrait::kBasisFunctionNumber>
-      lagrange_coefficient_matrix_;
 
   ElementBasisFunction() {
-    using LagrangeBasis = Lagrange<ElementTrait::kElementType, ElementTrait::kPolynomialOrder>;
-    const std::vector<Real> points{LagrangeBasis::points()};
-    for (Isize i = 0; i < ElementTrait::kBasicNodeNumber; i++) {
-      for (Isize j = 0; j < ElementTrait::kDimension; j++) {
-        this->lagrange_basic_node_coordinate_(j, i) = points[static_cast<Usize>(i * ElementTrait::kDimension + j)];
-      }
-    }
+    const std::vector<double> points{getLagrangePoints<ElementTrait::kElementType, ElementTrait::kPolynomialOrder>()};
     for (Isize i = 0; i < ElementTrait::kAllNodeNumber; i++) {
       for (Isize j = 0; j < ElementTrait::kDimension; j++) {
-        this->lagrange_node_coordinate_(j, i) = points[static_cast<Usize>(i * ElementTrait::kDimension + j)];
+        this->lagrange_node_coordinate_(j, i) =
+            static_cast<Real>(points[static_cast<Usize>(i * ElementTrait::kDimension + j)]);
       }
     }
-    std::vector<Isize> monomials{LagrangeBasis::monomials()};
-    for (Isize i = 0; i < ElementTrait::kBasisFunctionNumber; i++) {
-      for (Isize j = 0; j < ElementTrait::kDimension; j++) {
-        this->lagrange_monomial_(j, i) = monomials[static_cast<Usize>(i * ElementTrait::kDimension + j)];
-      }
-    }
-    Eigen::Matrix<Real, ElementTrait::kBasisFunctionNumber, ElementTrait::kBasisFunctionNumber> vandermonde_matrix;
-    for (Isize i = 0; i < ElementTrait::kBasisFunctionNumber; i++) {
-      for (Isize j = 0; j < ElementTrait::kBasisFunctionNumber; j++) {
-        vandermonde_matrix(i, j) =
-            LagrangeBasis::monomialValue(this->lagrange_node_coordinate_.col(i), this->lagrange_monomial_, j);
-      }
-    }
-    this->lagrange_coefficient_matrix_ = vandermonde_matrix.inverse();
-  }
-};
-
-template <typename ElementTrait>
-struct ElementBasisFunctionDevice {
-  Device::Matrix<Isize, ElementTrait::kDimension, ElementTrait::kBasisFunctionNumber> lagrange_monomial_;
-  Device::Matrix<Real, ElementTrait::kBasisFunctionNumber, ElementTrait::kBasisFunctionNumber>
-      lagrange_coefficient_matrix_;
-
-  void transferElementBasisFunctionToDevice(const ElementBasisFunction<ElementTrait>& element_basis_function) {
-    Utils::transferToDevice(element_basis_function.lagrange_monomial_, this->lagrange_monomial_);
-    Utils::transferToDevice(element_basis_function.lagrange_coefficient_matrix_, this->lagrange_coefficient_matrix_);
   }
 };
 
@@ -165,7 +145,7 @@ struct VolumeElementBasisFunction : ElementBasisFunction<VolumeElementTrait> {
       Eigen::Matrix<Real, VolumeElementTrait::kDimension, FaceTrait::kBasicNodeNumber> adjacency_basic_node_coordinate;
       for (Isize j = 0; j < FaceTrait::kBasicNodeNumber; j++) {
         adjacency_basic_node_coordinate.col(j) =
-            this->lagrange_basic_node_coordinate_.col(VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(
+            this->lagrange_node_coordinate_.col(VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(
                 VolumeElementTrait::kAdjacencyNodeSequence[I] + j)]);
       }
       const std::vector<double> nodal_adjacency_basis_function{
@@ -215,8 +195,20 @@ struct AdjacencyElementBasisFunction : ElementBasisFunction<AdjacencyElementTrai
   Eigen::Matrix<Real, AdjacencyElementTrait::kDimension * AdjacencyElementTrait::kQuadratureNumber,
                 AdjacencyElementTrait::kBasisFunctionNumber>
       nodal_gradient_basis_function_;
+  Eigen::Matrix<Isize, AdjacencyElementTrait::kDimension, AdjacencyElementTrait::kBasisFunctionNumber>
+      lagrange_tensor_index_;
 
   AdjacencyElementBasisFunction() {
+    if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line ||
+                  AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+      for (Isize i = 0; i < AdjacencyElementTrait::kBasisFunctionNumber; i++) {
+        for (Isize j = 0; j < AdjacencyElementTrait::kDimension; j++) {
+          const Real scaled = (this->lagrange_node_coordinate_(j, i) + 1.0_r) * 0.5_r *
+                              static_cast<Real>(AdjacencyElementTrait::kPolynomialOrder);
+          this->lagrange_tensor_index_(j, i) = static_cast<Isize>(std::llround(scaled));
+        }
+      }
+    }
     const auto& [local_coordinate, weights] =
         getGaussQuadrature<AdjacencyElementTrait::kElementType, AdjacencyElementTrait::kQuadratureOrder>();
     std::vector<double> nodal_basis_functions{
@@ -244,20 +236,24 @@ struct AdjacencyElementBasisFunction : ElementBasisFunction<AdjacencyElementTrai
 };
 
 template <typename AdjacencyElementTrait>
-struct AdjacencyElementBasisFunctionDevice : ElementBasisFunctionDevice<AdjacencyElementTrait> {
+struct AdjacencyElementBasisFunctionDevice {
   Device::Matrix<Real, AdjacencyElementTrait::kQuadratureNumber, AdjacencyElementTrait::kBasisFunctionNumber>
       nodal_basis_function_;
   Device::Matrix<Real, AdjacencyElementTrait::kDimension * AdjacencyElementTrait::kQuadratureNumber,
                  AdjacencyElementTrait::kBasisFunctionNumber>
       nodal_gradient_basis_function_;
+  Device::Matrix<Isize, AdjacencyElementTrait::kDimension, AdjacencyElementTrait::kBasisFunctionNumber>
+      lagrange_tensor_index_;
 
   void transferAdjacencyElementBasisFunctionToDevice(
       const AdjacencyElementBasisFunction<AdjacencyElementTrait>& adjacency_element_basis_function) {
-    this->ElementBasisFunctionDevice<AdjacencyElementTrait>::transferElementBasisFunctionToDevice(
-        static_cast<const ElementBasisFunction<AdjacencyElementTrait>&>(adjacency_element_basis_function));
     Utils::transferToDevice(adjacency_element_basis_function.nodal_basis_function_, this->nodal_basis_function_);
     Utils::transferToDevice(adjacency_element_basis_function.nodal_gradient_basis_function_,
                             this->nodal_gradient_basis_function_);
+    if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line ||
+                  AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+      Utils::transferToDevice(adjacency_element_basis_function.lagrange_tensor_index_, this->lagrange_tensor_index_);
+    }
   }
 };
 

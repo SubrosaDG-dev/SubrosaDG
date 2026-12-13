@@ -2301,9 +2301,7 @@ struct CommandLine {
       this->residual_step_ = step;
       const Clock::time_point now = Clock::now();
       this->tui_->recordSample(step, residual, now);
-      if (this->tui_->isRenderDue(now)) {
-        this->tui_->render(this->latest_residual_, this->residual_step_, now, false);
-      }
+      this->tui_->render(this->latest_residual_, this->residual_step_, now, false);
     } else if (this->command_line_type_ == CommandLineEnum::Agent) {
       this->latest_residual_ = residual;
       this->residual_step_ = step;
@@ -2372,9 +2370,7 @@ struct CommandLine {
       this->snapshot_completed_++;
       this->tui_->updateView(this->snapshot_completed_);
       const Clock::time_point now = Clock::now();
-      if (this->tui_->isRenderDue(now)) {
-        this->tui_->render(this->latest_residual_, this->residual_step_, now, false);
-      }
+      this->tui_->render(this->latest_residual_, this->residual_step_, now, false);
     } else if (this->command_line_type_ == CommandLineEnum::Agent) {
       this->snapshot_completed_++;
       if (this->isProgressDue()) {

@@ -13,8 +13,6 @@
 #ifndef SUBROSA_DG_CPP_
 #define SUBROSA_DG_CPP_
 
-// #define SUBROSA_DG_SINGLE_PRECISION
-
 #define EIGEN_STACK_ALLOCATION_LIMIT 0
 #define EIGEN_DONT_PARALLELIZE
 
@@ -28,6 +26,7 @@
 #include "Mesh/BasisFunction.cpp"
 #include "Mesh/Element.cpp"
 #include "Mesh/Geometry.cpp"
+#include "Mesh/InterfaceGeometry.cpp"
 #include "Mesh/Polynomial.cpp"
 #include "Mesh/Quadrature.cpp"
 #include "Mesh/ReadControl.cpp"

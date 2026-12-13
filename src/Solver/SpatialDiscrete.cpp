@@ -19,6 +19,7 @@
 #include <array>
 #include <sycl/sycl.hpp>
 
+#include "Cmake.cpp"
 #include "Mesh/ReadControl.cpp"
 #include "Solver/ConvectiveFlux.cpp"
 #include "Solver/SimulationControl.cpp"
@@ -136,9 +137,6 @@ template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::computeVolumeElementQuadrature(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
     [[maybe_unused]] const SourceTermDevice<SimulationControl>& source_term) {
-  if (this->number_ == 0) {
-    return;
-  }
   using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
   constexpr Isize kQuadratureTile = WorkGroup::kThreadPerElement;
   constexpr Isize kColumnsPerThread = WorkGroup::getColumnsPerThread(VolumeElementTrait::kBasisFunctionNumber);
@@ -382,9 +380,6 @@ inline void Solver<SimulationControl>::computeVolumeGradientQuadrature(const Mes
 template <typename VolumeElementTrait, typename SimulationControl>
 inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::computeVolumeElementGradientQuadrature(
     const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh) {
-  if (this->number_ == 0) {
-    return;
-  }
   using WorkGroup = Device::VolumeWorkGroup<VolumeElementTrait::kBasisFunctionNumber>;
   constexpr Isize kQuadratureTile = WorkGroup::kThreadPerElement;
   constexpr Isize kColumnsPerThread = WorkGroup::getColumnsPerThread(VolumeElementTrait::kBasisFunctionNumber);
@@ -392,6 +387,8 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::co
                                                WorkGroup::kElementBlock>;
   using SharedJacobian = Device::SharedMatrix<Real, SimulationControl::kDimension * SimulationControl::kDimension,
                                               kQuadratureTile, WorkGroup::kElementBlock>;
+  static_assert(SharedConserved::kBufferBytes + SharedJacobian::kBufferBytes <= kDeviceMaxSharedMemoryBytes,
+                "computeVolumeElementGradientQuadrature shared memory exceeds kDeviceMaxSharedMemoryBytes.");
   const Isize element_number = this->number_;
   const Device::DenseMatrixView<const Real, VolumeElementTrait::kQuadratureNumber,
                                 VolumeElementTrait::kBasisFunctionNumber>
@@ -684,8 +681,7 @@ inline void AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::co
           if constexpr (IsNS<SimulationControl::kEquationModel>) {
             const Real stabilization_factor =
                 SimulationControl::kViscousFlux == ViscousFluxEnum::BR2
-                    ? static_cast<Real>(
-                          getAdjacencyParentFaceNumber<AdjacencyElementTrait, SimulationControl>(left_parent))
+                    ? getBoundaryBR2StabilizationFactor<AdjacencyElementTrait, SimulationControl>(left_parent)
                     : 1.0_r;
             AdjacencyElementVariableGradient<AdjacencyElementTrait, SimulationControl>::template get<
                 SimulationControl::kViscousFlux>(mesh, solver, left_conserved_variable_gradient, left_parent,
@@ -1038,7 +1034,7 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeB
       if constexpr (IsNS<SimulationControl::kEquationModel>) {
         const Real stabilization_factor =
             SimulationControl::kViscousFlux == ViscousFluxEnum::BR2
-                ? static_cast<Real>(getAdjacencyParentFaceNumber<AdjacencyElementTrait, SimulationControl>(left_parent))
+                ? getBoundaryBR2StabilizationFactor<AdjacencyElementTrait, SimulationControl>(left_parent)
                 : 1.0_r;
         AdjacencyElementVariableGradientDevice<AdjacencyElementTrait, SimulationControl>::template loadAndInterpolate<
             SimulationControl::kViscousFlux>(parent_pack, work_item, shared_buffer,
@@ -1463,9 +1459,8 @@ AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::computeInterfa
                   left_quadrature_node_variable_interface_gradient_adjacency_quadrature =
                       this->getVariableInterfaceGradientAdjacencyQuadrature(
                           solver, left_parent, left_adjacency_accumulate_quadrature_number + j);
-              GradientFlux<SimulationControl>::computeVariableInterfaceGradientInteriorAdjacencyQuadratureNormalFlux(
+              GradientFlux<SimulationControl>::computeVariableInterfaceGradientInterfaceAdjacencyQuadratureNormalFlux(
                   normal_vector, left_conserved_variable.col(j), right_quadrature_node_conserved_variable,
-                  left_quadrature_node_variable_interface_gradient_adjacency_quadrature,
                   left_quadrature_node_variable_interface_gradient_adjacency_quadrature,
                   jacobian_determinant_multiply_weight);
             }
@@ -1755,9 +1750,8 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
               left_quadrature_node_variable_interface_gradient_adjacency_quadrature =
                   parent_pack.getVariableInterfaceGradientAdjacencyQuadrature(
                       left_parent, left_adjacency_accumulate_quadrature_number + quadrature_index);
-          GradientFluxDevice<SimulationControl>::computeVariableInterfaceGradientInteriorAdjacencyQuadratureNormalFlux(
+          GradientFluxDevice<SimulationControl>::computeVariableInterfaceGradientInterfaceAdjacencyQuadratureNormalFlux(
               normal_vector, left_quadrature_node_conserved_variable, right_quadrature_node_conserved_variable,
-              left_quadrature_node_variable_interface_gradient_adjacency_quadrature,
               left_quadrature_node_variable_interface_gradient_adjacency_quadrature,
               jacobian_determinant_multiply_weight);
         }

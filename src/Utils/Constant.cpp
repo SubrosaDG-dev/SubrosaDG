@@ -30,7 +30,12 @@ inline constexpr Real kRealMin{std::numeric_limits<Real>::min()};
 inline constexpr Real kRealMax{std::numeric_limits<Real>::max()};
 inline constexpr Real kRealEpsilon{std::numeric_limits<Real>::epsilon()};
 inline constexpr Real kRealTolerance{std::numeric_limits<Real>::epsilon() * 100.0_r};
-inline constexpr int kRealSignificantDigits{std::numeric_limits<Real>::digits10};
+
+inline constexpr Real kBR2StabilizationMultiplier{1.0_r};
+
+inline constexpr Isize kInterfaceMaxNewtonIteration{20};
+inline constexpr Real kInterfaceStagnationTolerance{kRealTolerance * 10.0_r};
+inline constexpr Real kInterfaceAngularTolerance{1.0e-6_r};
 
 #if !defined(SUBROSA_DG_GPU) || defined(SUBROSA_DG_DEVELOP)
 const sycl::device kDevice = sycl::device(sycl::cpu_selector_v);
@@ -39,8 +44,6 @@ const sycl::device kDevice = sycl::device(sycl::gpu_selector_v);
 #endif  // !defined(SUBROSA_DG_GPU) || defined(SUBROSA_DG_DEVELOP)
 
 sycl::queue queue(kDevice, sycl::property::queue::in_order{});
-
-inline constexpr Usize kSharedMemoryBudget{32768};
 
 inline namespace Literals {
 

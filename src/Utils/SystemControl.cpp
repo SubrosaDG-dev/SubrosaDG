@@ -21,7 +21,6 @@
 #include <filesystem>
 #include <format>
 #include <functional>
-#include <future>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -56,6 +55,11 @@ struct System {
   SourceTermDevice<SimulationControl> source_term_device_;
   SolverDevice<SimulationControl> solver_device_;
 #endif  // SUBROSA_DG_GPU
+
+  void setMesh(const std::filesystem::path& mesh_file_path) {
+    this->command_line_.initializeMesh(mesh_file_path);
+    this->mesh_.initializeMesh(mesh_file_path);
+  }
 
   void setMesh(const std::filesystem::path& mesh_file_path,
                const std::function<void(const std::filesystem::path& mesh_file_path)>& generate_mesh_function)
@@ -148,13 +152,11 @@ struct System {
       }
       std::cout << "Set view interval: ";
       std::cin >> this->view_.io_interval_;
-      if (this->view_.io_interval_ == -1) {
-        this->view_.io_interval_ = this->time_integration_.iteration_end_;
-      }
-    } else if (io_interval == -1) {
-      this->view_.io_interval_ = this->time_integration_.iteration_end_;
     } else {
       this->view_.io_interval_ = io_interval;
+    }
+    if (this->view_.io_interval_ == -1) {
+      this->view_.io_interval_ = this->time_integration_.iteration_end_;
     }
     this->view_.iteration_order_ = static_cast<int>(std::log10(this->time_integration_.iteration_end_) + 1);
     this->view_.output_directory_ = output_directory;
@@ -203,7 +205,6 @@ struct System {
 #endif  // SUBROSA_DG_GPU
     this->view_.initializeSolverFinout(this->solver_.error_finout_, delete_dir);
     this->solver_.raw_binary_ss_.str("");
-    this->solver_.write_raw_binary_future_ = std::async(std::launch::async, [] {});
     if constexpr (SimulationControl::kInitialCondition != InitialConditionEnum::LastStep) {
       this->solver_.writeRawBinary(
           this->view_.output_directory_ / std::format("raw/{}_{}.zst", this->view_.output_file_name_prefix_, 0),
@@ -242,7 +243,13 @@ struct System {
             this->time_integration_.delta_time_);
       }
     }
-    this->solver_.write_raw_binary_future_.get();
+#ifdef SUBROSA_DG_GPU
+    // Ensure queued device work finishes before reporting total solve wall time when the last step skips host reads.
+    queue.wait();
+#endif  // SUBROSA_DG_GPU
+    if (this->solver_.write_raw_binary_future_.valid()) {
+      this->solver_.write_raw_binary_future_.get();
+    }
     this->view_.finalizeSolverFinout(this->solver_.error_finout_);
     this->command_line_.finalizeSolver(this->time_integration_.iteration_, !diverged);
     if (diverged) {

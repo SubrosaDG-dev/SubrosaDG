@@ -34,11 +34,6 @@ enum class DimensionEnum : std::uint8_t {
   D3,
 };
 
-enum class TopologyEnum : std::uint8_t {
-  Volume,
-  Adjacency,
-};
-
 enum class ElementEnum : std::uint8_t {
   Point,
   Line,
@@ -109,6 +104,11 @@ enum class BoundaryConditionEnum : std::uint8_t {
 
   InterfaceStatic,
   InterfaceRotate,
+};
+
+enum class InterfaceSurfaceEnum : std::uint8_t {
+  Endcap,
+  Cylinder,
 };
 
 enum class BoundaryTimeEnum : std::uint8_t {

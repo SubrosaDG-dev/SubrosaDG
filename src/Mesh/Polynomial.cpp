@@ -13,17 +13,12 @@
 #ifndef SUBROSA_DG_POLYNOMIAL_CPP_
 #define SUBROSA_DG_POLYNOMIAL_CPP_
 
-#include <gmsh.h>
-
 #include <array>
 #include <cmath>
-#include <string>
 #include <vector>
 
-#include "Solver/SimulationControl.cpp"
 #include "Utils/BasicDataType.cpp"
 #include "Utils/Constant.cpp"
-#include "Utils/Enum.cpp"
 
 namespace SubrosaDG {
 
@@ -111,149 +106,79 @@ struct Bernstein {
   }
 };
 
-template <ElementEnum ElementType, int PolynomialOrder>
+// 1D Lagrange basis on equispaced reference nodes in [-1, 1].
+template <int PolynomialOrder>
 struct Lagrange {
-  static constexpr int kDimension{getElementDimension<ElementType>()};
-  static constexpr int kBasisFunctionNumber{getElementBasisFunctionNumber<ElementType, PolynomialOrder>()};
+  static_assert(PolynomialOrder >= 1, "Lagrange requires PolynomialOrder >= 1.");
+  static constexpr int kNodeNumber{PolynomialOrder + 1};
 
-  static std::vector<Real> points() {
-    constexpr int kElementGmshTypeNumber{getElementGmshTypeNumber<ElementType, PolynomialOrder>()};
-    std::string element_name;
-    int dim;
-    int order;
-    int num_nodes;
-    std::vector<double> local_node_coord;
-    int num_primary_nodes;
-    gmsh::model::mesh::getElementProperties(kElementGmshTypeNumber, element_name, dim, order, num_nodes,
-                                            local_node_coord, num_primary_nodes);
-    return std::vector<Real>{local_node_coord.begin(), local_node_coord.end()};
+  static consteval std::array<Real, kNodeNumber> getNodes() {
+    std::array<Real, kNodeNumber> nodes{};
+    for (Isize i = 0; i < kNodeNumber; i++) {
+      nodes[static_cast<Usize>(i)] = -1.0_r + 2.0_r * static_cast<Real>(i) / static_cast<Real>(PolynomialOrder);
+    }
+    return nodes;
   }
 
-  static std::vector<Isize> monomials() {
-    std::vector<Isize> monomials;
-    if constexpr (ElementType == ElementEnum::Line) {
-      for (Isize i = 0; i <= PolynomialOrder; i++) {
-        monomials.emplace_back(i);
-      }
-    } else if constexpr (ElementType == ElementEnum::Triangle) {
-      for (Isize j = 0; j <= PolynomialOrder; j++) {
-        for (Isize i = 0; i <= PolynomialOrder - j; i++) {
-          monomials.emplace_back(i);
-          monomials.emplace_back(j);
+  static consteval std::array<Real, kNodeNumber> getWeights() {
+    constexpr std::array<Real, kNodeNumber> kNodeCoordinates{getNodes()};
+    std::array<Real, kNodeNumber> weights{};
+    for (Isize i = 0; i < kNodeNumber; i++) {
+      Real denominator = 1.0_r;
+      for (Isize j = 0; j < kNodeNumber; j++) {
+        if (j != i) {
+          denominator *= (kNodeCoordinates[static_cast<Usize>(i)] - kNodeCoordinates[static_cast<Usize>(j)]);
         }
       }
-    } else if constexpr (ElementType == ElementEnum::Quadrangle) {
-      for (Isize j = 0; j <= PolynomialOrder; j++) {
-        for (Isize i = 0; i <= PolynomialOrder; i++) {
-          monomials.emplace_back(i);
-          monomials.emplace_back(j);
-        }
-      }
-    } else if constexpr (ElementType == ElementEnum::Tetrahedron) {
-      for (Isize k = 0; k <= PolynomialOrder; k++) {
-        for (Isize j = 0; j <= PolynomialOrder - k; j++) {
-          for (Isize i = 0; i <= PolynomialOrder - j - k; i++) {
-            monomials.emplace_back(i);
-            monomials.emplace_back(j);
-            monomials.emplace_back(k);
-          }
-        }
-      }
-    } else if constexpr (ElementType == ElementEnum::Pyramid) {
-      for (Isize k = 0; k <= PolynomialOrder; k++) {
-        for (Isize j = 0; j <= PolynomialOrder - k; j++) {
-          for (Isize i = 0; i <= PolynomialOrder - k; i++) {
-            monomials.emplace_back(i);
-            monomials.emplace_back(j);
-            monomials.emplace_back(k);
-          }
-        }
-      }
-    } else if constexpr (ElementType == ElementEnum::Hexahedron) {
-      for (Isize k = 0; k <= PolynomialOrder; k++) {
-        for (Isize j = 0; j <= PolynomialOrder; j++) {
-          for (Isize i = 0; i <= PolynomialOrder; i++) {
-            monomials.emplace_back(i);
-            monomials.emplace_back(j);
-            monomials.emplace_back(k);
-          }
-        }
-      }
+      weights[static_cast<Usize>(i)] = 1.0_r / denominator;
     }
-    return monomials;
+    return weights;
   }
 
-  template <typename LocalCoordinate, typename MonomialMatrix>
-  static Real monomialValue(const LocalCoordinate& local_coordinate, const MonomialMatrix& lagrange_monomial,
-                            const Isize index) {
-    Real product = 1.0_r;
-    for (Isize i = 0; i < kDimension; i++) {
-      product *= power(local_coordinate(i), lagrange_monomial(i, index));
-    }
-    if constexpr (ElementType == ElementEnum::Pyramid) {
-      const Isize exponent_x = lagrange_monomial(0, index);
-      const Isize exponent_y = lagrange_monomial(1, index);
-      const Isize denominator_exponent = (exponent_x < exponent_y) ? exponent_x : exponent_y;
-      if (denominator_exponent > 0) {
-        const Real one_minus_z = 1.0_r - local_coordinate(2);
-        // At the apex, x and y shrink with 1 - z, so the rational monomial tends to zero.
-        return one_minus_z == 0.0_r ? 0.0_r : product / power(one_minus_z, denominator_exponent);
-      }
-    }
-    return product;
-  }
+  static constexpr std::array<Real, kNodeNumber> kNodes{getNodes()};
+  static constexpr std::array<Real, kNodeNumber> kWeights{getWeights()};
 
-  template <typename LocalCoordinate, typename MonomialMatrix, typename CoefficientMatrix, typename BasisFunctionValue>
-  static void value(const LocalCoordinate& local_coordinate, const MonomialMatrix& lagrange_monomial,
-                    const CoefficientMatrix& lagrange_coefficient_matrix, BasisFunctionValue& basis_function_value) {
-    std::array<Real, kBasisFunctionNumber> monomial_value;
-    for (Isize i = 0; i < kBasisFunctionNumber; i++) {
-      monomial_value[static_cast<Usize>(i)] = monomialValue(local_coordinate, lagrange_monomial, i);
-    }
-    for (Isize m = 0; m < kBasisFunctionNumber; m++) {
-      Real sum = 0.0_r;
-      for (Isize n = 0; n < kBasisFunctionNumber; n++) {
-        sum += lagrange_coefficient_matrix(n, m) * monomial_value[static_cast<Usize>(n)];
+  static void value(const Real coordinate, std::array<Real, kNodeNumber>& basis_value) {
+    for (Isize i = 0; i < kNodeNumber; i++) {
+      Real product = kWeights[static_cast<Usize>(i)];
+      for (Isize j = 0; j < kNodeNumber; j++) {
+        if (j != i) {
+          product *= (coordinate - kNodes[static_cast<Usize>(j)]);
+        }
       }
-      basis_function_value(m) = sum;
+      basis_value[static_cast<Usize>(i)] = product;
     }
   }
 
-  // The interface gradient differentiates only the polynomial monomials.
-  template <typename LocalCoordinate, typename MonomialMatrix, typename CoefficientMatrix,
-            typename BasisFunctionGradientValue>
-  static void gradient(const LocalCoordinate& local_coordinate, const MonomialMatrix& lagrange_monomial,
-                       const CoefficientMatrix& lagrange_coefficient_matrix,
-                       BasisFunctionGradientValue& basis_function_gradient_value) {
-    std::array<std::array<Real, kDimension>, kBasisFunctionNumber> monomial_gradient_value;
-    for (Isize i = 0; i < kBasisFunctionNumber; i++) {
-      for (Isize j = 0; j < kDimension; j++) {
-        if (lagrange_monomial(j, i) == 0) {
-          monomial_gradient_value[static_cast<Usize>(i)][static_cast<Usize>(j)] = 0.0_r;
-          continue;
+  // Evaluate both 1D Lagrange basis values and derivatives without division using the product rule.
+  static void valueAndDerivative(const Real coordinate, std::array<Real, kNodeNumber>& basis_value,
+                                 std::array<Real, kNodeNumber>& basis_derivative) {
+    for (Isize i = 0; i < kNodeNumber; i++) {
+      Real product = 1.0_r;
+      Real derivative_sum = 0.0_r;
+      for (Isize j = 0; j < kNodeNumber; j++) {
+        if (j != i) {
+          const Real factor = coordinate - kNodes[static_cast<Usize>(j)];
+          derivative_sum = derivative_sum * factor + product;
+          product *= factor;
         }
-        Real product = 1.0_r;
-        for (Isize k = 0; k < kDimension; k++) {
-          if (k == j) {
-            product *=
-                static_cast<Real>(lagrange_monomial(j, i)) * power(local_coordinate(k), lagrange_monomial(k, i) - 1);
-          } else {
-            product *= power(local_coordinate(k), lagrange_monomial(k, i));
-          }
-        }
-        monomial_gradient_value[static_cast<Usize>(i)][static_cast<Usize>(j)] = product;
+      }
+      const Real weight = kWeights[static_cast<Usize>(i)];
+      basis_value[static_cast<Usize>(i)] = weight * product;
+      basis_derivative[static_cast<Usize>(i)] = weight * derivative_sum;
+    }
+  }
+
+  // Select by value comparison so the small 1D basis array stays in registers instead of spilling to local memory.
+  [[nodiscard]] static Real selectValue(const std::array<Real, kNodeNumber>& values, const Isize index) {
+    Real result = values[0];
+#pragma unroll
+    for (Isize i = 1; i < kNodeNumber; i++) {
+      if (index == i) {
+        result = values[static_cast<Usize>(i)];
       }
     }
-    for (Isize m = 0; m < kDimension; m++) {
-      for (Isize n = 0; n < kBasisFunctionNumber; n++) {
-        Real sum = 0.0_r;
-        for (Isize k = 0; k < kBasisFunctionNumber; k++) {
-          sum +=
-              monomial_gradient_value[static_cast<Usize>(k)][static_cast<Usize>(m)] * lagrange_coefficient_matrix(k, n);
-        }
-        basis_function_gradient_value(m, n) = sum;
-      }
-    }
+    return result;
   }
 };
 

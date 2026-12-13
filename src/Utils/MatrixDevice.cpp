@@ -18,6 +18,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "Cmake.cpp"
 #include "Utils/BasicDataType.cpp"
 #include "Utils/Constant.cpp"
 #include "Utils/Enum.cpp"
@@ -342,12 +343,16 @@ struct SharedMatrix {
   static constexpr int kCols = ColCount;
   static constexpr Isize kElementBlock = ElementBlock;
   static constexpr Usize kBufferSize = static_cast<Usize>(kRows * kCols * kElementBlock);
+  static constexpr Usize kBufferBytes = kBufferSize * sizeof(ScalarType);
 
   const sycl::local_accessor<ScalarType, 1>& buffer_;
   const Isize local_element_;
 
   SharedMatrix(const sycl::local_accessor<ScalarType, 1>& buffer, const Isize local_element)
-      : buffer_(buffer), local_element_(local_element) {}
+      : buffer_(buffer), local_element_(local_element) {
+    static_assert(kBufferBytes <= kDeviceMaxSharedMemoryBytes,
+                  "SharedMatrix buffer exceeds kDeviceMaxSharedMemoryBytes.");
+  }
 
   [[nodiscard]] constexpr Isize rows() const { return kRows; }
 
@@ -367,7 +372,7 @@ struct UsmBuffer {
   using Scalar = ScalarType;
 
   ScalarType* data_{nullptr};
-  std::size_t count_{0};
+  Usize count_{0};
 
   UsmBuffer() = default;
 
@@ -394,7 +399,7 @@ struct UsmBuffer {
     }
   }
 
-  void allocate(const std::size_t count) {
+  void allocate(const Usize count) {
     if (count == this->count_) {
       return;
     }
@@ -418,7 +423,7 @@ struct UsmBuffer {
 
   [[nodiscard]] const ScalarType* data() const { return this->data_; }
 
-  [[nodiscard]] std::size_t count() const { return this->count_; }
+  [[nodiscard]] Usize count() const { return this->count_; }
 
   [[nodiscard]] bool empty() const { return this->count_ == 0; }
 };
@@ -443,15 +448,13 @@ struct Matrix {
 
   ~Matrix() = default;
 
-  void allocate() { this->buffer_.allocate(static_cast<std::size_t>(kRows) * static_cast<std::size_t>(kCols)); }
+  void allocate() { this->buffer_.allocate(static_cast<Usize>(kRows * kCols)); }
 
   void reset() { this->buffer_.reset(); }
 
   [[nodiscard]] bool empty() const { return this->buffer_.empty(); }
 
-  [[nodiscard]] static constexpr std::size_t byteSize() {
-    return static_cast<std::size_t>(kRows) * static_cast<std::size_t>(kCols) * sizeof(ScalarType);
-  }
+  [[nodiscard]] static constexpr Usize byteSize() { return static_cast<Usize>(kRows * kCols * sizeof(ScalarType)); }
 
   [[nodiscard]] ScalarType* data() { return this->buffer_.data(); }
 
@@ -519,9 +522,9 @@ struct Array {
 
   void resize(const Isize size) {
     this->size_ = (size > 0) ? size : 0;
-    const std::size_t element_count = kIsScalar ? static_cast<std::size_t>(this->size_)
-                                                : static_cast<std::size_t>(this->size_) *
-                                                      static_cast<std::size_t>(kRows) * static_cast<std::size_t>(kCols);
+    const Usize element_count =
+        kIsScalar ? static_cast<Usize>(this->size_)
+                  : static_cast<Usize>(this->size_) * static_cast<Usize>(kRows) * static_cast<Usize>(kCols);
     this->buffer_.allocate(element_count);
   }
 
@@ -534,7 +537,7 @@ struct Array {
 
   [[nodiscard]] bool empty() const { return this->size_ == 0; }
 
-  [[nodiscard]] std::size_t byteSize() const { return this->buffer_.count() * sizeof(ScalarType); }
+  [[nodiscard]] Usize byteSize() const { return this->buffer_.count() * sizeof(ScalarType); }
 
   [[nodiscard]] ScalarType* data() { return this->buffer_.data(); }
 

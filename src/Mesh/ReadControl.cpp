@@ -16,6 +16,7 @@
 #include <gmsh.h>
 
 #include <Eigen/Core>
+#include <Eigen/Geometry>
 #include <array>
 #include <cstddef>
 #include <filesystem>
@@ -25,6 +26,7 @@
 #include <vector>
 
 #include "Mesh/BasisFunction.cpp"
+#include "Mesh/Polynomial.cpp"
 #include "Mesh/Quadrature.cpp"
 #include "Solver/SimulationControl.cpp"
 #include "Utils/BasicDataType.cpp"
@@ -160,13 +162,45 @@ struct AdjacencyElementMeshSupplemental {
 template <typename AdjacencyElementTrait>
 struct AdjacencyElementMesh;
 
+struct InterfaceRotationFrame {
+  Eigen::Vector<Real, 3> center_{Eigen::Vector<Real, 3>::Zero()};
+  Eigen::Vector<Real, 3> axis_{0.0_r, 0.0_r, 1.0_r};
+  Eigen::Vector<Real, 3> transverse_x_{1.0_r, 0.0_r, 0.0_r};
+  Eigen::Vector<Real, 3> transverse_y_{0.0_r, 1.0_r, 0.0_r};
+
+  void set(const Eigen::Vector<Real, 3>& rotation_center, const Eigen::Vector<Real, 3>& rotation_axis) {
+    this->center_ = rotation_center;
+    this->axis_ = rotation_axis;
+    this->transverse_x_ = rotation_axis.unitOrthogonal();
+    this->transverse_y_ = rotation_axis.cross(this->transverse_x_);
+  }
+};
+
+struct InterfaceRotationFrameDevice {
+  Device::StaticVector<Real, 3> center_;
+  Device::StaticVector<Real, 3> axis_;
+  Device::StaticVector<Real, 3> transverse_x_;
+  Device::StaticVector<Real, 3> transverse_y_;
+
+  void transferInterfaceRotationFrameToDevice(const InterfaceRotationFrame& interface_rotation_frame) {
+    for (Isize m = 0; m < 3; m++) {
+      this->center_(m) = interface_rotation_frame.center_(m);
+      this->axis_(m) = interface_rotation_frame.axis_(m);
+      this->transverse_x_(m) = interface_rotation_frame.transverse_x_(m);
+      this->transverse_y_(m) = interface_rotation_frame.transverse_y_(m);
+    }
+  }
+};
+
 struct InterfaceElementRange {
-  bool is_endcap_;
+  InterfaceSurfaceEnum surface_type_;
   Real surface_coordinate_;
   Real element_bound_lower_;
   Real element_bound_upper_;
   Real quadrature_bound_lower_;
   Real quadrature_bound_upper_;
+  Real theta_center_;
+  Real cos_half_angle_;
 };
 
 template <typename AdjacencyElementTrait>
@@ -178,14 +212,17 @@ struct AdjacencyElementInterfaceCandidateCache {
   [[nodiscard]] inline static Real computeMinimumRadius(
       const Eigen::Matrix<Real, 2, PointNumber>& projected_control_coordinate);
 
+  template <int PointNumber>
+  inline static void computeAngularEnvelope(const Eigen::Matrix<Real, 2, PointNumber>& projected_control_coordinate,
+                                            /*const*/ Real minimum_radius, Real& theta_center, Real& cos_half_angle);
+
   [[nodiscard]] inline static Eigen::Matrix<Real, AdjacencyElementTrait::kAllNodeNumber,
                                             AdjacencyElementTrait::kAllNodeNumber>
   computeBernsteinInverse(const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension,
                                               AdjacencyElementTrait::kAllNodeNumber>& lagrange_node_coordinate);
 
   inline void computeElementRange(const AdjacencyElementMesh<AdjacencyElementTrait>& mesh,
-                                  const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
-                                  const Eigen::Vector<Real, 3>& rotation_axis);
+                                  const InterfaceRotationFrame& rotation_frame);
 
   inline void groupInterfaceSurface(const AdjacencyElementMesh<AdjacencyElementTrait>& mesh);
 
@@ -200,9 +237,6 @@ template <typename ElementTrait>
 struct ElementMesh {
   Isize number_{0};
   Eigen::Array<Isize, Eigen::Dynamic, 1> gmsh_tag_;
-  Eigen::Array<Isize, Eigen::Dynamic, 1> gmsh_physical_index_;
-  Eigen::Array<InteriorConditionEnum, Eigen::Dynamic, 1> interior_condition_type_;
-  Eigen::Array<Eigen::Vector<Isize, ElementTrait::kAllNodeNumber>, Eigen::Dynamic, 1> node_tag_;
   Eigen::Array<Eigen::Vector<Real, ElementTrait::kQuadratureNumber>, Eigen::Dynamic, 1>
       jacobian_determinant_multiply_weight_;
 };
@@ -210,7 +244,6 @@ struct ElementMesh {
 template <typename ElementTrait>
 struct ElementMeshDevice {
   Isize number_{0};
-  Device::Array<Isize> gmsh_physical_index_;
   Device::Array<Real, ElementTrait::kQuadratureNumber> jacobian_determinant_multiply_weight_;
 
   void transferElementMeshToDevice(const ElementMesh<ElementTrait>& element_mesh) {
@@ -218,7 +251,6 @@ struct ElementMeshDevice {
     if (this->number_ == 0) {
       return;
     }
-    Utils::transferToDevice(element_mesh.gmsh_physical_index_, this->gmsh_physical_index_);
     Utils::transferToDevice(element_mesh.jacobian_determinant_multiply_weight_,
                             this->jacobian_determinant_multiply_weight_);
   }
@@ -244,34 +276,41 @@ struct VolumeElementMesh : ElementMesh<VolumeElementTrait>,
                              VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>,
                Eigen::Dynamic, 1>
       jacobian_transpose_inverse_multiply_determinate_and_weight_;
-  Eigen::Array<Real, Eigen::Dynamic, 1> characteristic_length_;
 
   Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>, Eigen::Dynamic,
                1>
       node_coordinate_initial_;
+  // Sized by rotate_number_ (indexed by element_index - static_number_).
+  Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension,
+                             VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>,
+               Eigen::Dynamic, 1>
+      jacobian_transpose_inverse_multiply_determinate_and_weight_initial_;
+
+  static inline void reorderVolumeElementIndicesByHilbert(
+      std::vector<std::size_t>& source_indices, const std::vector<std::size_t>& element_tags,
+      const std::vector<std::size_t>& node_tags,
+      const Eigen::Matrix<Real, VolumeElementTrait::kDimension, Eigen::Dynamic>& node_coordinate);
 
   inline void getVolumeElementMesh(
       const Eigen::Matrix<Real, VolumeElementTrait::kDimension, Eigen::Dynamic>& node_coordinate,
       MeshPhysical& physical);
 
-  template <typename... AdjacencyElementMesh>
-  inline void computeVolumeElementCharacteristicLength(const AdjacencyElementMesh&... adjacency_element_mesh);
-
   inline void computeVolumeElementQuadratureNodeCoordinate();
 
-  inline void computeVolumeElementJacobian(/*const*/ bool is_initialization = true);
+  inline void computeVolumeElementJacobian();
+
+  inline void rotateVolumeElementJacobian(
+      const Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension>& rotation_matrix);
 
   inline void computeVolumeElementLocalMassMatrixInverse();
 };
 
 template <typename VolumeElementTrait>
 struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
-                                 ElementQuadratureDevice<VolumeElementTrait>,
                                  VolumeElementBasisFunctionDevice<VolumeElementTrait> {
   Isize static_number_{0};
   Isize rotate_number_{0};
 
-  Device::Array<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber> node_coordinate_;
   Device::Array<Real, VolumeElementTrait::kBasisFunctionNumber, VolumeElementTrait::kBasisFunctionNumber>
       local_mass_matrix_inverse_;
   Device::Array<Real, VolumeElementTrait::kDimension,
@@ -279,26 +318,27 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
       jacobian_transpose_inverse_multiply_determinate_and_weight_;
 
   Device::Array<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber> node_coordinate_initial_;
+  // Sized by rotate_number_ (indexed by element_index - static_number_).
+  Device::Array<Real, VolumeElementTrait::kDimension,
+                VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>
+      jacobian_transpose_inverse_multiply_determinate_and_weight_initial_;
 
-  inline void computeVolumeElementJacobian();
+  inline void rotateVolumeElementJacobian(
+      const Device::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension>& rotation_matrix);
 
   void transferVolumeElementMeshToDevice(const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh) {
     this->static_number_ = volume_element_mesh.static_number_;
     this->rotate_number_ = volume_element_mesh.rotate_number_;
     this->ElementMeshDevice<VolumeElementTrait>::transferElementMeshToDevice(
         static_cast<const ElementMesh<VolumeElementTrait>&>(volume_element_mesh));
-    this->ElementQuadratureDevice<VolumeElementTrait>::transferElementQuadratureToDevice(
-        static_cast<const ElementQuadrature<VolumeElementTrait>&>(volume_element_mesh));
     this->VolumeElementBasisFunctionDevice<VolumeElementTrait>::transferVolumeElementBasisFunctionToDevice(
         static_cast<const VolumeElementBasisFunction<VolumeElementTrait>&>(volume_element_mesh));
-    if (this->number_ == 0) {
-      return;
-    }
-    Utils::transferToDevice(volume_element_mesh.node_coordinate_, this->node_coordinate_);
     Utils::transferToDevice(volume_element_mesh.local_mass_matrix_inverse_, this->local_mass_matrix_inverse_);
     Utils::transferToDevice(volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_,
                             this->jacobian_transpose_inverse_multiply_determinate_and_weight_);
     Utils::transferToDevice(volume_element_mesh.node_coordinate_initial_, this->node_coordinate_initial_);
+    Utils::transferToDevice(volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_initial_,
+                            this->jacobian_transpose_inverse_multiply_determinate_and_weight_initial_);
   }
 };
 
@@ -316,7 +356,6 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
   Isize boundary_number_{0};
   Isize interface_number_{0};
 
-  Isize static_number_{0};
   Isize interior_static_number_{0};
   Isize boundary_static_number_{0};
 
@@ -324,6 +363,8 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
   Isize interior_rotate_number_{0};
   Isize boundary_rotate_number_{0};
 
+  Eigen::Array<Isize, Eigen::Dynamic, 1> gmsh_physical_index_;
+  Eigen::Array<Eigen::Vector<Isize, AdjacencyElementTrait::kAllNodeNumber>, Eigen::Dynamic, 1> node_tag_;
   Eigen::Array<Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>,
                Eigen::Dynamic, 1>
       node_coordinate_;
@@ -341,6 +382,13 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
   Eigen::Array<Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>,
                Eigen::Dynamic, 1>
       node_coordinate_initial_;
+  // Sized by rotate_number_ (indexed by rotate_index via getRotateElementIndex).
+  Eigen::Array<Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>,
+               Eigen::Dynamic, 1>
+      quadrature_node_coordinate_initial_;
+  Eigen::Array<Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>,
+               Eigen::Dynamic, 1>
+      normal_vector_initial_;
 
   Eigen::Array<Eigen::Vector<Isize, AdjacencyElementTrait::kQuadratureNumber>, Eigen::Dynamic, 1>
       interface_opposite_element_index_;
@@ -356,6 +404,11 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
   Eigen::Array<Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAdjacencyNumber>,
                Eigen::Dynamic, 1>
       edge_normal_vector_;
+  Eigen::Array<Real, Eigen::Dynamic, 1> interface_cos_theta_center_;
+  Eigen::Array<Real, Eigen::Dynamic, 1> interface_sin_theta_center_;
+  Eigen::Array<Real, Eigen::Dynamic, 1> interface_cos_half_angle_;
+  Eigen::Array<InterfaceSurfaceEnum, Eigen::Dynamic, 1> interface_surface_type_;
+  InterfaceRotationFrame interface_rotation_frame_;
 
   Eigen::Array<Isize, Eigen::Dynamic, 1> interface_candidate_group_;
   Eigen::Array<Isize, Eigen::Dynamic, 1> interface_candidate_offset_;
@@ -391,11 +444,16 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
     return rotate_index + this->interior_static_number_ + this->boundary_static_number_ + this->interface_number_;
   }
 
-  inline void computeAdjacencyElementQuadratureNodeCoordinate(/*const*/ bool is_initialization = true);
+  inline void computeAdjacencyElementQuadratureNodeCoordinate();
 
   inline void computeAdjacencyElementJacobianDeterminant();
 
-  inline void computeAdjacencyElementNormalVector(/*const*/ bool is_initialization = true);
+  inline void computeAdjacencyElementNormalVector();
+
+  inline void rotateAdjacencyElementGeometry(
+      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
+      const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension + 1>&
+          rotation_matrix);
 
   inline void computeAdjacencyElementInterfaceSelectionGeometry();
 
@@ -403,17 +461,24 @@ struct AdjacencyElementMesh : ElementMesh<AdjacencyElementTrait>,
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
       const Eigen::Vector<Real, 3>& rotation_axis);
 
-  [[nodiscard]] inline Isize getAdjacencyOppositeElementIndexFromGlobalCoordinate(
+  [[nodiscard]] inline bool isOutsideAngularSpan(/*const*/ Real selection_cos_theta, /*const*/ Real selection_sin_theta,
+                                                 /*const*/ Isize candidate_local_index) const;
+
+  inline bool computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
+      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
+      Eigen::Vector<Real, AdjacencyElementTrait::kDimension>& local_coordinate, /*const*/ Isize element_index) const;
+
+  inline void evaluateAdjacencyElementBasisFunctionFromLocalCoordinate(
+      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension>& local_coordinate,
+      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value) const;
+
+  inline void resolveAdjacencyOppositeElement(
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
       const Eigen::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension + 1>&
           rotation_matrix,
       const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      /*const*/ Isize interface_local_index) const;
-
-  inline bool computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
-      const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value,
-      /*const*/ Isize element_index) const;
+      /*const*/ Isize interface_local_index, Isize& opposite_element_index,
+      Eigen::Vector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value) const;
 };
 
 struct AdjacencyRotateIndexViewDevice {
@@ -442,10 +507,7 @@ struct AdjacencyInterfaceLookupViewDevice {
   Isize interface_number_{0};
 
   Device::DenseMatrixView<const Isize, AdjacencyElementTrait::kDimension, AdjacencyElementTrait::kBasisFunctionNumber>
-      lagrange_monomial_;
-  Device::DenseMatrixView<const Real, AdjacencyElementTrait::kBasisFunctionNumber,
-                          AdjacencyElementTrait::kBasisFunctionNumber>
-      lagrange_coefficient_matrix_;
+      lagrange_tensor_index_;
   Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
       node_coordinate_;
   Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
@@ -456,23 +518,38 @@ struct AdjacencyInterfaceLookupViewDevice {
   Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1> vertical_vector_;
   Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAdjacencyNumber>
       edge_normal_vector_;
+  Device::ArrayView<const Real> interface_cos_theta_center_;
+  Device::ArrayView<const Real> interface_sin_theta_center_;
+  Device::ArrayView<const Real> interface_cos_half_angle_;
+  Device::ArrayView<const InterfaceSurfaceEnum> interface_surface_type_;
+  InterfaceRotationFrameDevice interface_rotation_frame_;
 
   Device::ArrayView<const Isize> interface_candidate_group_;
   Device::ArrayView<const Isize> interface_candidate_offset_;
   Device::ArrayView<const Isize> interface_candidate_index_;
 
-  [[nodiscard]] inline Isize getAdjacencyOppositeElementIndexFromGlobalCoordinate(
+  [[nodiscard]] inline bool isOutsideAngularSpan(/*const*/ Real selection_cos_theta, /*const*/ Real selection_sin_theta,
+                                                 /*const*/ Isize candidate_local_index) const;
+
+  inline bool computeAdjacencyElementLocalCoordinateFromGlobalCoordinate(
+      const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
+      Device::StaticVector<Real, AdjacencyElementTrait::kDimension>& local_coordinate,
+      /*const*/ Isize element_index) const;
+
+  [[nodiscard]] inline Real evaluateTensorBasisValue(
+      const std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber>& basis_xi,
+      [[maybe_unused]] const std::array<Real, Lagrange<AdjacencyElementTrait::kPolynomialOrder>::kNodeNumber>&
+          basis_eta,
+      /*const*/ Isize node_index) const;
+
+  inline void resolveAdjacencyOppositeElement(
       /*const*/ Device::DenseVectorView<const Real, AdjacencyElementTrait::kDimension + 1> rotation_center,
       /*const*/
       Device::DenseMatrixView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension + 1>
           rotation_matrix,
       const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      /*const*/ Isize interface_local_index) const;
-
-  inline bool computeAdjacencyElementBasisFunctionFromGlobalCoordinate(
-      const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
-      Device::StaticVector<Real, AdjacencyElementTrait::kBasisFunctionNumber>& basis_function_value,
-      /*const*/ Isize element_index) const;
+      /*const*/ Isize interface_local_index, Isize& opposite_element_index,
+      Device::StaticVector<Real, AdjacencyElementTrait::kDimension>& local_coordinate) const;
 };
 
 template <typename AdjacencyElementTrait>
@@ -482,7 +559,6 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
   Isize boundary_number_{0};
   Isize interface_number_{0};
 
-  Isize static_number_{0};
   Isize interior_static_number_{0};
   Isize boundary_static_number_{0};
 
@@ -490,6 +566,7 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
   Isize interior_rotate_number_{0};
   Isize boundary_rotate_number_{0};
 
+  Device::Array<Isize> gmsh_physical_index_;
   Device::Array<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber> node_coordinate_;
   Device::Array<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>
       quadrature_node_coordinate_;
@@ -501,6 +578,11 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
 
   Device::Array<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
       node_coordinate_initial_;
+  // Sized by rotate_number_ (indexed by rotate_index via getRotateElementIndex).
+  Device::Array<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>
+      quadrature_node_coordinate_initial_;
+  Device::Array<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>
+      normal_vector_initial_;
 
   Device::Array<Isize, AdjacencyElementTrait::kQuadratureNumber> interface_opposite_element_index_;
   Device::Array<Real, AdjacencyElementTrait::kBasisFunctionNumber, AdjacencyElementTrait::kQuadratureNumber>
@@ -512,6 +594,11 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
   Device::Array<Real, AdjacencyElementTrait::kDimension + 1> vertical_vector_;
   Device::Array<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAdjacencyNumber>
       edge_normal_vector_;
+  Device::Array<Real> interface_cos_theta_center_;
+  Device::Array<Real> interface_sin_theta_center_;
+  Device::Array<Real> interface_cos_half_angle_;
+  Device::Array<InterfaceSurfaceEnum> interface_surface_type_;
+  InterfaceRotationFrameDevice interface_rotation_frame_;
 
   Device::Array<Isize> interface_candidate_group_;
   Device::Array<Isize> interface_candidate_offset_;
@@ -533,28 +620,32 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
         .interior_number_ = this->interior_number_,
         .boundary_number_ = this->boundary_number_,
         .interface_number_ = this->interface_number_,
-        .lagrange_monomial_ = this->lagrange_monomial_.view(),
-        .lagrange_coefficient_matrix_ = this->lagrange_coefficient_matrix_.view(),
+        .lagrange_tensor_index_ = this->lagrange_tensor_index_.view(),
         .node_coordinate_ = this->node_coordinate_.view(),
         .node_coordinate_initial_ = this->node_coordinate_initial_.view(),
         .center_node_coordinate_ = this->center_node_coordinate_.view(),
         .vertical_vector_ = this->vertical_vector_.view(),
         .edge_normal_vector_ = this->edge_normal_vector_.view(),
+        .interface_cos_theta_center_ = this->interface_cos_theta_center_.view(),
+        .interface_sin_theta_center_ = this->interface_sin_theta_center_.view(),
+        .interface_cos_half_angle_ = this->interface_cos_half_angle_.view(),
+        .interface_surface_type_ = this->interface_surface_type_.view(),
+        .interface_rotation_frame_ = this->interface_rotation_frame_,
         .interface_candidate_group_ = this->interface_candidate_group_.view(),
         .interface_candidate_offset_ = this->interface_candidate_offset_.view(),
         .interface_candidate_index_ = this->interface_candidate_index_.view(),
     };
   }
 
-  inline void computeAdjacencyElementQuadratureNodeCoordinate();
-
-  inline void computeAdjacencyElementNormalVector();
+  inline void rotateAdjacencyElementGeometry(
+      const Device::Vector<Real, AdjacencyElementTrait::kDimension + 1>& rotation_center,
+      const Device::Matrix<Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kDimension + 1>&
+          rotation_matrix);
 
   void transferAdjacencyElementMeshToDevice(const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh) {
     this->interior_number_ = adjacency_element_mesh.interior_number_;
     this->boundary_number_ = adjacency_element_mesh.boundary_number_;
     this->interface_number_ = adjacency_element_mesh.interface_number_;
-    this->static_number_ = adjacency_element_mesh.static_number_;
     this->interior_static_number_ = adjacency_element_mesh.interior_static_number_;
     this->boundary_static_number_ = adjacency_element_mesh.boundary_static_number_;
     this->rotate_number_ = adjacency_element_mesh.rotate_number_;
@@ -567,6 +658,7 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
     if (this->number_ == 0) {
       return;
     }
+    Utils::transferToDevice(adjacency_element_mesh.gmsh_physical_index_, this->gmsh_physical_index_);
     Utils::transferToDevice(adjacency_element_mesh.node_coordinate_, this->node_coordinate_);
     Utils::transferToDevice(adjacency_element_mesh.quadrature_node_coordinate_, this->quadrature_node_coordinate_);
     Utils::transferToDevice(adjacency_element_mesh.adjacency_right_rotation_, this->adjacency_right_rotation_);
@@ -575,12 +667,20 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
     Utils::transferToDevice(adjacency_element_mesh.right_parent_, this->right_parent_);
     Utils::transferToDevice(adjacency_element_mesh.normal_vector_, this->normal_vector_);
     Utils::transferToDevice(adjacency_element_mesh.node_coordinate_initial_, this->node_coordinate_initial_);
-    Utils::transferToDevice(adjacency_element_mesh.interface_opposite_element_index_,
-                            this->interface_opposite_element_index_);
-    Utils::transferToDevice(adjacency_element_mesh.interface_basis_function_, this->interface_basis_function_);
+    Utils::transferToDevice(adjacency_element_mesh.quadrature_node_coordinate_initial_,
+                            this->quadrature_node_coordinate_initial_);
+    Utils::transferToDevice(adjacency_element_mesh.normal_vector_initial_, this->normal_vector_initial_);
+    this->interface_opposite_element_index_.resize(2 * this->interface_number_);
+    this->interface_basis_function_.resize(2 * this->interface_number_);
     Utils::transferToDevice(adjacency_element_mesh.center_node_coordinate_, this->center_node_coordinate_);
     Utils::transferToDevice(adjacency_element_mesh.vertical_vector_, this->vertical_vector_);
     Utils::transferToDevice(adjacency_element_mesh.edge_normal_vector_, this->edge_normal_vector_);
+    Utils::transferToDevice(adjacency_element_mesh.interface_cos_theta_center_, this->interface_cos_theta_center_);
+    Utils::transferToDevice(adjacency_element_mesh.interface_sin_theta_center_, this->interface_sin_theta_center_);
+    Utils::transferToDevice(adjacency_element_mesh.interface_cos_half_angle_, this->interface_cos_half_angle_);
+    Utils::transferToDevice(adjacency_element_mesh.interface_surface_type_, this->interface_surface_type_);
+    this->interface_rotation_frame_.transferInterfaceRotationFrameToDevice(
+        adjacency_element_mesh.interface_rotation_frame_);
     Utils::transferToDevice(adjacency_element_mesh.interface_candidate_group_, this->interface_candidate_group_);
     Utils::transferToDevice(adjacency_element_mesh.interface_candidate_offset_, this->interface_candidate_offset_);
     Utils::transferToDevice(adjacency_element_mesh.interface_candidate_index_, this->interface_candidate_index_);
@@ -591,7 +691,6 @@ template <typename SimulationControl>
 struct MeshDataBase {
   Isize node_number_{0};
   Isize volume_element_number_{0};
-  Isize adjacency_element_number_{0};
 
   Eigen::Matrix<Real, SimulationControl::kDimension, Eigen::Dynamic> node_coordinate_;
 
@@ -600,9 +699,7 @@ struct MeshDataBase {
 
 template <typename SimulationControl>
 struct MeshDataDeviceBase {
-  Isize node_number_{0};
   Isize volume_element_number_{0};
-  Isize adjacency_element_number_{0};
 };
 
 template <typename SimulationControl, int Dimension = SimulationControl::kDimension>
@@ -730,8 +827,6 @@ struct Mesh : MeshData<SimulationControl> {
       this->volume_element_number_ += this->line_.number_;
       this->point_.template getAdjacencyElementMesh<SimulationControl::kMeshModel>(this->node_coordinate_,
                                                                                    this->physical_);
-      this->line_.computeVolumeElementCharacteristicLength(this->point_);
-      this->adjacency_element_number_ += this->point_.interior_number_ + this->point_.boundary_number_;
     } else if constexpr (SimulationControl::kDimension == 2) {
       if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
         this->triangle_.getVolumeElementMesh(this->node_coordinate_, this->physical_);
@@ -744,13 +839,6 @@ struct Mesh : MeshData<SimulationControl> {
       gmsh::model::mesh::createEdges();
       this->line_.template getAdjacencyElementMesh<SimulationControl::kMeshModel>(this->node_coordinate_,
                                                                                   this->physical_);
-      if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-        this->triangle_.computeVolumeElementCharacteristicLength(this->line_);
-      }
-      if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-        this->quadrangle_.computeVolumeElementCharacteristicLength(this->line_);
-      }
-      this->adjacency_element_number_ += this->line_.number_;
       this->line_.computeAdjacencyElementInterfaceCandidateCache(rotation_center, rotation_axis);
     } else if constexpr (SimulationControl::kDimension == 3) {
       if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
@@ -769,32 +857,11 @@ struct Mesh : MeshData<SimulationControl> {
       if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
         this->triangle_.template getAdjacencyElementMesh<SimulationControl::kMeshModel>(this->node_coordinate_,
                                                                                         this->physical_);
-        this->adjacency_element_number_ += this->triangle_.number_;
       }
       if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
         this->quadrangle_.template getAdjacencyElementMesh<SimulationControl::kMeshModel>(this->node_coordinate_,
                                                                                           this->physical_);
-        this->adjacency_element_number_ += this->quadrangle_.number_;
         this->quadrangle_.computeAdjacencyElementInterfaceCandidateCache(rotation_center, rotation_axis);
-      }
-      const auto compute_characteristic_length = [&](auto& volume_element_mesh) {
-        if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel> &&
-                      HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-          volume_element_mesh.computeVolumeElementCharacteristicLength(this->triangle_, this->quadrangle_);
-        } else if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-          volume_element_mesh.computeVolumeElementCharacteristicLength(this->triangle_);
-        } else {
-          volume_element_mesh.computeVolumeElementCharacteristicLength(this->quadrangle_);
-        }
-      };
-      if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-        compute_characteristic_length(this->tetrahedron_);
-      }
-      if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-        compute_characteristic_length(this->pyramid_);
-      }
-      if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-        compute_characteristic_length(this->hexahedron_);
       }
     }
   }
@@ -847,9 +914,7 @@ struct MeshDevice : MeshDataDevice<SimulationControl> {
   }
 
   void transferMeshToDevice(const Mesh<SimulationControl>& mesh) {
-    this->node_number_ = mesh.node_number_;
     this->volume_element_number_ = mesh.volume_element_number_;
-    this->adjacency_element_number_ = mesh.adjacency_element_number_;
     if constexpr (SimulationControl::kDimension == 1) {
       this->line_.transferVolumeElementMeshToDevice(mesh.line_);
       this->point_.transferAdjacencyElementMeshToDevice(mesh.point_);
