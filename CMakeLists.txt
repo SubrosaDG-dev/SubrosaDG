@@ -13,6 +13,7 @@
 cmake_minimum_required(VERSION 3.30)
 
 # add cmake module path
+include(${CMAKE_CURRENT_LIST_DIR}/cmake/DeviceSharedMemory.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/GlobFiles.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/cmake/Utils.cmake)
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR}/cmake)
@@ -183,18 +184,19 @@ string(APPEND SUBROSA_DG_RELEASE_FLAGS "-march=native ")
 
 # GPU presets supply the architecture. Keep defaults for builds configured without a preset.
 if(SUBROSA_DG_SYCL)
-    set(SUBROSA_DG_SYCL_ARCH "bmg_g21" CACHE STRING "Intel GPU architecture")
     set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=intel_gpu_${SUBROSA_DG_SYCL_ARCH} ")
 elseif(SUBROSA_DG_CUDA)
-    set(SUBROSA_DG_CUDA_ARCH "sm_89" CACHE STRING "NVIDIA GPU architecture")
     set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=nvidia_gpu_${SUBROSA_DG_CUDA_ARCH} ")
 elseif(SUBROSA_DG_ROCM)
-    set(SUBROSA_DG_ROCM_ARCH "gfx1010" CACHE STRING "AMD GPU architecture")
     set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=amd_gpu_${SUBROSA_DG_ROCM_ARCH} \
         --rocm-device-lib-path=/usr/lib64/rocm/llvm/lib/clang/20/amdgcn/bitcode ")
 else()
     set(SUBROSA_DG_DEVICE_FLAGS "-fsycl-targets=spir64_x86_64 ")
 endif()
+
+# resolve per-work-group shared memory limit in bytes
+resolve_device_max_shared_memory(DEVICE_MAX_SHARED_MEMORY_BYTES)
+message(STATUS "Device max shared memory bytes: ${DEVICE_MAX_SHARED_MEMORY_BYTES}")
 
 # add device flags
 string(APPEND SUBROSA_DG_DEBUG_FLAGS ${SUBROSA_DG_DEVICE_FLAGS})

@@ -60,7 +60,7 @@ To support hybrid meshes without virtual dispatch:
 
 `System<SimulationControl>` (`src/Utils/SystemControl.cpp`) owns `Environment`, `CommandLine`, `Mesh`, `SourceTerm`, `TimeIntegration`, `Solver`, `View`, and—under `SUBROSA_DG_GPU`—`MeshDevice`, `SourceTermDevice`, and `SolverDevice`. Execution proceeds in four phases:
 
-1. **Configuration**: `setMesh()` (generate/load `.msh`, or elevate a `LowOrder` mesh via Gmsh), optional `setRotation()` / `setSourceTerm()` / `addInitialCondition()`, `addVolumeCondition()`, `addBoundaryCondition()`, `setTimeIntegration()`, `setViewConfig()`, and `addViewVariable()`.
+1. **Configuration**: `setMesh()` (read-only load of an existing `.msh`, generate-and-load via callback, or elevate a `LowOrder` mesh via Gmsh), optional `setRotation()` / `setSourceTerm()` / `addInitialCondition()`, `addVolumeCondition()`, `addBoundaryCondition()`, `setTimeIntegration()`, `setViewConfig()`, and `addViewVariable()`.
 2. **`synchronize()`**: Extracts volume/adjacency elements, rebuilds face adjacency (including periodic pairing and 2D line / 3D quadrangle sliding-interface candidate caches), transfers `Mesh` → `MeshDevice` on GPU, and preloads `.zst` checkpoints for `LastStep`/`LowOrder` restarts.
 3. **`solve()`**: Initializes host `Solver` buffers, projects or loads basis coefficients, applies initial rotation, computes global `delta_time` when unset (`0`), evaluates `Steady` boundary states on host, and transfers `SourceTerm` and `Solver` to device on GPU. Each iteration calls `Solver::stepSolver` or `SolverDevice::stepSolver` (`src/Solver/TimeIntegration.cpp`):
    - Saves the initial-stage basis coefficients and loops over `TimeIntegration::kStep` RK stages:
@@ -84,8 +84,8 @@ Host and device implementations follow a strict **mirror pattern** inside the sa
   - **Host**: Array-of-Structures (AoS) of fixed-size column-major Eigen matrices (`Eigen::Array<Eigen::Matrix<Real, R, C>, Eigen::Dynamic, 1>`), parallelized across elements with oneTBB (`EIGEN_DONT_PARALLELIZE` disables nested Eigen threading).
   - **Device**: Structure-of-Arrays (SoA) flattened USM buffers owned by move-only RAII wrappers (`Device::UsmBuffer`, `Device::Matrix`, `Device::Array` in `src/Utils/MatrixDevice.cpp`). SYCL kernels capture lightweight, trivially copyable views (`Device::ArrayView`, `Device::MatrixView`, `Device::VectorView`) by value. AoS ↔ SoA repacking is centralized in `Utils::transferToDevice` / `Utils::transferToHost` (`src/Utils/Transformation.cpp`).
 - **Execution invariants**:
-  - Kernels execute on the single global in-order `sycl::queue` (`src/Utils/Constant.cpp`); `SolverDevice::stepSolver` defers host synchronization to one `queue.wait()` at the end of the step.
-  - Volume and face kernels map multi-element 2D work-groups via `Device::ElementWorkGroup` / `VolumeWorkGroup` (`src/Utils/WorkGroup.cpp`) and bank-conflict-free `Device::SharedMatrix` within the 32 KiB `kSharedMemoryBudget`. Tail work-items (`!work_item.isValid()`) must still participate in every `work_item.barrier()`.
+  - Kernels execute on the single global in-order `sycl::queue` (`src/Utils/Constant.cpp`); `SolverDevice::stepSolver` enqueues steps asynchronously without an end-of-step `queue.wait()`, relying on host-read synchronizations (residual/checkpoint transfers) and a final `queue.wait()` at the end of `System::solve()`.
+  - Volume and face kernels map multi-element 2D work-groups via `Device::ElementWorkGroup` / `VolumeWorkGroup` (`src/Utils/WorkGroup.cpp`) and bank-conflict-free `Device::SharedMatrix` using `kElementBlockSharedMemoryBudget` (32 KiB) for element blocking and target-derived `kGradientBatchSharedMemoryBudget` (bounded by `kDeviceMaxSharedMemoryBytes`) for gradient batching. Tail work-items (`!work_item.isValid()`) must still participate in every `work_item.barrier()`.
 
 ## 6. Extension Checklist
 

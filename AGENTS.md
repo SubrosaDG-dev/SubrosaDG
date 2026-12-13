@@ -32,6 +32,7 @@ SubrosaDG is a C++23 high-order discontinuous Galerkin (DG) CFD solver using a t
 - There is no CTest suite. Validate solver changes with **one** representative example in Release (`Build examples in release` for CPU, or the matching Device/GPU Release preset). Avoid `all_examples` and stop once the selected case passes unless broader coverage is requested.
 - Enable Agent mode before running (`SubrosaDG::System<SimulationControl> system{SubrosaDG::CommandLineEnum::Agent};` if no CLI flag exists). Pass an explicit iteration range to `setTimeIntegration` and a positive output interval or `-1` to `setViewConfig`, or Agent mode exits nonzero with a JSON config error.
 - Route meshes and outputs to a dedicated run directory under `.agent/` (temporarily overriding hardcoded `build/out/<example_name>/` if needed). Restore temporary source edits after validation; do not rebuild solely to refresh the regular executable afterward, and note any temporary settings used by the validated binary.
+- Use the read-only `system.setMesh(mesh_file_path)` overload (instead of passing `generateMesh`) whenever reusing an existing reference `.msh` so it is never overwritten in place.
 
 ```bash
 source /opt/intel/oneapi/setvars.sh
@@ -42,6 +43,7 @@ cmake --build build --target vortex_2d_ceuler --parallel
 ```
 
 - For solver changes, check numerical behavior (residuals, conservation/analytical errors, lift/drag), not just build and exit status. Preserve numerical schemes, BC semantics, and precision unless changing them is intended; explain intentional numerical changes.
+- When cross-commit numerical comparisons show unexpected differences, check that both runs used the same `.msh` (e.g., via `sha256sum`) and matching `examples/` parameters before investigating solver regressions.
 - For performance comparisons, keep case, mesh, polynomial order, hardware, compiler config, and output settings consistent; separate init/warm-up from steady-state timing; recheck numerical results after arithmetic, precision, layout, or parallelism changes.
 - Report what changed, the exact scope tested, and what remains unverified (with exact follow-up commands if the environment is unavailable). Never describe an unexecuted command as run.
 

@@ -15,6 +15,7 @@
 
 // clang-format off
 
+#include <cstddef>
 #include <filesystem>
 #include <string_view>
 
@@ -27,6 +28,8 @@ inline const std::filesystem::path kProjectSourceDirectory{"@PROJECT_SOURCE_DIR@
 inline constexpr std::string_view kSubrosaDGBuildType{"@CMAKE_BUILD_TYPE@"};
 
 inline constexpr int kNumberOfPhysicalCores{@NUMBER_OF_PHYSICAL_CORES@};
+
+inline constexpr std::size_t kDeviceMaxSharedMemoryBytes{@DEVICE_MAX_SHARED_MEMORY_BYTES@};
 
 }  // namespace SubrosaDG
 
