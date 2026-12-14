@@ -22,9 +22,10 @@ SubrosaDG is a C++23 high-order discontinuous Galerkin (DG) CFD solver using a t
 ## Build environment
 
 - Requires CMake >= 3.30, Ninja, and `VCPKG_ROOT`. Out-of-source presets in `CMakePresets.json` share `build/`.
-- Linux (Fedora) uses Intel oneAPI `icpx` (`/opt/intel/oneapi/compiler/latest/bin/icpx`); IntelSYCL and oneTBB are required even for CPU builds. Run `source /opt/intel/oneapi/setvars.sh` in the same shell session before configuring, building, or running.
+- Linux uses Intel oneAPI `icpx` (`/opt/intel/oneapi/compiler/latest/bin/icpx`); IntelSYCL and oneTBB are required even for CPU builds. Run `source /opt/intel/oneapi/setvars.sh` in the same shell session before configuring, building, or running.
 - GPU Release presets in `CMakePresets.json` support overriding the target GPU architecture at configure time via `-DSUBROSA_DG_SYCL_ARCH`, `-DSUBROSA_DG_CUDA_ARCH`, and `-DSUBROSA_DG_ROCM_ARCH`.
 - Reuse the existing `build/` configuration when build type, compiler, backend, and targets already match; do not reconfigure per turn, delete `build/` routinely, or switch back to CPU after GPU validation.
+- Read `develop/COLAB.md` first before running tasks on Google Colab.
 
 ## Validation and running examples
 

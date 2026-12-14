@@ -180,7 +180,13 @@ struct System {
     } else if constexpr (SimulationControl::kInitialCondition == InitialConditionEnum::LowOrder) {
       RawBinaryCompress::read(this->solver_.raw_binary_path_, this->solver_.raw_binary_ss_);
     }
-    this->command_line_.finalizeMesh(this->mesh_.node_number_, this->mesh_.volume_element_number_);
+    Isize dof_number = 0;
+    forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+      const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
+          this->mesh_.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+      dof_number += volume_element_mesh.number_ * VolumeElementTrait::kBasisFunctionNumber;
+    });
+    this->command_line_.finalizeMesh(this->mesh_.node_number_, this->mesh_.volume_element_number_, dof_number);
   }
 
   void solve(const bool delete_dir = true) {
