@@ -241,8 +241,8 @@ For the convective part, $\mathbf{F}_{\mathrm{e}}^{\mathrm{ALE}}(\mathbf{u})\cdo
       (0,0) -- (3,1)
       (1,3) -- (0,0)
       (3,1) -- (4.6,2.6) -- (2.6,4.6) -- (1,3);
-    % Curved interface e
-    \draw[very thick,teal!70!black] (3,1) .. controls (1.85,1.65) .. (1,3);
+    % Curved interface e (place Q directly on the cubic Bezier midpoint)
+    \draw[very thick,teal!70!black] (3,1) .. controls (1.85,1.65) .. (1,3) coordinate[pos=0.5] (Q);
 
     % Element state labels
     \node[blue!75!black] at (1.15,1.05) {$E^{-}\;(\mathbf{u}^{-})$};
@@ -250,7 +250,6 @@ For the convective part, $\mathbf{F}_{\mathrm{e}}^{\mathrm{ALE}}(\mathbf{u})\cdo
     \node[teal!70!black] at (2.52,1.45) {$e$};
 
     % Quadrature point Q and normal/tangent local frame
-    \coordinate (Q) at (1.925,1.825);
     \fill[black] (Q) circle (1.6pt);
     \node[below left=2pt] at (Q) {$Q$};
 
@@ -2091,35 +2090,35 @@ Two architectural properties of the RTX~4090 govern FP64 DG kernel design:
   \begin{tikzpicture}[scale=0.92, every node/.style={font=\scriptsize}]
     % Left panel: SYCL 2020 -> RTX 4090 mapping
     \begin{scope}[xshift=0cm, yshift=0cm]
-      \node[font=\footnotesize\bfseries,anchor=west] at (0,6.68) {SYCL 2020 Abstraction};
-      \node[font=\footnotesize\bfseries,anchor=west] at (4.10,6.68) {RTX 4090 (\texttt{sm\_89}) Hardware};
+      \node[font=\footnotesize\bfseries] at (2.25,6.68) {SYCL 2020 Abstraction};
+      \node[font=\footnotesize\bfseries] at (7.52,6.68) {RTX 4090 (\texttt{sm\_89}) Hardware};
 
-      % Execution hierarchy boxes (slightly narrower for clean gutter before panel b)
-      \node[draw,rounded corners=3pt,fill=blue!8,minimum width=3.40cm,minimum height=0.80cm,align=center] (q) at (1.70,5.88) {\texttt{sycl::queue} (\texttt{in\_order})\\[-1pt]Single end-of-step \texttt{wait()}};
-      \node[draw,rounded corners=3pt,fill=blue!12,minimum width=3.40cm,minimum height=0.80cm,align=center] (nd) at (1.70,4.78) {\texttt{sycl::nd\_range<1>}\\[-1pt]$\lceil E/B_{\mathrm{blk}}\rceil$ work-groups};
-      \node[draw,rounded corners=3pt,fill=teal!12,minimum width=3.40cm,minimum height=0.92cm,align=center] (wg) at (1.70,3.62) {Work-group ($B_{\mathrm{blk}}\times T_{e}$)\\[-1pt]\texttt{local\_accessor} ($\leqslant 32\,\text{KiB}$)\\[-1pt]\texttt{sycl::group\_barrier}};
-      \node[draw,rounded corners=3pt,fill=orange!14,minimum width=3.40cm,minimum height=0.80cm,align=center] (sg) at (1.70,2.46) {Sub-group ($32$ work-items)\\[-1pt]Coalesced USM / broadcast};
-      \node[draw,rounded corners=3pt,fill=green!12,minimum width=3.40cm,minimum height=0.80cm,align=center] (wi) at (1.70,1.38) {Work-item (\texttt{nd\_item<1>})\\[-1pt]Private \texttt{StaticMatrix/Vector}};
-      \node[draw,rounded corners=3pt,fill=purple!10,minimum width=3.40cm,minimum height=0.72cm,align=center] (usm) at (1.70,0.34) {USM Global (\texttt{UsmBuffer})\\[-1pt]SoA via \texttt{ArrayView}/\texttt{MatrixView}};
+      % Execution hierarchy boxes (uniform widths with clear arrow channel)
+      \node[draw,rounded corners=3pt,fill=blue!8,minimum width=4.15cm,inner xsep=3pt,minimum height=0.80cm,align=center] (q) at (2.25,5.88) {\texttt{sycl::queue} (\texttt{in\_order})\\[-1pt]Single end-of-step \texttt{wait()}};
+      \node[draw,rounded corners=3pt,fill=blue!12,minimum width=4.15cm,inner xsep=3pt,minimum height=0.80cm,align=center] (nd) at (2.25,4.78) {\texttt{sycl::nd\_range<1>}\\[-1pt]$\lceil E/B_{\mathrm{blk}}\rceil$ work-groups};
+      \node[draw,rounded corners=3pt,fill=teal!12,minimum width=4.15cm,inner xsep=3pt,minimum height=0.92cm,align=center] (wg) at (2.25,3.62) {Work-group ($B_{\mathrm{blk}}\times T_{e}$)\\[-1pt]\texttt{local\_accessor} ($\leqslant 32\,\text{KiB}$)\\[-1pt]\texttt{sycl::group\_barrier}};
+      \node[draw,rounded corners=3pt,fill=orange!14,minimum width=4.15cm,inner xsep=3pt,minimum height=0.80cm,align=center] (sg) at (2.25,2.46) {Sub-group ($32$ work-items)\\[-1pt]Coalesced USM / broadcast};
+      \node[draw,rounded corners=3pt,fill=green!12,minimum width=4.15cm,inner xsep=3pt,minimum height=0.80cm,align=center] (wi) at (2.25,1.38) {Work-item (\texttt{nd\_item<1>})\\[-1pt]Private \texttt{StaticMatrix/Vector}};
+      \node[draw,rounded corners=3pt,fill=purple!10,minimum width=4.15cm,inner xsep=3pt,minimum height=0.72cm,align=center] (usm) at (2.25,0.34) {USM Global (\texttt{UsmBuffer})\\[-1pt]SoA via \texttt{ArrayView}/\texttt{MatrixView}};
 
       % Hardware boxes
-      \node[draw,rounded corners=3pt,fill=gray!10,minimum width=3.55cm,minimum height=0.80cm,align=center] (hq) at (5.92,5.88) {CUDA Stream (FIFO)\\[-1pt]$0.044\,\text{ms/step}$ host overhead};
-      \node[draw,rounded corners=3pt,fill=gray!10,minimum width=3.55cm,minimum height=0.80cm,align=center] (hnd) at (5.92,4.78) {128 Streaming Multiprocessors\\[-1pt]$256$ FP64 units ($2$/SM)};
-      \node[draw,rounded corners=3pt,fill=teal!8,minimum width=3.55cm,minimum height=0.92cm,align=center] (hwg) at (5.92,3.62) {Resident SM CTA\\[-1pt]On-chip SRAM ($32$ banks, $4\,\text{B}$)\\[-1pt]Hardware CTA barrier};
-      \node[draw,rounded corners=3pt,fill=orange!10,minimum width=3.55cm,minimum height=0.80cm,align=center] (hsg) at (5.92,2.46) {32-Lane SIMT Warp\\[-1pt]$32\,\text{B}$ sector / $128\,\text{B}$ cacheline};
-      \node[draw,rounded corners=3pt,fill=green!8,minimum width=3.55cm,minimum height=0.80cm,align=center] (hwi) at (5.92,1.38) {Warp Lane + Register File\\[-1pt]$256\,\text{KiB}$/SM ($\leqslant 255$ regs/lane)};
-      \node[draw,rounded corners=3pt,fill=purple!7,minimum width=3.55cm,minimum height=0.72cm,align=center] (husm) at (5.92,0.34) {$24\,\text{GB}$ GDDR6X ($902.6\,\text{GB/s}$)\\[-1pt]$72\,\text{MB}$ L2 ($0.56\,\text{MB/SM}$)};
+      \node[draw,rounded corners=3pt,fill=gray!10,minimum width=4.15cm,inner xsep=3pt,minimum height=0.80cm,align=center] (hq) at (7.52,5.88) {CUDA Stream (FIFO)\\[-1pt]$0.044\,\text{ms/step}$ host overhead};
+      \node[draw,rounded corners=3pt,fill=gray!10,minimum width=4.15cm,inner xsep=3pt,minimum height=0.80cm,align=center] (hnd) at (7.52,4.78) {128 Streaming Multiprocessors\\[-1pt]$256$ FP64 units ($2$/SM)};
+      \node[draw,rounded corners=3pt,fill=teal!8,minimum width=4.15cm,inner xsep=3pt,minimum height=0.92cm,align=center] (hwg) at (7.52,3.62) {Resident SM CTA\\[-1pt]On-chip SRAM ($32$ banks, $4\,\text{B}$)\\[-1pt]Hardware CTA barrier};
+      \node[draw,rounded corners=3pt,fill=orange!10,minimum width=4.15cm,inner xsep=3pt,minimum height=0.80cm,align=center] (hsg) at (7.52,2.46) {32-Lane SIMT Warp\\[-1pt]$32\,\text{B}$ sector / $128\,\text{B}$ cacheline};
+      \node[draw,rounded corners=3pt,fill=green!8,minimum width=4.15cm,inner xsep=3pt,minimum height=0.80cm,align=center] (hwi) at (7.52,1.38) {Warp Lane + Register File\\[-1pt]$256\,\text{KiB}$/SM ($\leqslant 255$ regs/lane)};
+      \node[draw,rounded corners=3pt,fill=purple!7,minimum width=4.15cm,inner xsep=3pt,minimum height=0.72cm,align=center] (husm) at (7.52,0.34) {$24\,\text{GB}$ GDDR6X ($902.6\,\text{GB/s}$)\\[-1pt]$72\,\text{MB}$ L2 ($0.56\,\text{MB/SM}$)};
 
       \foreach \a/\b in {q/hq, nd/hnd, wg/hwg, sg/hsg, wi/hwi, usm/husm} {
-        \draw[-{Latex[length=4pt]},thick,gray!75!black] (\a.east) -- (\b.west);
+        \draw[-{Latex[length=4.5pt]},thick,gray!75!black] (\a.east) -- (\b.west);
       }
-      \node[font=\footnotesize] at (3.85,-0.58) {(a) SYCL~2020 execution and memory mapping to RTX~4090};
+      \node[font=\footnotesize] at (4.89,-0.58) {(a) SYCL~2020 execution and memory mapping to RTX~4090};
     \end{scope}
 
     % Right panel: pgfplots Roofline (RTX 4090 vs empirical A100-SXM4-40GB)
-    \begin{scope}[xshift=9.65cm, yshift=0.35cm]
+    \begin{scope}[xshift=11.20cm, yshift=0.35cm]
       \begin{loglogaxis}[
-        width=8.55cm,
+        width=8.25cm,
         height=7.30cm,
         xmin=0.20, xmax=65,
         ymin=130, ymax=95000,
@@ -2204,7 +2203,7 @@ Two architectural properties of the RTX~4090 govern FP64 DG kernel design:
         % Compact 2-line marker key tucked into bottom-right clear of 6.55 ridge text
         \node[font=\tiny,fill=white,fill opacity=0.92,text opacity=1,draw=gray!50,inner sep=1.5pt,align=left,anchor=south east] at (axis cs:60,150) {filled: 4090\\[-1pt]open: A100 ($\to$)};
       \end{loglogaxis}
-      \node[font=\footnotesize] at (3.65,-0.93) {(b) Empirical FP64 Roofline: RTX~4090 vs.\ A100-40GB ($p=3$)};
+      \node[font=\footnotesize] at (3.30,-0.93) {(b) Empirical FP64 Roofline: RTX~4090 vs.\ A100-40GB ($p=3$)};
     \end{scope}
   \end{tikzpicture}
   \caption{(a) Mapping of SYCL~2020 execution and memory abstractions in SubrosaDG to NVIDIA GPU microarchitecture (illustrated with RTX~4090 parameters); (b) empirical log--log FP64 Roofline comparing RTX~4090 (\texttt{sm\_89}) against NVIDIA A100-SXM4-40GB (\texttt{sm\_80}), with exact NCU-measured $p=3$ kernel placements on \texttt{rotatingsphere\_3d\_incns} (filled: RTX~4090; open: A100; arrows show cross-GPU migration). Both volume kernels saturate RTX~4090 FP64 yet reach only $25\%$--$31\%$ of A100's DFMA roof, while \texttt{BR2} and \texttt{IntFaceGrad} regress downward and leftward on A100 due to $40\,\text{MB}$ L2 eviction.}
