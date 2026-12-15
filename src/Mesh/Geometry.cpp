@@ -49,9 +49,9 @@ inline void VolumeElementMesh<VolumeElementTrait>::computeVolumeElementJacobian(
       for (Isize j = 0; j < VolumeElementTrait::kQuadratureNumber; j++) {
         jacobian.noalias() =
             this->node_coordinate_(i) *
-            this->nodal_gradient_basis_function_(
-                    Eigen::seqN(j * VolumeElementTrait::kDimension, Eigen::fix<VolumeElementTrait::kDimension>),
-                    Eigen::placeholders::all)
+            this->nodal_gradient_basis_function_(Eigen::seqN(j, Eigen::fix<VolumeElementTrait::kDimension>,
+                                                             Eigen::fix<VolumeElementTrait::kQuadratureNumber>),
+                                                 Eigen::placeholders::all)
                 .transpose();
         if constexpr (Is1dElement<VolumeElementTrait>) {
           jacobian_determinant = jacobian(0, 0);
@@ -201,9 +201,9 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
         for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
           jacobian.noalias() =
               this->node_coordinate_(i) *
-              this->nodal_gradient_basis_function_(
-                      Eigen::seqN(j * AdjacencyElementTrait::kDimension, Eigen::fix<AdjacencyElementTrait::kDimension>),
-                      Eigen::placeholders::all)
+              this->nodal_gradient_basis_function_(Eigen::seqN(j, Eigen::fix<AdjacencyElementTrait::kDimension>,
+                                                               Eigen::fix<AdjacencyElementTrait::kQuadratureNumber>),
+                                                   Eigen::placeholders::all)
                   .transpose();
           if constexpr (Is1dElement<AdjacencyElementTrait>) {
             jacobian_determinant = jacobian.norm();
@@ -242,10 +242,9 @@ inline void AdjacencyElementMesh<AdjacencyElementTrait>::computeAdjacencyElement
       } else if constexpr (Is2dElement<AdjacencyElementTrait>) {
         for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
           const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1> partial_xi =
-              this->nodal_gradient_basis_function_.row(j * AdjacencyElementTrait::kDimension) *
-              this->node_coordinate_(i).transpose();
+              this->nodal_gradient_basis_function_.row(j) * this->node_coordinate_(i).transpose();
           const Eigen::Vector<Real, AdjacencyElementTrait::kDimension + 1> partial_eta =
-              this->nodal_gradient_basis_function_.row(j * AdjacencyElementTrait::kDimension + 1) *
+              this->nodal_gradient_basis_function_.row(AdjacencyElementTrait::kQuadratureNumber + j) *
               this->node_coordinate_(i).transpose();
           this->normal_vector_(i).col(j) = partial_xi.cross(partial_eta).normalized();
         }

@@ -427,7 +427,9 @@ inline void Solver<SimulationControl>::stepView(Mesh<SimulationControl>& mesh,
   this->updateBoundaryVariable(mesh, view_solver.time_);
   this->updateInterfaceVariable(mesh);
   this->computeVolumeGradientQuadrature(mesh);
-  this->computeAdjacencyGradientQuadrature(mesh);
+  if constexpr (IsNS<SimulationControl::kEquationModel>) {
+    this->computeAdjacencyGradientQuadrature(mesh);
+  }
   this->updateGradientBasisFunctionCoefficient(mesh);
   view_solver.computeViewVariable(mesh, *this);
 }

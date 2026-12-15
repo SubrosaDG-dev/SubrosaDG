@@ -121,7 +121,6 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::initiali
   // VolumeElementGradientSolver
   this->variable_volume_gradient_basis_function_coefficient_.resize(this->number_);
   this->variable_volume_gradient_residual_.resize(this->number_);
-  this->variable_volume_gradient_adjacency_quadrature_.resize(this->number_);
   if constexpr (IsNS<SimulationControl::kEquationModel>) {
     this->variable_interface_gradient_basis_function_coefficient_.resize(this->number_);
     this->variable_interface_gradient_adjacency_quadrature_.resize(this->number_);
@@ -150,7 +149,6 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::tr
   if constexpr (IsNS<SimulationControl::kEquationModel>) {
     this->variable_volume_gradient_basis_function_coefficient_.resize(this->number_);
     this->variable_volume_gradient_residual_.resize(this->number_);
-    this->variable_volume_gradient_adjacency_quadrature_.resize(this->number_);
     this->variable_interface_gradient_basis_function_coefficient_.resize(this->number_);
     this->variable_interface_gradient_adjacency_quadrature_.resize(this->number_);
   }

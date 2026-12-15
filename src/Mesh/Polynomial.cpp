@@ -109,7 +109,6 @@ struct Bernstein {
 // 1D Lagrange basis on equispaced reference nodes in [-1, 1].
 template <int PolynomialOrder>
 struct Lagrange {
-  static_assert(PolynomialOrder >= 1, "Lagrange requires PolynomialOrder >= 1.");
   static constexpr int kNodeNumber{PolynomialOrder + 1};
 
   static consteval std::array<Real, kNodeNumber> getNodes() {

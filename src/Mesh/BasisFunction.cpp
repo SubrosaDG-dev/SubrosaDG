@@ -74,6 +74,8 @@ template <typename VolumeElementTrait>
 struct VolumeElementBasisFunction : ElementBasisFunction<VolumeElementTrait> {
   Eigen::Matrix<Real, VolumeElementTrait::kQuadratureNumber, VolumeElementTrait::kBasisFunctionNumber>
       nodal_basis_function_;
+  // Stored as (kDimension * kQuadratureNumber) x kBasisFunctionNumber with row = direction * kQuadratureNumber + q,
+  // keeping quadrature_index contiguous (stride-1) per (direction, basis_index) in column-major storage.
   Eigen::Matrix<Real, VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber,
                 VolumeElementTrait::kBasisFunctionNumber>
       nodal_gradient_basis_function_;
@@ -133,7 +135,7 @@ struct VolumeElementBasisFunction : ElementBasisFunction<VolumeElementTrait> {
     for (Isize i = 0; i < VolumeElementTrait::kQuadratureNumber; i++) {
       for (Isize j = 0; j < VolumeElementTrait::kBasisFunctionNumber; j++) {
         for (Isize k = 0; k < VolumeElementTrait::kDimension; k++) {
-          this->nodal_gradient_basis_function_(i * VolumeElementTrait::kDimension + k, j) =
+          this->nodal_gradient_basis_function_(k * VolumeElementTrait::kQuadratureNumber + i, j) =
               static_cast<Real>(nodal_gradient_basis_functions[static_cast<Usize>(
                   (i * VolumeElementTrait::kBasisFunctionNumber + j) * 3 + k)]);
         }
@@ -168,6 +170,8 @@ template <typename VolumeElementTrait>
 struct VolumeElementBasisFunctionDevice {
   Device::Matrix<Real, VolumeElementTrait::kQuadratureNumber, VolumeElementTrait::kBasisFunctionNumber>
       nodal_basis_function_;
+  Device::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber, VolumeElementTrait::kQuadratureNumber>
+      nodal_basis_function_transpose_;
   Device::Matrix<Real, VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber,
                  VolumeElementTrait::kBasisFunctionNumber>
       nodal_gradient_basis_function_;
@@ -179,6 +183,8 @@ struct VolumeElementBasisFunctionDevice {
   void transferVolumeElementBasisFunctionToDevice(
       const VolumeElementBasisFunction<VolumeElementTrait>& volume_element_basis_function) {
     Utils::transferToDevice(volume_element_basis_function.nodal_basis_function_, this->nodal_basis_function_);
+    Utils::transferToDeviceTranspose(volume_element_basis_function.nodal_basis_function_,
+                                     this->nodal_basis_function_transpose_);
     Utils::transferToDevice(volume_element_basis_function.nodal_gradient_basis_function_,
                             this->nodal_gradient_basis_function_);
     Utils::transferToDeviceTranspose(volume_element_basis_function.nodal_gradient_basis_function_,
@@ -226,7 +232,7 @@ struct AdjacencyElementBasisFunction : ElementBasisFunction<AdjacencyElementTrai
     for (Isize i = 0; i < AdjacencyElementTrait::kQuadratureNumber; i++) {
       for (Isize j = 0; j < AdjacencyElementTrait::kBasisFunctionNumber; j++) {
         for (Isize k = 0; k < AdjacencyElementTrait::kDimension; k++) {
-          this->nodal_gradient_basis_function_(i * AdjacencyElementTrait::kDimension + k, j) =
+          this->nodal_gradient_basis_function_(k * AdjacencyElementTrait::kQuadratureNumber + i, j) =
               static_cast<Real>(gradient_basis_functions[static_cast<Usize>(
                   (i * AdjacencyElementTrait::kBasisFunctionNumber + j) * 3 + k)]);
         }

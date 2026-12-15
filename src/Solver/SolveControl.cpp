@@ -230,10 +230,6 @@ struct VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, Viscou
                              VolumeElementTrait::kBasisFunctionNumber>,
                Eigen::Dynamic, 1>
       variable_volume_gradient_residual_;
-  Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                             VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
-               Eigen::Dynamic, 1>
-      variable_volume_gradient_adjacency_quadrature_;
 };
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -282,9 +278,6 @@ struct VolumeElementGradientSolverDeviceBase {
   Device::Array<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                 VolumeElementTrait::kBasisFunctionNumber>
       variable_volume_gradient_residual_;
-  Device::Array<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                VolumeElementTrait::kAllAdjacencyQuadratureNumber>
-      variable_volume_gradient_adjacency_quadrature_;
 };
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -516,11 +509,6 @@ struct AdjacencyElementSolver : AdjacencyElementSolverData<AdjacencyElementTrait
 
   [[nodiscard]] inline Eigen::Ref<
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
-  getVariableVolumeGradientAdjacencyQuadrature(Solver<SimulationControl>& solver, const AdjacencyParent& parent,
-                                               /*const*/ Isize quadrature_node_sequence_in_parent);
-
-  [[nodiscard]] inline Eigen::Ref<
-      Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
   getVariableInterfaceGradientAdjacencyQuadrature(Solver<SimulationControl>& solver, const AdjacencyParent& parent,
                                                   /*const*/ Isize quadrature_node_sequence_in_parent);
 
@@ -594,9 +582,6 @@ template <typename VolumeElementTrait, typename SimulationControl>
 struct AdjacencyFluxParentGradientViewDevice<VolumeElementTrait, SimulationControl, true> {
   Device::ArrayView<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                     VolumeElementTrait::kAllAdjacencyQuadratureNumber>
-      variable_volume_gradient_adjacency_quadrature_;
-  Device::ArrayView<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                    VolumeElementTrait::kAllAdjacencyQuadratureNumber>
       variable_interface_gradient_adjacency_quadrature_;
 };
 
@@ -624,8 +609,6 @@ struct AdjacencyFluxParentViewDevice : AdjacencyInterfaceParentViewDevice<Volume
     view.variable_rotation_velocity_coefficient_ = volume_element_solver.variable_rotation_velocity_coefficient_.view();
     view.variable_adjacency_quadrature_ = volume_element_solver.variable_adjacency_quadrature_.view();
     if constexpr (IsNS<SimulationControl::kEquationModel>) {
-      view.variable_volume_gradient_adjacency_quadrature_ =
-          volume_element_solver.variable_volume_gradient_adjacency_quadrature_.view();
       view.variable_interface_gradient_adjacency_quadrature_ =
           volume_element_solver.variable_interface_gradient_adjacency_quadrature_.view();
     }
@@ -814,21 +797,6 @@ struct AdjacencyFluxParentPackDevice
                                 Device::Slice<SimulationControl::kConservedVariableNumber>::all(),
                                 Device::Slice<1>::seqN(quadrature_node_sequence_in_parent));
                           });
-  }
-
-  [[nodiscard]] Device::VectorView<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
-  getVariableVolumeGradientAdjacencyQuadrature(const AdjacencyParent& parent,
-                                               const Isize quadrature_node_sequence_in_parent) const {
-    return this->dispatch(
-        parent.gmsh_type_,
-        [&]<typename VolumeElementTrait>(
-            const AdjacencyFluxParentViewDevice<VolumeElementTrait, SimulationControl>& parent_view)
-            -> Device::VectorView<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension> {
-          return parent_view.variable_volume_gradient_adjacency_quadrature_.slice(
-              parent.index_, parent_view.number_,
-              Device::Slice<SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>::all(),
-              Device::Slice<1>::seqN(quadrature_node_sequence_in_parent));
-        });
   }
 
   [[nodiscard]] Device::VectorView<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
