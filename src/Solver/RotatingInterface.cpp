@@ -230,7 +230,7 @@ inline void Solver<SimulationControl>::rotateMesh(Mesh<SimulationControl>& mesh,
           mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
       volume_element_solver.rotateVolumeElementMesh(volume_element_mesh, this->rotation_center_, this->rotation_axis_,
                                                     this->rotation_angular_velocity_, this->rotation_matrix_);
-      volume_element_mesh.rotateVolumeElementJacobian(this->rotation_matrix_);
+      volume_element_mesh.rotateVolumeElementGeometry(this->rotation_matrix_);
     });
     forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
       AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =
@@ -286,7 +286,7 @@ inline void SolverDevice<SimulationControl>::rotateMesh(MeshDevice<SimulationCon
           mesh.*MeshDevice<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
       volume_element_solver.rotateVolumeElementMesh(volume_element_mesh, this->rotation_center_, this->rotation_axis_,
                                                     this->rotation_angular_velocity_, this->rotation_matrix_);
-      volume_element_mesh.rotateVolumeElementJacobian(this->rotation_matrix_);
+      volume_element_mesh.rotateVolumeElementGeometry(this->rotation_matrix_);
     });
     forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
       AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =

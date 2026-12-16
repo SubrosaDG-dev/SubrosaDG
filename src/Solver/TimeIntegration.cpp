@@ -398,25 +398,21 @@ inline void multiplySharedResidualByMassInverse(
 template <typename VolumeElementTrait, bool IsSubtract, int ComponentCount, int BatchSize, int ElementBlock,
           int ThreadPerElement>
 inline void addAdjacencyQuadratureProjectionToShared(
-    const Device::ElementWorkItem<ElementBlock, ThreadPerElement>& work_item, const Isize element_number,
+    const Device::ElementWorkItem<ElementBlock, ThreadPerElement>& work_item,
     const Device::DenseVectorView<const Real, VolumeElementTrait::kAllAdjacencyBasisValueNumber>
         nodal_adjacency_basis_function,
-    const Device::ArrayView<const Real, ComponentCount, VolumeElementTrait::kAllAdjacencyQuadratureNumber>
-        adjacency_quadrature_array,
+    const Device::FaceContiguousArrayView<const Real, VolumeElementTrait, ComponentCount> adjacency_quadrature_array,
     const Isize component_base,
     Device::SharedMatrix<Real, BatchSize, VolumeElementTrait::kBasisFunctionNumber, ElementBlock>& shared_residual) {
 #pragma clang loop unroll(disable)
   for (Usize face = 0; face < VolumeElementTrait::kAdjacencyNumber; face++) {
-    const Isize quadrature_start = VolumeElementTrait::kAdjacencyQuadratureSequence[face];
     const Isize quadrature_number = VolumeElementTrait::kPerAdjacencyQuadratureNumber[face];
     const Isize basis_start = VolumeElementTrait::kAdjacencyBasisValueSequence[face];
     const Isize node_start = VolumeElementTrait::kAdjacencyNodeSequence[face];
     const Isize node_number = VolumeElementTrait::kPerAdjacencyNodeNumber[face];
     if (work_item.isValid()) {
-      const Device::MatrixView<const Real, ComponentCount, VolumeElementTrait::kAllAdjacencyQuadratureNumber>
-          adjacency_quadrature = adjacency_quadrature_array.view(work_item.element_index_, element_number);
-      // Flatten (local_component, face_node) with face_node innermost so threads in a warp share local_component and
-      // broadcast-coalesce SoA adjacency_quadrature reads; each (local_component, basis_index) is unique per face.
+      const Device::FaceMatrixView<const Real, ComponentCount> face_quadrature =
+          adjacency_quadrature_array.face(work_item.element_index_, static_cast<Isize>(face));
       const Isize total_entries = BatchSize * node_number;
       for (Isize entry = work_item.local_thread_; entry < total_entries; entry += ThreadPerElement) {
         const Isize local_component = entry / node_number;
@@ -427,7 +423,7 @@ inline void addAdjacencyQuadratureProjectionToShared(
         Real face_sum = 0.0_r;
 #pragma clang loop unroll_count(4)
         for (Isize quadrature_index = 0; quadrature_index < quadrature_number; quadrature_index++) {
-          face_sum += adjacency_quadrature(component_base + local_component, quadrature_start + quadrature_index) *
+          face_sum += face_quadrature(component_base + local_component, quadrature_index) *
                       nodal_adjacency_basis_function(value_start + quadrature_index);
         }
         if constexpr (IsSubtract) {
@@ -439,6 +435,96 @@ inline void addAdjacencyQuadratureProjectionToShared(
     }
     work_item.barrier();
   }
+}
+
+template <typename VolumeElementTrait, typename SimulationControl, bool AccumulateToVolume, int BatchSize,
+          int SharedCols, int ElementBlock, int ThreadPerElement>
+inline void projectRank1FaceGradientToShared(
+    const Device::ElementWorkItem<ElementBlock, ThreadPerElement>& work_item,
+    const Device::DenseVectorView<const Real, VolumeElementTrait::kAllAdjacencyBasisValueNumber>
+        nodal_adjacency_basis_function,
+    const Device::FaceContiguousArrayView<const Real, VolumeElementTrait, SimulationControl::kConservedVariableNumber>
+        gradient_adjacency_quadrature_array,
+    const Device::FaceContiguousArrayView<const Real, VolumeElementTrait, VolumeElementTrait::kDimension>
+        adjacency_normal_array,
+    const Usize face, [[maybe_unused]] const Isize component_base,
+    Device::SharedMatrix<Real, BatchSize, SharedCols, ElementBlock>& shared_target) {
+  const Isize quadrature_number = VolumeElementTrait::kPerAdjacencyQuadratureNumber[face];
+  const Isize basis_start = VolumeElementTrait::kAdjacencyBasisValueSequence[face];
+  [[maybe_unused]] const Isize node_start = VolumeElementTrait::kAdjacencyNodeSequence[face];
+  const Isize node_number = VolumeElementTrait::kPerAdjacencyNodeNumber[face];
+  if (work_item.isValid()) {
+    const Isize face_index = static_cast<Isize>(face);
+    const Device::FaceMatrixView<const Real, SimulationControl::kConservedVariableNumber> scalar_face =
+        gradient_adjacency_quadrature_array.face(work_item.element_index_, face_index);
+    const Device::FaceMatrixView<const Real, VolumeElementTrait::kDimension> normal_face =
+        adjacency_normal_array.face(work_item.element_index_, face_index);
+    if constexpr (BatchSize == SimulationControl::kConservedVariableNumber * SimulationControl::kDimension) {
+      // Factor n(direction, q) * phi(face_node, q) once across all conserved variables.
+      const Isize total_entries = SimulationControl::kDimension * node_number;
+      for (Isize entry = work_item.local_thread_; entry < total_entries; entry += ThreadPerElement) {
+        const Isize direction = entry / node_number;
+        const Isize face_node = entry % node_number;
+        const Isize target_col = [&]() -> Isize {
+          if constexpr (AccumulateToVolume) {
+            return VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_start + face_node)];
+          } else {
+            return face_node;
+          }
+        }();
+        const Isize value_start = basis_start + face_node * quadrature_number;
+        Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> face_sums;
+        face_sums.setZero();
+#pragma clang loop unroll_count(4)
+        for (Isize quadrature_index = 0; quadrature_index < quadrature_number; quadrature_index++) {
+          const Real normal_basis =
+              normal_face(direction, quadrature_index) * nodal_adjacency_basis_function(value_start + quadrature_index);
+#pragma unroll
+          for (Isize conserved = 0; conserved < SimulationControl::kConservedVariableNumber; conserved++) {
+            face_sums(conserved) += scalar_face(conserved, quadrature_index) * normal_basis;
+          }
+        }
+#pragma unroll
+        for (Isize conserved = 0; conserved < SimulationControl::kConservedVariableNumber; conserved++) {
+          const Isize component = conserved * SimulationControl::kDimension + direction;
+          if constexpr (AccumulateToVolume) {
+            shared_target(component, target_col) += face_sums(conserved);
+          } else {
+            shared_target(component, target_col) = face_sums(conserved);
+          }
+        }
+      }
+    } else {
+      const Isize total_entries = BatchSize * node_number;
+      for (Isize entry = work_item.local_thread_; entry < total_entries; entry += ThreadPerElement) {
+        const Isize local_component = entry / node_number;
+        const Isize face_node = entry % node_number;
+        const Isize target_col = [&]() -> Isize {
+          if constexpr (AccumulateToVolume) {
+            return VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_start + face_node)];
+          } else {
+            return face_node;
+          }
+        }();
+        const Isize component = component_base + local_component;
+        const Isize conserved = component / SimulationControl::kDimension;
+        const Isize direction = component % SimulationControl::kDimension;
+        const Isize value_start = basis_start + face_node * quadrature_number;
+        Real face_sum = 0.0_r;
+#pragma clang loop unroll_count(4)
+        for (Isize quadrature_index = 0; quadrature_index < quadrature_number; quadrature_index++) {
+          face_sum += (normal_face(direction, quadrature_index) * scalar_face(conserved, quadrature_index)) *
+                      nodal_adjacency_basis_function(value_start + quadrature_index);
+        }
+        if constexpr (AccumulateToVolume) {
+          shared_target(local_component, target_col) += face_sum;
+        } else {
+          shared_target(local_component, target_col) = face_sum;
+        }
+      }
+    }
+  }
+  work_item.barrier();
 }
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -462,8 +548,7 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeEl
       local_mass_matrix_inverse_array = volume_element_mesh.local_mass_matrix_inverse_.view();
   const Device::ArrayView<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>
       variable_residual_array = this->variable_residual_.view();
-  const Device::ArrayView<const Real, SimulationControl::kConservedVariableNumber,
-                          VolumeElementTrait::kAllAdjacencyQuadratureNumber>
+  const Device::FaceContiguousArrayView<const Real, VolumeElementTrait, SimulationControl::kConservedVariableNumber>
       variable_adjacency_quadrature_array = this->variable_adjacency_quadrature_.view();
   const Device::ArrayView<Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>
       variable_basis_function_coefficient_array = this->variable_basis_function_coefficient_.view();
@@ -488,8 +573,7 @@ VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::updateVolumeEl
       }
       work_item.barrier();
       addAdjacencyQuadratureProjectionToShared<VolumeElementTrait, true>(
-          work_item, element_number, nodal_adjacency_basis_function, variable_adjacency_quadrature_array, 0,
-          shared_residual);
+          work_item, nodal_adjacency_basis_function, variable_adjacency_quadrature_array, 0, shared_residual);
       if (work_item.isValid()) {
         const Device::MatrixView<Real, SimulationControl::kConservedVariableNumber,
                                  VolumeElementTrait::kBasisFunctionNumber>
@@ -538,6 +622,36 @@ inline void SolverDevice<SimulationControl>::updateBasisFunctionCoefficient(
 }
 
 template <typename VolumeElementTrait, typename SimulationControl>
+template <Usize FaceIndex>
+inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::computeAdjacencyGradientFaceProjection(
+    const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh, const Isize element_index,
+    Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                  VolumeElementTrait::kPerAdjacencyNodeNumber[FaceIndex]>& projection) const {
+  constexpr int kFaceQuadratureNumber = VolumeElementTrait::kPerAdjacencyQuadratureNumber[FaceIndex];
+  constexpr int kFaceNodeNumber = VolumeElementTrait::kPerAdjacencyNodeNumber[FaceIndex];
+  constexpr int kQuadratureStart = VolumeElementTrait::kAdjacencyQuadratureSequence[FaceIndex];
+  const Eigen::Map<const Eigen::Matrix<Real, kFaceQuadratureNumber, kFaceNodeNumber>> nodal_adjacency_basis_function(
+      volume_element_mesh.nodal_adjacency_basis_function_.data() +
+      VolumeElementTrait::kAdjacencyBasisValueSequence[FaceIndex]);
+  const Eigen::Ref<const Eigen::Matrix<Real, SimulationControl::kDimension, kFaceQuadratureNumber>> face_normal =
+      volume_element_mesh.adjacency_normal_vector_(element_index)
+          .template middleCols<kFaceQuadratureNumber>(kQuadratureStart);
+  const Eigen::Ref<const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, kFaceQuadratureNumber>>
+      face_gradient_jump = this->variable_gradient_adjacency_quadrature_(element_index)
+                               .template middleCols<kFaceQuadratureNumber>(kQuadratureStart);
+  Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                kFaceQuadratureNumber>
+      face_gradient_flux;
+  for (Isize conserved = 0; conserved < SimulationControl::kConservedVariableNumber; conserved++) {
+    for (Isize direction = 0; direction < SimulationControl::kDimension; direction++) {
+      face_gradient_flux.row(conserved * SimulationControl::kDimension + direction) =
+          face_normal.row(direction).cwiseProduct(face_gradient_jump.row(conserved));
+    }
+  }
+  projection.noalias() = face_gradient_flux * nodal_adjacency_basis_function;
+}
+
+template <typename VolumeElementTrait, typename SimulationControl>
 inline void
 VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementGradientBasisFunctionCoefficient(
     const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh) {
@@ -554,9 +668,17 @@ VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementG
                         VolumeElementTrait::kBasisFunctionNumber>
               variable_gradient_residual;
           variable_gradient_residual.setZero();
-          this->template addAdjacencyQuadratureProjection<false>(
-              volume_element_mesh, this->variable_interface_gradient_adjacency_quadrature_(i),
-              variable_gradient_residual);
+          static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I> {
+            Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                          VolumeElementTrait::kPerAdjacencyNodeNumber[I]>
+                projection;
+            this->template computeAdjacencyGradientFaceProjection<I>(volume_element_mesh, i, projection);
+            for (Isize a = 0; a < VolumeElementTrait::kPerAdjacencyNodeNumber[I]; a++) {
+              const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(
+                  VolumeElementTrait::kAdjacencyNodeSequence[I] + a)];
+              variable_gradient_residual.col(n) += projection.col(a);
+            }
+          });
           this->variable_interface_gradient_basis_function_coefficient_(i).noalias() =
               variable_gradient_residual * mass_inverse;
           this->variable_gradient_basis_function_coefficient_(i).noalias() =
@@ -564,18 +686,10 @@ VolumeElementSolver<VolumeElementTrait, SimulationControl>::updateVolumeElementG
               this->variable_interface_gradient_basis_function_coefficient_(i);
         } else if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
           static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I> {
-            const Eigen::Map<const Eigen::Matrix<Real, VolumeElementTrait::kPerAdjacencyQuadratureNumber[I],
-                                                 VolumeElementTrait::kPerAdjacencyNodeNumber[I]>>
-                nodal_adjacency_basis_function(volume_element_mesh.nodal_adjacency_basis_function_.data() +
-                                               VolumeElementTrait::kAdjacencyBasisValueSequence[I]);
             Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                           VolumeElementTrait::kPerAdjacencyNodeNumber[I]>
                 projection;
-            projection.noalias() = this->variable_interface_gradient_adjacency_quadrature_(i)(
-                                       Eigen::placeholders::all,
-                                       Eigen::seqN(Eigen::fix<VolumeElementTrait::kAdjacencyQuadratureSequence[I]>,
-                                                   Eigen::fix<VolumeElementTrait::kPerAdjacencyQuadratureNumber[I]>)) *
-                                   nodal_adjacency_basis_function;
+            this->template computeAdjacencyGradientFaceProjection<I>(volume_element_mesh, i, projection);
             const Eigen::Map<const Eigen::Vector<Isize, VolumeElementTrait::kPerAdjacencyNodeNumber[I]>> node_index(
                 VolumeElementTrait::kPerAdjacencyNodeIndex.data() + VolumeElementTrait::kAdjacencyNodeSequence[I]);
             Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
@@ -701,10 +815,10 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
   const Device::ArrayView<const Real, VolumeElementTrait::kBasisFunctionNumber,
                           VolumeElementTrait::kBasisFunctionNumber>
       local_mass_matrix_inverse_array = volume_element_mesh.local_mass_matrix_inverse_.view();
-  const Device::ArrayView<const Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                          VolumeElementTrait::kAllAdjacencyQuadratureNumber>
-      variable_interface_gradient_adjacency_quadrature_array =
-          this->variable_interface_gradient_adjacency_quadrature_.view();
+  const Device::FaceContiguousArrayView<const Real, VolumeElementTrait, SimulationControl::kConservedVariableNumber>
+      variable_gradient_adjacency_quadrature_array = this->variable_gradient_adjacency_quadrature_.view();
+  const Device::FaceContiguousArrayView<const Real, VolumeElementTrait, VolumeElementTrait::kDimension>
+      adjacency_normal_vector_array = volume_element_mesh.adjacency_normal_vector_.view();
   const Device::ArrayView<const Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                           VolumeElementTrait::kBasisFunctionNumber>
       variable_volume_gradient_basis_function_coefficient_array =
@@ -733,9 +847,12 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
           }
         }
         work_item.barrier();
-        addAdjacencyQuadratureProjectionToShared<VolumeElementTrait, false>(
-            work_item, element_number, nodal_adjacency_basis_function,
-            variable_interface_gradient_adjacency_quadrature_array, component_base, shared_residual);
+#pragma clang loop unroll(disable)
+        for (Usize face = 0; face < VolumeElementTrait::kAdjacencyNumber; face++) {
+          projectRank1FaceGradientToShared<VolumeElementTrait, SimulationControl, true>(
+              work_item, nodal_adjacency_basis_function, variable_gradient_adjacency_quadrature_array,
+              adjacency_normal_vector_array, face, component_base, shared_residual);
+        }
         if (work_item.isValid()) {
           const Device::MatrixView<const Real, VolumeElementTrait::kBasisFunctionNumber,
                                    VolumeElementTrait::kBasisFunctionNumber>
@@ -796,10 +913,10 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
   const Device::ArrayView<const Real, VolumeElementTrait::kBasisFunctionNumber,
                           VolumeElementTrait::kBasisFunctionNumber>
       local_mass_matrix_inverse_array = volume_element_mesh.local_mass_matrix_inverse_.view();
-  const Device::ArrayView<const Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                          VolumeElementTrait::kAllAdjacencyQuadratureNumber>
-      variable_interface_gradient_adjacency_quadrature_array =
-          this->variable_interface_gradient_adjacency_quadrature_.view();
+  const Device::FaceContiguousArrayView<const Real, VolumeElementTrait, SimulationControl::kConservedVariableNumber>
+      variable_gradient_adjacency_quadrature_array = this->variable_gradient_adjacency_quadrature_.view();
+  const Device::FaceContiguousArrayView<const Real, VolumeElementTrait, VolumeElementTrait::kDimension>
+      adjacency_normal_vector_array = volume_element_mesh.adjacency_normal_vector_.view();
   const Device::ArrayView<const Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                           VolumeElementTrait::kBasisFunctionNumber>
       variable_volume_gradient_basis_function_coefficient_array =
@@ -819,34 +936,13 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::up
       for (Isize component_base = 0;
            component_base < SimulationControl::kConservedVariableNumber * SimulationControl::kDimension;
            component_base += kBatchSize) {
+#pragma clang loop unroll(disable)
         for (Usize face = 0; face < VolumeElementTrait::kAdjacencyNumber; face++) {
-          const Isize quadrature_start = VolumeElementTrait::kAdjacencyQuadratureSequence[face];
-          const Isize quadrature_number = VolumeElementTrait::kPerAdjacencyQuadratureNumber[face];
-          const Isize basis_start = VolumeElementTrait::kAdjacencyBasisValueSequence[face];
           const Isize node_start = VolumeElementTrait::kAdjacencyNodeSequence[face];
           const Isize node_number = VolumeElementTrait::kPerAdjacencyNodeNumber[face];
-          if (work_item.isValid()) {
-            const Device::MatrixView<const Real,
-                                     SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                     VolumeElementTrait::kAllAdjacencyQuadratureNumber>
-                variable_interface_gradient_adjacency_quadrature =
-                    variable_interface_gradient_adjacency_quadrature_array.view(work_item.element_index_,
-                                                                                element_number);
-            const Isize total_entries = kBatchSize * node_number;
-            for (Isize entry = work_item.local_thread_; entry < total_entries; entry += WorkGroup::kThreadPerElement) {
-              const Isize local_component = entry / node_number;
-              const Isize face_node = entry % node_number;
-              const Isize value_start = basis_start + face_node * quadrature_number;
-              Real face_sum = 0.0_r;
-              for (Isize quadrature_index = 0; quadrature_index < quadrature_number; quadrature_index++) {
-                face_sum += variable_interface_gradient_adjacency_quadrature(component_base + local_component,
-                                                                             quadrature_start + quadrature_index) *
-                            nodal_adjacency_basis_function(value_start + quadrature_index);
-              }
-              shared_face_projection(local_component, face_node) = face_sum;
-            }
-          }
-          work_item.barrier();
+          projectRank1FaceGradientToShared<VolumeElementTrait, SimulationControl, false>(
+              work_item, nodal_adjacency_basis_function, variable_gradient_adjacency_quadrature_array,
+              adjacency_normal_vector_array, face, component_base, shared_face_projection);
           if (work_item.isValid()) {
             const Device::MatrixView<const Real, VolumeElementTrait::kBasisFunctionNumber,
                                      VolumeElementTrait::kBasisFunctionNumber>

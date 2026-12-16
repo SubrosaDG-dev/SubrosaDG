@@ -276,6 +276,10 @@ struct VolumeElementMesh : ElementMesh<VolumeElementTrait>,
                              VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>,
                Eigen::Dynamic, 1>
       jacobian_transpose_inverse_multiply_determinate_and_weight_;
+  // Outward unit normals at all face quadrature points; populated only for NS meshes (empty for Euler).
+  Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
+               Eigen::Dynamic, 1>
+      adjacency_normal_vector_;
 
   Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>, Eigen::Dynamic,
                1>
@@ -285,6 +289,9 @@ struct VolumeElementMesh : ElementMesh<VolumeElementTrait>,
                              VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>,
                Eigen::Dynamic, 1>
       jacobian_transpose_inverse_multiply_determinate_and_weight_initial_;
+  Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
+               Eigen::Dynamic, 1>
+      adjacency_normal_vector_initial_;
 
   static inline void reorderVolumeElementIndicesByHilbert(
       std::vector<std::size_t>& source_indices, const std::vector<std::size_t>& element_tags,
@@ -299,7 +306,7 @@ struct VolumeElementMesh : ElementMesh<VolumeElementTrait>,
 
   inline void computeVolumeElementJacobian();
 
-  inline void rotateVolumeElementJacobian(
+  inline void rotateVolumeElementGeometry(
       const Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension>& rotation_matrix);
 
   inline void computeVolumeElementLocalMassMatrixInverse();
@@ -316,14 +323,17 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
   Device::Array<Real, VolumeElementTrait::kDimension,
                 VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>
       jacobian_transpose_inverse_multiply_determinate_and_weight_;
+  Device::FaceContiguousArray<Real, VolumeElementTrait, VolumeElementTrait::kDimension> adjacency_normal_vector_;
 
   Device::Array<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber> node_coordinate_initial_;
   // Sized by rotate_number_ (indexed by element_index - static_number_).
   Device::Array<Real, VolumeElementTrait::kDimension,
                 VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>
       jacobian_transpose_inverse_multiply_determinate_and_weight_initial_;
+  Device::FaceContiguousArray<Real, VolumeElementTrait, VolumeElementTrait::kDimension>
+      adjacency_normal_vector_initial_;
 
-  inline void rotateVolumeElementJacobian(
+  inline void rotateVolumeElementGeometry(
       const Device::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension>& rotation_matrix);
 
   void transferVolumeElementMeshToDevice(const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh) {
@@ -336,9 +346,12 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
     Utils::transferToDevice(volume_element_mesh.local_mass_matrix_inverse_, this->local_mass_matrix_inverse_);
     Utils::transferToDevice(volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_,
                             this->jacobian_transpose_inverse_multiply_determinate_and_weight_);
+    Utils::transferToDevice(volume_element_mesh.adjacency_normal_vector_, this->adjacency_normal_vector_);
     Utils::transferToDevice(volume_element_mesh.node_coordinate_initial_, this->node_coordinate_initial_);
     Utils::transferToDevice(volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_initial_,
                             this->jacobian_transpose_inverse_multiply_determinate_and_weight_initial_);
+    Utils::transferToDevice(volume_element_mesh.adjacency_normal_vector_initial_,
+                            this->adjacency_normal_vector_initial_);
   }
 };
 
@@ -813,6 +826,8 @@ struct Mesh : MeshData<SimulationControl> {
     }
   }
 
+  inline void computeVolumeElementAdjacencyNormalVector();
+
   void initializeMesh(const std::filesystem::path& mesh_file_path) {
     gmsh::clear();
     gmsh::open(mesh_file_path);
@@ -863,6 +878,9 @@ struct Mesh : MeshData<SimulationControl> {
                                                                                           this->physical_);
         this->quadrangle_.computeAdjacencyElementInterfaceCandidateCache(rotation_center, rotation_axis);
       }
+    }
+    if constexpr (IsNS<SimulationControl::kEquationModel>) {
+      this->computeVolumeElementAdjacencyNormalVector();
     }
   }
 };

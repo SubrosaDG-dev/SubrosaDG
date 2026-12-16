@@ -148,6 +148,40 @@ inline void transferToDevice(const Eigen::Array<Eigen::Matrix<Scalar, Rows, Cols
   sycl::free(array_span_host, queue);
 }
 
+template <typename Scalar, typename VolumeElementTrait, int ComponentCount>
+inline void transferToDevice(
+    const Eigen::Array<Eigen::Matrix<Scalar, ComponentCount, VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
+                       Eigen::Dynamic, 1>& array_host,
+    Device::FaceContiguousArray<Scalar, VolumeElementTrait, ComponentCount>& array_device) {
+  using Layout = Device::FaceContiguousLayout<Scalar, VolumeElementTrait, ComponentCount>;
+  array_device.resize(static_cast<Isize>(array_host.size()));
+  if (array_device.empty()) {
+    return;
+  }
+  const std::size_t size = static_cast<std::size_t>(array_host.size());
+  Scalar* array_span_host = sycl::malloc_host<Scalar>(size * static_cast<std::size_t>(Layout::kElementStride), queue);
+  const Device::FaceContiguousArrayView<Scalar, VolumeElementTrait, ComponentCount> array_view{array_span_host};
+  tbb::parallel_for(
+      tbb::blocked_range<Isize>(0, static_cast<Isize>(size)), [&](const tbb::blocked_range<Isize>& range) -> void {
+        for (Isize i = range.begin(); i != range.end(); i++) {
+          static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize FaceIndex> {
+            constexpr int kQuadratureStart = VolumeElementTrait::kAdjacencyQuadratureSequence[FaceIndex];
+            constexpr int kQuadratureNumber = VolumeElementTrait::kPerAdjacencyQuadratureNumber[FaceIndex];
+            const Device::FaceMatrixView<Scalar, ComponentCount, kQuadratureNumber> face_dst =
+                array_view.template face<kQuadratureNumber>(i, static_cast<Isize>(FaceIndex));
+            for (Isize component = 0; component < ComponentCount; component++) {
+              for (Isize q = 0; q < kQuadratureNumber; q++) {
+                face_dst(component, q) = array_host(i)(component, kQuadratureStart + q);
+              }
+            }
+            face_dst.zeroAllPadding();
+          });
+        }
+      });
+  queue.memcpy(array_device.data(), array_span_host, array_device.byteSize()).wait();
+  sycl::free(array_span_host, queue);
+}
+
 template <typename Scalar, int Rows, int Cols = 1>
 inline void transferToHost(const Device::Matrix<Scalar, Rows, Cols>& matrix_device,
                            Eigen::Matrix<Scalar, Rows, Cols>& matrix_host) {

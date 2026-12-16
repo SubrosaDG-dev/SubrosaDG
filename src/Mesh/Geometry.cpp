@@ -16,6 +16,7 @@
 #include <oneapi/tbb.h>
 
 #include <Eigen/Core>
+#include <array>
 #include <sycl/sycl.hpp>
 
 #include "Mesh/ReadControl.cpp"
@@ -85,22 +86,28 @@ inline void VolumeElementMesh<VolumeElementTrait>::computeVolumeElementJacobian(
 }
 
 template <typename VolumeElementTrait>
-inline void VolumeElementMesh<VolumeElementTrait>::rotateVolumeElementJacobian(
+inline void VolumeElementMesh<VolumeElementTrait>::rotateVolumeElementGeometry(
     const Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension>& rotation_matrix) {
   if (this->rotate_number_ == 0) {
     return;
   }
+  const bool has_adjacency_normal = (this->adjacency_normal_vector_initial_.size() > 0);
   tbb::parallel_for(
       tbb::blocked_range<Isize>(0, this->rotate_number_), [&](const tbb::blocked_range<Isize>& range) -> void {
         for (Isize i = range.begin(); i != range.end(); i++) {
-          this->jacobian_transpose_inverse_multiply_determinate_and_weight_(i + this->static_number_).noalias() =
+          const Isize element_index = i + this->static_number_;
+          this->jacobian_transpose_inverse_multiply_determinate_and_weight_(element_index).noalias() =
               rotation_matrix * this->jacobian_transpose_inverse_multiply_determinate_and_weight_initial_(i);
+          if (has_adjacency_normal) {
+            this->adjacency_normal_vector_(element_index).noalias() =
+                rotation_matrix * this->adjacency_normal_vector_initial_(i);
+          }
         }
       });
 }
 
 template <typename VolumeElementTrait>
-inline void VolumeElementMeshDevice<VolumeElementTrait>::rotateVolumeElementJacobian(
+inline void VolumeElementMeshDevice<VolumeElementTrait>::rotateVolumeElementGeometry(
     const Device::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension>& rotation_matrix) {
   if (this->rotate_number_ == 0) {
     return;
@@ -111,16 +118,21 @@ inline void VolumeElementMeshDevice<VolumeElementTrait>::rotateVolumeElementJaco
   const Isize rotate_number = this->rotate_number_;
   const Isize static_number = this->static_number_;
   const Isize element_number = this->number_;
+  const bool has_adjacency_normal = !this->adjacency_normal_vector_initial_.empty();
   const Device::DenseMatrixView<const Real, kSpaceDimension, kSpaceDimension> rotation_matrix_view =
       rotation_matrix.view();
   const Device::ArrayView<const Real, kSpaceDimension, kMetricColumnNumber> jacobian_initial_array =
       this->jacobian_transpose_inverse_multiply_determinate_and_weight_initial_.view();
   const Device::ArrayView<Real, kSpaceDimension, kMetricColumnNumber> jacobian_current_array =
       this->jacobian_transpose_inverse_multiply_determinate_and_weight_.view();
+  const Device::FaceContiguousArrayView<const Real, VolumeElementTrait, kSpaceDimension>
+      adjacency_normal_initial_array = this->adjacency_normal_vector_initial_.view();
+  const Device::FaceContiguousArrayView<Real, VolumeElementTrait, kSpaceDimension> adjacency_normal_current_array =
+      this->adjacency_normal_vector_.view();
   queue.submit([&](sycl::handler& cgh) -> void {
     cgh.parallel_for(WorkGroup::getNdRange(rotate_number), [=](sycl::nd_item<1> index) -> void {
       const typename WorkGroup::WorkItem work_item{index, rotate_number};
-      if (!work_item.isValid() || work_item.local_thread_ >= kMetricColumnNumber) {
+      if (!work_item.isValid()) {
         return;
       }
       const Isize rotate_index = work_item.element_index_;
@@ -146,6 +158,29 @@ inline void VolumeElementMeshDevice<VolumeElementTrait>::rotateVolumeElementJaco
             sum += rotation(m, n) * initial_column(n);
           }
           jacobian_current(m, col) = sum;
+        }
+      }
+      if (has_adjacency_normal) {
+        for (Usize face = 0; face < VolumeElementTrait::kAdjacencyNumber; face++) {
+          const Isize face_index = static_cast<Isize>(face);
+          const Isize quadrature_number = VolumeElementTrait::kPerAdjacencyQuadratureNumber[face];
+          const Device::FaceMatrixView<const Real, kSpaceDimension> normal_initial =
+              adjacency_normal_initial_array.face(rotate_index, face_index);
+          const Device::FaceMatrixView<Real, kSpaceDimension> normal_current =
+              adjacency_normal_current_array.face(element_index, face_index);
+          for (Isize q = work_item.local_thread_; q < quadrature_number; q += WorkGroup::kThreadPerElement) {
+            Device::StaticVector<Real, kSpaceDimension> initial_normal;
+            for (Isize n = 0; n < kSpaceDimension; n++) {
+              initial_normal(n) = normal_initial(n, q);
+            }
+            for (Isize m = 0; m < kSpaceDimension; m++) {
+              Real sum = 0.0_r;
+              for (Isize n = 0; n < kSpaceDimension; n++) {
+                sum += rotation(m, n) * initial_normal(n);
+              }
+              normal_current(m, q) = sum;
+            }
+          }
         }
       }
     });
@@ -350,6 +385,58 @@ inline void AdjacencyElementMeshDevice<AdjacencyElementTrait>::rotateAdjacencyEl
         }
       }
     });
+  });
+}
+
+template <typename SimulationControl>
+inline void Mesh<SimulationControl>::computeVolumeElementAdjacencyNormalVector() {
+  forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+    VolumeElementMesh<VolumeElementTrait>& volume_mesh = this->*getVolumeElement<VolumeElementTrait>();
+    volume_mesh.adjacency_normal_vector_.resize(volume_mesh.number_);
+    volume_mesh.adjacency_normal_vector_initial_.resize(volume_mesh.rotate_number_);
+  });
+  forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+    const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_mesh =
+        this->*getAdjacencyElement<AdjacencyElementTrait>();
+    constexpr int kDim = AdjacencyElementTrait::kDimension + 1;
+    constexpr int kFaceQuadratureNumber = AdjacencyElementTrait::kQuadratureNumber;
+    for (Isize i = 0; i < adjacency_mesh.number_; i++) {
+      const Eigen::Matrix<Real, kDim, kFaceQuadratureNumber>& normal_matrix = adjacency_mesh.normal_vector_(i);
+      const AdjacencyParent& left_parent = adjacency_mesh.left_parent_(i);
+      dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+          left_parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+            VolumeElementMesh<VolumeElementTrait>& volume_mesh = this->*getVolumeElement<VolumeElementTrait>();
+            const Isize quadrature_offset =
+                VolumeElementTrait::kAdjacencyQuadratureSequence[static_cast<Usize>(left_parent.adjacency_sequence_)];
+            volume_mesh.adjacency_normal_vector_(left_parent.index_)
+                .template middleCols<kFaceQuadratureNumber>(quadrature_offset) = normal_matrix;
+          });
+      if (i < adjacency_mesh.interior_number_) {
+        const AdjacencyParent& right_parent = adjacency_mesh.right_parent_(i);
+        const Isize right_rotation =
+            AdjacencyElementTrait::kRotationNumber > 1 ? adjacency_mesh.adjacency_right_rotation_(i) : 0;
+        const std::array<int, kFaceQuadratureNumber>& right_quadrature_sequence =
+            AdjacencyElementTrait::kRightQuadratureSequence[static_cast<Usize>(right_rotation)];
+        dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+            right_parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+              VolumeElementMesh<VolumeElementTrait>& volume_mesh = this->*getVolumeElement<VolumeElementTrait>();
+              const Isize quadrature_offset = VolumeElementTrait::kAdjacencyQuadratureSequence[static_cast<Usize>(
+                  right_parent.adjacency_sequence_)];
+              for (Isize j = 0; j < kFaceQuadratureNumber; j++) {
+                const Isize right_quadrature = static_cast<Isize>(right_quadrature_sequence[static_cast<Usize>(j)]);
+                volume_mesh.adjacency_normal_vector_(right_parent.index_).col(quadrature_offset + right_quadrature) =
+                    -normal_matrix.col(j);
+              }
+            });
+      }
+    }
+  });
+  forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+    VolumeElementMesh<VolumeElementTrait>& volume_mesh = this->*getVolumeElement<VolumeElementTrait>();
+    for (Isize i = 0; i < volume_mesh.rotate_number_; i++) {
+      volume_mesh.adjacency_normal_vector_initial_(i) =
+          volume_mesh.adjacency_normal_vector_(i + volume_mesh.static_number_);
+    }
   });
 }
 

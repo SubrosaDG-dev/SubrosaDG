@@ -963,20 +963,14 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeI
               right_quadrature_node_primitive_variable_gradient, quadrature_node_variable_adjacency_quadrature,
               jacobian_determinant_multiply_weight);
         }
-        const Isize left_adjacency_accumulate_quadrature_number =
-            getAdjacencyElementAccumulateQuadratureNumber<AdjacencyElementTrait, SimulationControl>(left_parent);
-        const Isize right_adjacency_accumulate_quadrature_number =
-            getAdjacencyElementAccumulateQuadratureNumber<AdjacencyElementTrait, SimulationControl>(right_parent);
-        const Device::VectorView<Real, SimulationControl::kConservedVariableNumber>
-            left_quadrature_node_variable_adjacency_quadrature = parent_pack.getVariableAdjacencyQuadrature(
-                left_parent, left_adjacency_accumulate_quadrature_number + quadrature_index);
-        const Device::VectorView<Real, SimulationControl::kConservedVariableNumber>
-            right_quadrature_node_variable_adjacency_quadrature = parent_pack.getVariableAdjacencyQuadrature(
-                right_parent, right_adjacency_accumulate_quadrature_number + right_quadrature_sequence);
-        for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-          left_quadrature_node_variable_adjacency_quadrature(m) = quadrature_node_variable_adjacency_quadrature(m);
-          right_quadrature_node_variable_adjacency_quadrature(m) = -quadrature_node_variable_adjacency_quadrature(m);
-        }
+        const Device::FaceMatrixView<Real, SimulationControl::kConservedVariableNumber,
+                                     AdjacencyElementTrait::kQuadratureNumber>
+            left_face = parent_pack.getVariableAdjacencyQuadratureFace(left_parent);
+        const Device::FaceMatrixView<Real, SimulationControl::kConservedVariableNumber,
+                                     AdjacencyElementTrait::kQuadratureNumber>
+            right_face = parent_pack.getVariableAdjacencyQuadratureFace(right_parent);
+        left_face.storeQuadrature(quadrature_index, quadrature_node_variable_adjacency_quadrature);
+        right_face.storeNegatedQuadrature(right_quadrature_sequence, quadrature_node_variable_adjacency_quadrature);
       }
     });
   });
@@ -1091,14 +1085,10 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeB
               quadrature_node_variable_adjacency_quadrature, boundary_condition_type,
               jacobian_determinant_multiply_weight);
         }
-        const Isize left_adjacency_accumulate_quadrature_number =
-            getAdjacencyElementAccumulateQuadratureNumber<AdjacencyElementTrait, SimulationControl>(left_parent);
-        const Device::VectorView<Real, SimulationControl::kConservedVariableNumber>
-            left_quadrature_node_variable_adjacency_quadrature = parent_pack.getVariableAdjacencyQuadrature(
-                left_parent, left_adjacency_accumulate_quadrature_number + quadrature_index);
-        for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-          left_quadrature_node_variable_adjacency_quadrature(m) = quadrature_node_variable_adjacency_quadrature(m);
-        }
+        const Device::FaceMatrixView<Real, SimulationControl::kConservedVariableNumber,
+                                     AdjacencyElementTrait::kQuadratureNumber>
+            left_face = parent_pack.getVariableAdjacencyQuadratureFace(left_parent);
+        left_face.storeQuadrature(quadrature_index, quadrature_node_variable_adjacency_quadrature);
       }
     });
   });
@@ -1230,14 +1220,10 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::computeI
               right_quadrature_node_primitive_variable_gradient, quadrature_node_variable_adjacency_quadrature,
               jacobian_determinant_multiply_weight);
         }
-        const Isize left_adjacency_accumulate_quadrature_number =
-            getAdjacencyElementAccumulateQuadratureNumber<AdjacencyElementTrait, SimulationControl>(left_parent);
-        const Device::VectorView<Real, SimulationControl::kConservedVariableNumber>
-            left_quadrature_node_variable_adjacency_quadrature = parent_pack.getVariableAdjacencyQuadrature(
-                left_parent, left_adjacency_accumulate_quadrature_number + quadrature_index);
-        for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
-          left_quadrature_node_variable_adjacency_quadrature(m) = quadrature_node_variable_adjacency_quadrature(m);
-        }
+        const Device::FaceMatrixView<Real, SimulationControl::kConservedVariableNumber,
+                                     AdjacencyElementTrait::kQuadratureNumber>
+            left_face = parent_pack.getVariableAdjacencyQuadratureFace(left_parent);
+        left_face.storeQuadrature(quadrature_index, quadrature_node_variable_adjacency_quadrature);
       }
     });
   });
@@ -1258,18 +1244,16 @@ inline void SolverDevice<SimulationControl>::computeAdjacencyQuadrature(const Me
 }
 
 template <typename AdjacencyElementTrait, typename SimulationControl>
-[[nodiscard]] inline Eigen::Ref<
-    Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
-AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::getVariableInterfaceGradientAdjacencyQuadrature(
+[[nodiscard]] inline Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>>
+AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::getVariableGradientAdjacencyQuadrature(
     Solver<SimulationControl>& solver, const AdjacencyParent& parent, const Isize quadrature_node_sequence_in_parent) {
   return dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
       parent.gmsh_type_,
       [&]<typename VolumeElementTrait>()
-          -> Eigen::Ref<
-              Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>> {
+          -> Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>> {
         VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
             solver.*Solver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
-        return volume_element_solver.variable_interface_gradient_adjacency_quadrature_(parent.index_)
+        return volume_element_solver.variable_gradient_adjacency_quadrature_(parent.index_)
             .col(quadrature_node_sequence_in_parent);
       });
 }
@@ -1306,23 +1290,20 @@ AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::computeInterio
           for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
             const Isize right_quadrature_sequence =
                 static_cast<Isize>(adjacency_element_quadrature_sequence[static_cast<Usize>(j)]);
-            const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector =
-                adjacency_element_mesh.normal_vector_(element_index).col(j);
             const Real jacobian_determinant_multiply_weight =
                 adjacency_element_mesh.jacobian_determinant_multiply_weight_(element_index)(j);
-            Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
-                left_quadrature_node_variable_interface_gradient_adjacency_quadrature =
-                    this->getVariableInterfaceGradientAdjacencyQuadrature(
-                        solver, left_parent, left_adjacency_accumulate_quadrature_number + j);
-            Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
-                right_quadrature_node_variable_interface_gradient_adjacency_quadrature =
-                    this->getVariableInterfaceGradientAdjacencyQuadrature(
-                        solver, right_parent, right_adjacency_accumulate_quadrature_number + right_quadrature_sequence);
-            GradientFlux<SimulationControl>::computeVariableInterfaceGradientInteriorAdjacencyQuadratureNormalFlux(
-                normal_vector, left_conserved_variable.col(j), right_conserved_variable.col(right_quadrature_sequence),
-                left_quadrature_node_variable_interface_gradient_adjacency_quadrature,
-                right_quadrature_node_variable_interface_gradient_adjacency_quadrature,
-                jacobian_determinant_multiply_weight);
+            Eigen::Vector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_gradient_jump;
+            GradientFlux<SimulationControl>::computeInteriorAdjacencyQuadratureJump(
+                left_conserved_variable.col(j), right_conserved_variable.col(right_quadrature_sequence),
+                quadrature_node_gradient_jump, jacobian_determinant_multiply_weight);
+            Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>>
+                left_quadrature_node_gradient_jump = this->getVariableGradientAdjacencyQuadrature(
+                    solver, left_parent, left_adjacency_accumulate_quadrature_number + j);
+            Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>>
+                right_quadrature_node_gradient_jump = this->getVariableGradientAdjacencyQuadrature(
+                    solver, right_parent, right_adjacency_accumulate_quadrature_number + right_quadrature_sequence);
+            left_quadrature_node_gradient_jump = quadrature_node_gradient_jump;
+            right_quadrature_node_gradient_jump = -quadrature_node_gradient_jump;
           }
         }
       });
@@ -1363,15 +1344,13 @@ AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::computeBoundar
             const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>&
                 right_quadrature_node_computational_variable =
                     this->boundary_dummy_right_computational_variable_(i).col(j);
-            Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
-                left_quadrature_node_variable_interface_gradient_adjacency_quadrature =
-                    this->getVariableInterfaceGradientAdjacencyQuadrature(
-                        solver, left_parent, left_adjacency_accumulate_quadrature_number + j);
-            GradientFlux<SimulationControl>::computeVariableInterfaceGradientBoundaryAdjacencyQuadratureNormalFlux(
+            Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>>
+                left_quadrature_node_gradient_jump = this->getVariableGradientAdjacencyQuadrature(
+                    solver, left_parent, left_adjacency_accumulate_quadrature_number + j);
+            GradientFlux<SimulationControl>::computeBoundaryAdjacencyQuadratureJump(
                 normal_vector, rotation_velocity.col(j), left_conserved_variable.col(j),
-                right_quadrature_node_computational_variable,
-                left_quadrature_node_variable_interface_gradient_adjacency_quadrature, boundary_condition_type,
-                jacobian_determinant_multiply_weight);
+                right_quadrature_node_computational_variable, left_quadrature_node_gradient_jump,
+                boundary_condition_type, jacobian_determinant_multiply_weight);
           }
         }
       });
@@ -1395,20 +1374,16 @@ AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::computeInterfa
           AdjacencyElementVariable<AdjacencyElementTrait, SimulationControl>::get(mesh, solver, left_conserved_variable,
                                                                                   left_parent);
           for (Isize j = 0; j < AdjacencyElementTrait::kQuadratureNumber; j++) {
-            const Eigen::Vector<Real, SimulationControl::kDimension>& normal_vector =
-                adjacency_element_mesh.normal_vector_(element_index).col(j);
             const Real jacobian_determinant_multiply_weight =
                 adjacency_element_mesh.jacobian_determinant_multiply_weight_(element_index)(j);
             const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>&
                 right_quadrature_node_conserved_variable = this->interface_right_conserved_variable_(i).col(j);
-            Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>>
-                left_quadrature_node_variable_interface_gradient_adjacency_quadrature =
-                    this->getVariableInterfaceGradientAdjacencyQuadrature(
-                        solver, left_parent, left_adjacency_accumulate_quadrature_number + j);
-            GradientFlux<SimulationControl>::computeVariableInterfaceGradientInterfaceAdjacencyQuadratureNormalFlux(
-                normal_vector, left_conserved_variable.col(j), right_quadrature_node_conserved_variable,
-                left_quadrature_node_variable_interface_gradient_adjacency_quadrature,
-                jacobian_determinant_multiply_weight);
+            Eigen::Ref<Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>>
+                left_quadrature_node_gradient_jump = this->getVariableGradientAdjacencyQuadrature(
+                    solver, left_parent, left_adjacency_accumulate_quadrature_number + j);
+            GradientFlux<SimulationControl>::computeInteriorAdjacencyQuadratureJump(
+                left_conserved_variable.col(j), right_quadrature_node_conserved_variable,
+                left_quadrature_node_gradient_jump, jacobian_determinant_multiply_weight);
           }
         }
       });
@@ -1447,8 +1422,6 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
   const Device::ArrayView<const AdjacencyParent> right_parent_array = adjacency_element_mesh.right_parent_.view();
   const Device::ArrayView<const Isize> adjacency_right_rotation_array =
       adjacency_element_mesh.adjacency_right_rotation_.view();
-  const Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>
-      normal_vector_array = adjacency_element_mesh.normal_vector_.view();
   const Device::ArrayView<const Real, AdjacencyElementTrait::kQuadratureNumber>
       jacobian_determinant_multiply_weight_array = adjacency_element_mesh.jacobian_determinant_multiply_weight_.view();
   const AdjacencyFluxParentPackDevice<AdjacencyElementTrait, SimulationControl> parent_pack =
@@ -1480,28 +1453,20 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
           parent_pack, work_item, shared_buffer, right_quadrature_node_conserved_variable, right_parent,
           right_quadrature_sequence, valid_quadrature);
       if (valid_quadrature) {
-        const Isize left_adjacency_accumulate_quadrature_number =
-            getAdjacencyElementAccumulateQuadratureNumber<AdjacencyElementTrait, SimulationControl>(left_parent);
-        const Isize right_adjacency_accumulate_quadrature_number =
-            getAdjacencyElementAccumulateQuadratureNumber<AdjacencyElementTrait, SimulationControl>(right_parent);
-        const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector = normal_vector_array.slice(
-            element_index, adjacency_element_number, Device::Slice<SimulationControl::kDimension>::all(),
-            Device::Slice<1>::seqN(quadrature_index));
         const Real jacobian_determinant_multiply_weight =
             jacobian_determinant_multiply_weight_array.view(element_index, adjacency_element_number)(quadrature_index);
-        const Device::VectorView<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
-            left_quadrature_node_variable_interface_gradient_adjacency_quadrature =
-                parent_pack.getVariableInterfaceGradientAdjacencyQuadrature(
-                    left_parent, left_adjacency_accumulate_quadrature_number + quadrature_index);
-        const Device::VectorView<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
-            right_quadrature_node_variable_interface_gradient_adjacency_quadrature =
-                parent_pack.getVariableInterfaceGradientAdjacencyQuadrature(
-                    right_parent, right_adjacency_accumulate_quadrature_number + right_quadrature_sequence);
-        GradientFluxDevice<SimulationControl>::computeVariableInterfaceGradientInteriorAdjacencyQuadratureNormalFlux(
-            normal_vector, left_quadrature_node_conserved_variable, right_quadrature_node_conserved_variable,
-            left_quadrature_node_variable_interface_gradient_adjacency_quadrature,
-            right_quadrature_node_variable_interface_gradient_adjacency_quadrature,
-            jacobian_determinant_multiply_weight);
+        Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_gradient_jump;
+        GradientFluxDevice<SimulationControl>::computeInteriorAdjacencyQuadratureJump(
+            left_quadrature_node_conserved_variable, right_quadrature_node_conserved_variable,
+            quadrature_node_gradient_jump, jacobian_determinant_multiply_weight);
+        const Device::FaceMatrixView<Real, SimulationControl::kConservedVariableNumber,
+                                     AdjacencyElementTrait::kQuadratureNumber>
+            left_face = parent_pack.getVariableGradientAdjacencyQuadratureFace(left_parent);
+        const Device::FaceMatrixView<Real, SimulationControl::kConservedVariableNumber,
+                                     AdjacencyElementTrait::kQuadratureNumber>
+            right_face = parent_pack.getVariableGradientAdjacencyQuadratureFace(right_parent);
+        left_face.storeQuadrature(quadrature_index, quadrature_node_gradient_jump);
+        right_face.storeNegatedQuadrature(right_quadrature_sequence, quadrature_node_gradient_jump);
       }
     });
   });
@@ -1561,8 +1526,6 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
         quadrature_node_rotation_velocity.setZero();
       }
       if (valid_quadrature) {
-        const Isize left_adjacency_accumulate_quadrature_number =
-            getAdjacencyElementAccumulateQuadratureNumber<AdjacencyElementTrait, SimulationControl>(left_parent);
         const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector = normal_vector_array.slice(
             element_index, adjacency_element_number, Device::Slice<SimulationControl::kDimension>::all(),
             Device::Slice<1>::seqN(quadrature_index));
@@ -1578,15 +1541,15 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
           right_quadrature_node_computational_variable(m) = boundary_dummy_right_computational_variable(m);
         }
         const BoundaryConditionEnum boundary_condition_type = boundary_condition_type_array(element_index);
-        const Device::VectorView<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
-            left_quadrature_node_variable_interface_gradient_adjacency_quadrature =
-                parent_pack.getVariableInterfaceGradientAdjacencyQuadrature(
-                    left_parent, left_adjacency_accumulate_quadrature_number + quadrature_index);
-        GradientFluxDevice<SimulationControl>::computeVariableInterfaceGradientBoundaryAdjacencyQuadratureNormalFlux(
+        Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_gradient_jump;
+        GradientFluxDevice<SimulationControl>::computeBoundaryAdjacencyQuadratureJump(
             normal_vector, quadrature_node_rotation_velocity, left_quadrature_node_conserved_variable,
-            right_quadrature_node_computational_variable,
-            left_quadrature_node_variable_interface_gradient_adjacency_quadrature, boundary_condition_type,
+            right_quadrature_node_computational_variable, quadrature_node_gradient_jump, boundary_condition_type,
             jacobian_determinant_multiply_weight);
+        const Device::FaceMatrixView<Real, SimulationControl::kConservedVariableNumber,
+                                     AdjacencyElementTrait::kQuadratureNumber>
+            left_face = parent_pack.getVariableGradientAdjacencyQuadratureFace(left_parent);
+        left_face.storeQuadrature(quadrature_index, quadrature_node_gradient_jump);
       }
     });
   });
@@ -1608,8 +1571,6 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
   const Isize interface_element_offset = this->interior_number_ + this->boundary_number_;
   const Isize adjacency_element_number = adjacency_element_mesh.number_;
   const Device::ArrayView<const AdjacencyParent> left_parent_array = adjacency_element_mesh.left_parent_.view();
-  const Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>
-      normal_vector_array = adjacency_element_mesh.normal_vector_.view();
   const Device::ArrayView<const Real, AdjacencyElementTrait::kQuadratureNumber>
       jacobian_determinant_multiply_weight_array = adjacency_element_mesh.jacobian_determinant_multiply_weight_.view();
   const Device::ArrayView<const Real, SimulationControl::kConservedVariableNumber,
@@ -1632,11 +1593,6 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
           parent_pack, work_item, shared_buffer, left_quadrature_node_conserved_variable, left_parent, quadrature_index,
           valid_quadrature);
       if (valid_quadrature) {
-        const Isize left_adjacency_accumulate_quadrature_number =
-            getAdjacencyElementAccumulateQuadratureNumber<AdjacencyElementTrait, SimulationControl>(left_parent);
-        const Device::VectorView<const Real, SimulationControl::kDimension> normal_vector = normal_vector_array.slice(
-            element_index, adjacency_element_number, Device::Slice<SimulationControl::kDimension>::all(),
-            Device::Slice<1>::seqN(quadrature_index));
         const Real jacobian_determinant_multiply_weight =
             jacobian_determinant_multiply_weight_array.view(element_index, adjacency_element_number)(quadrature_index);
         const Device::VectorView<const Real, SimulationControl::kConservedVariableNumber>
@@ -1649,14 +1605,14 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
         for (Isize m = 0; m < SimulationControl::kConservedVariableNumber; m++) {
           right_quadrature_node_conserved_variable(m) = interface_right_conserved_variable(m);
         }
-        const Device::VectorView<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>
-            left_quadrature_node_variable_interface_gradient_adjacency_quadrature =
-                parent_pack.getVariableInterfaceGradientAdjacencyQuadrature(
-                    left_parent, left_adjacency_accumulate_quadrature_number + quadrature_index);
-        GradientFluxDevice<SimulationControl>::computeVariableInterfaceGradientInterfaceAdjacencyQuadratureNormalFlux(
-            normal_vector, left_quadrature_node_conserved_variable, right_quadrature_node_conserved_variable,
-            left_quadrature_node_variable_interface_gradient_adjacency_quadrature,
-            jacobian_determinant_multiply_weight);
+        Device::StaticVector<Real, SimulationControl::kConservedVariableNumber> quadrature_node_gradient_jump;
+        GradientFluxDevice<SimulationControl>::computeInteriorAdjacencyQuadratureJump(
+            left_quadrature_node_conserved_variable, right_quadrature_node_conserved_variable,
+            quadrature_node_gradient_jump, jacobian_determinant_multiply_weight);
+        const Device::FaceMatrixView<Real, SimulationControl::kConservedVariableNumber,
+                                     AdjacencyElementTrait::kQuadratureNumber>
+            left_face = parent_pack.getVariableGradientAdjacencyQuadratureFace(left_parent);
+        left_face.storeQuadrature(quadrature_index, quadrature_node_gradient_jump);
       }
     });
   });

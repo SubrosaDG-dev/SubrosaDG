@@ -22,6 +22,7 @@
 #include <type_traits>
 
 #include "Utils/BasicDataType.cpp"
+#include "Utils/Concept.cpp"
 #include "Utils/Enum.cpp"
 
 namespace SubrosaDG {
@@ -1381,6 +1382,111 @@ struct SimulationControl : SolveControl, NumericalControl, EquationVariable {
   static constexpr int kPrimitiveVariableNumber{
       getPrimitiveVariableNumber<SolveControl::kDimension, EquationVariable::kEquationModel>()};
 };
+
+template <typename SimulationControl, typename Callback>
+inline void forEachVolumeElementType(Callback&& callback) {
+  if constexpr (SimulationControl::kDimension == 1) {
+    callback.template operator()<VolumeLineTrait<SimulationControl::kPolynomialOrder>>();
+  } else if constexpr (SimulationControl::kDimension == 2) {
+    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
+      callback.template operator()<VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>();
+    }
+    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
+      callback.template operator()<VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>();
+    }
+  } else if constexpr (SimulationControl::kDimension == 3) {
+    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
+      callback.template operator()<VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>();
+    }
+    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
+      callback.template operator()<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>();
+    }
+    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
+      callback.template operator()<VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>();
+    }
+  }
+}
+
+template <typename SimulationControl, typename Callback>
+inline void forEachAdjacencyElementType(Callback&& callback) {
+  if constexpr (SimulationControl::kDimension == 1) {
+    callback.template operator()<AdjacencyPointTrait<SimulationControl::kPolynomialOrder>>();
+  } else if constexpr (SimulationControl::kDimension == 2) {
+    callback.template operator()<AdjacencyLineTrait<SimulationControl::kPolynomialOrder>>();
+  } else if constexpr (SimulationControl::kDimension == 3) {
+    if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
+      callback.template operator()<AdjacencyTriangleTrait<SimulationControl::kPolynomialOrder>>();
+    }
+    if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
+      callback.template operator()<AdjacencyQuadrangleTrait<SimulationControl::kPolynomialOrder>>();
+    }
+  }
+}
+
+template <typename AdjacencyElementTrait, typename SimulationControl, typename Callback>
+inline decltype(auto) dispatchAdjacencyParentVolumeElement([[maybe_unused]] const Isize parent_gmsh_type_number,
+                                                           Callback&& callback) {
+  if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
+    return callback.template operator()<VolumeLineTrait<SimulationControl::kPolynomialOrder>>();
+  } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
+    if constexpr (HasTriangle<SimulationControl::kMeshModel> && HasQuadrangle<SimulationControl::kMeshModel>) {
+      if (parent_gmsh_type_number == VolumeTriangleTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
+        return callback.template operator()<VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>();
+      }
+      return callback.template operator()<VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>();
+    } else if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
+      return callback.template operator()<VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>();
+    } else if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
+      return callback.template operator()<VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>();
+    }
+  } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
+    if constexpr (HasTetrahedron<SimulationControl::kMeshModel> && HasPyramid<SimulationControl::kMeshModel>) {
+      if (parent_gmsh_type_number == VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
+        return callback.template operator()<VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>();
+      }
+      return callback.template operator()<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>();
+    } else if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
+      return callback.template operator()<VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>();
+    }
+  } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+    if constexpr (HasPyramid<SimulationControl::kMeshModel> && HasHexahedron<SimulationControl::kMeshModel>) {
+      if (parent_gmsh_type_number == VolumePyramidTrait<SimulationControl::kPolynomialOrder>::kGmshTypeNumber) {
+        return callback.template operator()<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>();
+      }
+      return callback.template operator()<VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>();
+    } else if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
+      return callback.template operator()<VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>();
+    }
+  }
+}
+
+template <typename AdjacencyElementTrait, typename SimulationControl, typename Callback>
+inline void forEachAdjacencyParentVolumeElement(Callback&& callback) {
+  if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
+    callback.template operator()<VolumeLineTrait<SimulationControl::kPolynomialOrder>>();
+  } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
+    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
+      callback.template operator()<VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>();
+    }
+    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
+      callback.template operator()<VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>();
+    }
+  } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
+    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
+      callback.template operator()<VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>();
+    }
+    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
+      callback.template operator()<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>();
+    }
+  } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
+      callback.template operator()<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>();
+    }
+    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
+      callback.template operator()<VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>();
+    }
+  }
+}
 
 }  // namespace SubrosaDG
 

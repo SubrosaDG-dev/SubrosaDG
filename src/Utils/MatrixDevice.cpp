@@ -13,6 +13,7 @@
 #ifndef SUBROSA_DG_MATRIX_DEVICE_CPP_
 #define SUBROSA_DG_MATRIX_DEVICE_CPP_
 
+#include <array>
 #include <cstddef>
 #include <sycl/sycl.hpp>
 #include <type_traits>
@@ -549,6 +550,285 @@ struct Array {
 
   [[nodiscard]] ArrayView<const ScalarType, RowCount, ColCount> view() const {
     return ArrayView<const ScalarType, RowCount, ColCount>{this->buffer_.data()};
+  }
+};
+
+inline constexpr int kFaceSectorBytes{32};
+
+template <typename ScalarType>
+[[nodiscard]] consteval int getFaceSectorScalars() {
+  return (kFaceSectorBytes > static_cast<int>(sizeof(ScalarType)))
+             ? (kFaceSectorBytes / static_cast<int>(sizeof(ScalarType)))
+             : 1;
+}
+
+template <typename ScalarType>
+[[nodiscard]] consteval int alignFaceScalarCount(const int count) {
+  constexpr int kSectorScalars = getFaceSectorScalars<ScalarType>();
+  return ((count + kSectorScalars - 1) / kSectorScalars) * kSectorScalars;
+}
+
+template <typename ScalarType, typename VolumeElementTrait, int ComponentCount>
+struct FaceContiguousLayout {
+  static_assert(ComponentCount > 0, "FaceContiguousLayout ComponentCount must be positive.");
+
+  static constexpr int kAdjacencyNumber = VolumeElementTrait::kAdjacencyNumber;
+  static constexpr std::array<int, kAdjacencyNumber> kPerAdjacencyQuadratureNumber =
+      VolumeElementTrait::kPerAdjacencyQuadratureNumber;
+
+  [[nodiscard]] static consteval bool computeHasUniformFaces() {
+    for (int face = 1; face < kAdjacencyNumber; face++) {
+      if (kPerAdjacencyQuadratureNumber[static_cast<Usize>(face)] != kPerAdjacencyQuadratureNumber[0]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  [[nodiscard]] static consteval std::array<int, kAdjacencyNumber> computePerFacePaddedScalarCount() {
+    std::array<int, kAdjacencyNumber> counts{};
+    for (int face = 0; face < kAdjacencyNumber; face++) {
+      counts[static_cast<Usize>(face)] =
+          alignFaceScalarCount<ScalarType>(ComponentCount * kPerAdjacencyQuadratureNumber[static_cast<Usize>(face)]);
+    }
+    return counts;
+  }
+
+  [[nodiscard]] static consteval std::array<int, kAdjacencyNumber + 1> computeFaceOffset() {
+    constexpr std::array<int, kAdjacencyNumber> kPaddedCounts = computePerFacePaddedScalarCount();
+    std::array<int, kAdjacencyNumber + 1> offsets{};
+    offsets[0] = 0;
+    for (int face = 0; face < kAdjacencyNumber; face++) {
+      offsets[static_cast<Usize>(face + 1)] =
+          offsets[static_cast<Usize>(face)] + kPaddedCounts[static_cast<Usize>(face)];
+    }
+    return offsets;
+  }
+
+  static constexpr bool kHasUniformFaces = computeHasUniformFaces();
+  static constexpr std::array<int, kAdjacencyNumber> kPerFacePaddedScalarCount = computePerFacePaddedScalarCount();
+  static constexpr std::array<int, kAdjacencyNumber + 1> kFaceOffset = computeFaceOffset();
+  static constexpr int kElementStride = kFaceOffset[static_cast<Usize>(kAdjacencyNumber)];
+
+  [[nodiscard]] static constexpr std::size_t getFaceOffset(const Isize face_index) {
+    if constexpr (kHasUniformFaces) {
+      return static_cast<std::size_t>(face_index) * static_cast<std::size_t>(kPerFacePaddedScalarCount[0]);
+    } else {
+      return static_cast<std::size_t>(kFaceOffset[static_cast<Usize>(face_index)]);
+    }
+  }
+
+  [[nodiscard]] static constexpr Isize getFaceQuadratureNumber(const Isize face_index) {
+    if constexpr (kHasUniformFaces) {
+      return kPerAdjacencyQuadratureNumber[0];
+    } else {
+      return kPerAdjacencyQuadratureNumber[static_cast<Usize>(face_index)];
+    }
+  }
+};
+
+// Row-major (component, q_local) view over one 32-byte sector-aligned face block.
+// QuadratureNumber > 0 is a single-pointer compile-time stride view; QuadratureNumber == 0 carries runtime col count.
+template <typename ScalarType, int ComponentCount, int QuadratureNumber = 0>
+struct FaceMatrixView {
+  static_assert(ComponentCount > 0 && QuadratureNumber > 0, "FaceMatrixView dimensions must be positive.");
+
+  using Scalar = std::remove_const_t<ScalarType>;
+  static constexpr int kRows = ComponentCount;
+  static constexpr int kCols = QuadratureNumber;
+  static constexpr int kRawScalarCount = ComponentCount * QuadratureNumber;
+  static constexpr int kPaddedScalarCount = alignFaceScalarCount<Scalar>(kRawScalarCount);
+  static constexpr int kPadScalarCount = kPaddedScalarCount - kRawScalarCount;
+  static constexpr bool kIsConst = std::is_const_v<ScalarType>;
+
+  ScalarType* data_{nullptr};
+
+  constexpr FaceMatrixView() = default;
+
+  constexpr explicit FaceMatrixView(ScalarType* data) noexcept : data_(data) {}
+
+  template <typename OtherScalar>
+    requires(kIsConst && std::is_same_v<OtherScalar, Scalar>)
+  constexpr FaceMatrixView(const FaceMatrixView<OtherScalar, ComponentCount, QuadratureNumber>& other) noexcept
+      : data_(other.data_) {}
+
+  [[nodiscard]] constexpr ScalarType* data() const { return this->data_; }
+
+  [[nodiscard]] constexpr Isize rows() const { return kRows; }
+
+  [[nodiscard]] constexpr Isize cols() const { return kCols; }
+
+  [[nodiscard]] constexpr ScalarType& operator()(const Isize row, const Isize col) const {
+    return this->data_[row * kCols + col];
+  }
+
+  // Write one quadrature column and zero trailing sector-alignment scalars so every 32-byte sector is written in full.
+  void storeQuadrature(const Isize col, const StaticVector<Scalar, ComponentCount>& values) const
+    requires(!kIsConst)
+  {
+    for (Isize row = 0; row < kRows; row++) {
+      (*this)(row, col) = values(row);
+    }
+    if constexpr (kPadScalarCount > 0) {
+      for (Isize pad = col; pad < kPadScalarCount; pad += kCols) {
+        this->data_[kRawScalarCount + pad] = Scalar(0);
+      }
+    }
+  }
+
+  void storeNegatedQuadrature(const Isize col, const StaticVector<Scalar, ComponentCount>& values) const
+    requires(!kIsConst)
+  {
+    for (Isize row = 0; row < kRows; row++) {
+      (*this)(row, col) = -values(row);
+    }
+    if constexpr (kPadScalarCount > 0) {
+      for (Isize pad = col; pad < kPadScalarCount; pad += kCols) {
+        this->data_[kRawScalarCount + pad] = Scalar(0);
+      }
+    }
+  }
+
+  void zeroAllPadding() const
+    requires(!kIsConst)
+  {
+    if constexpr (kPadScalarCount > 0) {
+      for (Isize pad = 0; pad < kPadScalarCount; pad++) {
+        this->data_[kRawScalarCount + pad] = Scalar(0);
+      }
+    }
+  }
+};
+
+template <typename ScalarType, int ComponentCount>
+struct FaceMatrixView<ScalarType, ComponentCount, 0> {
+  static_assert(ComponentCount > 0, "FaceMatrixView ComponentCount must be positive.");
+
+  using Scalar = std::remove_const_t<ScalarType>;
+  static constexpr int kRows = ComponentCount;
+  static constexpr bool kIsConst = std::is_const_v<ScalarType>;
+
+  ScalarType* data_{nullptr};
+  Isize cols_{0};
+
+  constexpr FaceMatrixView() = default;
+
+  constexpr FaceMatrixView(ScalarType* data, const Isize cols) noexcept : data_(data), cols_(cols) {}
+
+  template <typename OtherScalar>
+    requires(kIsConst && std::is_same_v<OtherScalar, Scalar>)
+  constexpr FaceMatrixView(const FaceMatrixView<OtherScalar, ComponentCount, 0>& other) noexcept
+      : data_(other.data_), cols_(other.cols_) {}
+
+  template <typename OtherScalar, int QuadratureNumber>
+    requires(QuadratureNumber > 0 && std::is_same_v<std::remove_const_t<OtherScalar>, Scalar> &&
+             (kIsConst || !std::is_const_v<OtherScalar>))
+  constexpr FaceMatrixView(const FaceMatrixView<OtherScalar, ComponentCount, QuadratureNumber>& other) noexcept
+      : data_(other.data_), cols_(QuadratureNumber) {}
+
+  [[nodiscard]] constexpr ScalarType* data() const { return this->data_; }
+
+  [[nodiscard]] constexpr Isize rows() const { return kRows; }
+
+  [[nodiscard]] constexpr Isize cols() const { return this->cols_; }
+
+  [[nodiscard]] constexpr ScalarType& operator()(const Isize row, const Isize col) const {
+    return this->data_[row * this->cols_ + col];
+  }
+};
+
+template <typename ScalarType, typename VolumeElementTrait, int ComponentCount>
+struct FaceContiguousArrayView {
+  using Scalar = std::remove_const_t<ScalarType>;
+  using Layout = FaceContiguousLayout<Scalar, VolumeElementTrait, ComponentCount>;
+  static constexpr bool kIsConst = std::is_const_v<ScalarType>;
+
+  ScalarType* data_{nullptr};
+
+  constexpr FaceContiguousArrayView() = default;
+
+  constexpr explicit FaceContiguousArrayView(ScalarType* data) noexcept : data_(data) {}
+
+  template <typename OtherScalar>
+    requires(kIsConst && std::is_same_v<OtherScalar, Scalar>)
+  constexpr FaceContiguousArrayView(
+      const FaceContiguousArrayView<OtherScalar, VolumeElementTrait, ComponentCount>& other) noexcept
+      : data_(other.data_) {}
+
+  [[nodiscard]] constexpr ScalarType* data() const { return this->data_; }
+
+  [[nodiscard]] constexpr ScalarType* faceData(const Isize element_index, const Isize face_index) const {
+    return this->data_ + static_cast<std::size_t>(element_index) * static_cast<std::size_t>(Layout::kElementStride) +
+           Layout::getFaceOffset(face_index);
+  }
+
+  template <int QuadratureNumber>
+  [[nodiscard]] constexpr FaceMatrixView<ScalarType, ComponentCount, QuadratureNumber> face(
+      const Isize element_index, const Isize face_index) const {
+    return FaceMatrixView<ScalarType, ComponentCount, QuadratureNumber>{this->faceData(element_index, face_index)};
+  }
+
+  [[nodiscard]] constexpr FaceMatrixView<ScalarType, ComponentCount> face(const Isize element_index,
+                                                                          const Isize face_index) const {
+    return FaceMatrixView<ScalarType, ComponentCount>{this->faceData(element_index, face_index),
+                                                      Layout::getFaceQuadratureNumber(face_index)};
+  }
+};
+
+template <typename ScalarType, typename VolumeElementTrait, int ComponentCount>
+struct FaceContiguousArray {
+  using Scalar = ScalarType;
+  using Layout = FaceContiguousLayout<ScalarType, VolumeElementTrait, ComponentCount>;
+
+  UsmBuffer<ScalarType> buffer_;
+  Isize size_{0};
+
+  FaceContiguousArray() = default;
+
+  FaceContiguousArray(const FaceContiguousArray&) = delete;
+
+  FaceContiguousArray& operator=(const FaceContiguousArray&) = delete;
+
+  FaceContiguousArray(FaceContiguousArray&& other) noexcept
+      : buffer_(std::move(other.buffer_)), size_(std::exchange(other.size_, 0)) {}
+
+  FaceContiguousArray& operator=(FaceContiguousArray&& other) noexcept {
+    if (this != &other) {
+      this->buffer_ = std::move(other.buffer_);
+      this->size_ = std::exchange(other.size_, 0);
+    }
+    return *this;
+  }
+
+  ~FaceContiguousArray() = default;
+
+  void resize(const Isize size) {
+    this->size_ = (size > 0) ? size : 0;
+    const Usize element_count = static_cast<Usize>(this->size_) * static_cast<Usize>(Layout::kElementStride);
+    this->buffer_.allocate(element_count);
+  }
+
+  void reset() {
+    this->buffer_.reset();
+    this->size_ = 0;
+  }
+
+  [[nodiscard]] Isize size() const { return this->size_; }
+
+  [[nodiscard]] bool empty() const { return this->size_ == 0; }
+
+  [[nodiscard]] Usize byteSize() const { return this->buffer_.count() * sizeof(ScalarType); }
+
+  [[nodiscard]] ScalarType* data() { return this->buffer_.data(); }
+
+  [[nodiscard]] const ScalarType* data() const { return this->buffer_.data(); }
+
+  [[nodiscard]] FaceContiguousArrayView<ScalarType, VolumeElementTrait, ComponentCount> view() {
+    return FaceContiguousArrayView<ScalarType, VolumeElementTrait, ComponentCount>{this->buffer_.data()};
+  }
+
+  [[nodiscard]] FaceContiguousArrayView<const ScalarType, VolumeElementTrait, ComponentCount> view() const {
+    return FaceContiguousArrayView<const ScalarType, VolumeElementTrait, ComponentCount>{this->buffer_.data()};
   }
 };
 
