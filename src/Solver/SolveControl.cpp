@@ -114,6 +114,7 @@ template <typename VolumeElementTrait, typename SimulationControl,
           ViscousFluxEnum ViscousFluxType = SimulationControl::kViscousFlux>
 struct VolumeElementGradientSolver;
 
+// Host keeps volume-gradient buffers for ViscousFluxEnum::None so ViewSolver::stepView() can output Euler vorticity.
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, ViscousFluxEnum::None> {
   Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
@@ -128,12 +129,11 @@ struct VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, Viscou
 };
 
 template <typename VolumeElementTrait, typename SimulationControl>
-struct VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, ViscousFluxEnum::BR1>
-    : VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, ViscousFluxEnum::None> {
+struct VolumeElementGradientSolverBase {
   Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                              VolumeElementTrait::kBasisFunctionNumber>,
                Eigen::Dynamic, 1>
-      variable_interface_gradient_basis_function_coefficient_;
+      variable_volume_gradient_residual_;
 
   Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber,
                              VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
@@ -141,18 +141,19 @@ struct VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, Viscou
       variable_gradient_adjacency_quadrature_;
 };
 
+// BR1 fuses base and face lifting directly into variable_gradient_basis_function_coefficient_.
+template <typename VolumeElementTrait, typename SimulationControl>
+struct VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, ViscousFluxEnum::BR1>
+    : VolumeElementGradientSolverBase<VolumeElementTrait, SimulationControl> {};
+
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, ViscousFluxEnum::BR2>
-    : VolumeElementGradientSolver<VolumeElementTrait, SimulationControl, ViscousFluxEnum::None> {
+    : VolumeElementGradientSolverBase<VolumeElementTrait, SimulationControl> {
+  // Stores pre-merged BR2 face gradients G_face = G_base|_{I_f} + eta_{E,f} * r_E^f|_{I_f}.
   Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                              VolumeElementTrait::kAllAdjacencyNodeNumber>,
                Eigen::Dynamic, 1>
       variable_interface_gradient_basis_function_coefficient_;
-
-  Eigen::Array<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber,
-                             VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
-               Eigen::Dynamic, 1>
-      variable_gradient_adjacency_quadrature_;
 };
 
 template <typename VolumeElementTrait, typename SimulationControl,
@@ -168,33 +169,25 @@ template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementGradientSolverDeviceBase {
   Device::Array<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                 VolumeElementTrait::kBasisFunctionNumber>
-      variable_volume_gradient_basis_function_coefficient_;
-
-  Device::Array<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                VolumeElementTrait::kBasisFunctionNumber>
       variable_volume_gradient_residual_;
-};
-
-template <typename VolumeElementTrait, typename SimulationControl>
-struct VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, ViscousFluxEnum::BR1>
-    : VolumeElementGradientSolverDeviceBase<VolumeElementTrait, SimulationControl> {
-  Device::Array<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                VolumeElementTrait::kBasisFunctionNumber>
-      variable_interface_gradient_basis_function_coefficient_;
 
   Device::FaceContiguousArray<Real, VolumeElementTrait, SimulationControl::kConservedVariableNumber>
       variable_gradient_adjacency_quadrature_;
 };
+
+// Device BR1 fuses base and face lifting directly into variable_gradient_basis_function_coefficient_; no separate
+// volume- or interface-gradient coefficient buffers are needed on device.
+template <typename VolumeElementTrait, typename SimulationControl>
+struct VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, ViscousFluxEnum::BR1>
+    : VolumeElementGradientSolverDeviceBase<VolumeElementTrait, SimulationControl> {};
 
 template <typename VolumeElementTrait, typename SimulationControl>
 struct VolumeElementGradientSolverDevice<VolumeElementTrait, SimulationControl, ViscousFluxEnum::BR2>
     : VolumeElementGradientSolverDeviceBase<VolumeElementTrait, SimulationControl> {
+  // Stores pre-merged BR2 face gradients G_face = G_base|_{I_f} + eta_{E,f} * r_E^f|_{I_f}.
   Device::Array<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                 VolumeElementTrait::kAllAdjacencyNodeNumber>
       variable_interface_gradient_basis_function_coefficient_;
-
-  Device::FaceContiguousArray<Real, VolumeElementTrait, SimulationControl::kConservedVariableNumber>
-      variable_gradient_adjacency_quadrature_;
 };
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -296,8 +289,6 @@ struct VolumeElementSolverDevice : VolumeElementSolverDataDevice<VolumeElementTr
   inline void updateVolumeElementBasisFunctionCoefficient(
       const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh,
       const TimeIntegration<SimulationControl>& time_integration, /*const*/ int rk_step);
-
-  inline void updateVolumeElementBaseGradient(const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh);
 
   inline void updateVolumeElementBR1Gradient(const VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh);
 
@@ -438,9 +429,6 @@ struct AdjacencyParentGradientViewDevice<VolumeElementTrait, SimulationControl, 
 template <typename VolumeElementTrait, typename SimulationControl>
 struct AdjacencyParentGradientViewDevice<VolumeElementTrait, SimulationControl, ViscousFluxEnum::BR2> {
   Device::ArrayView<const Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                    VolumeElementTrait::kBasisFunctionNumber>
-      variable_volume_gradient_basis_function_coefficient_;
-  Device::ArrayView<const Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                     VolumeElementTrait::kAllAdjacencyNodeNumber>
       variable_interface_gradient_basis_function_coefficient_;
 };
@@ -462,8 +450,6 @@ struct AdjacencyInterfaceParentViewDevice : AdjacencyParentGradientViewDevice<Vo
         view.variable_gradient_basis_function_coefficient_ =
             volume_element_solver.variable_gradient_basis_function_coefficient_.view();
       } else if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
-        view.variable_volume_gradient_basis_function_coefficient_ =
-            volume_element_solver.variable_volume_gradient_basis_function_coefficient_.view();
         view.variable_interface_gradient_basis_function_coefficient_ =
             volume_element_solver.variable_interface_gradient_basis_function_coefficient_.view();
       }

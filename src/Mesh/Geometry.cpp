@@ -16,7 +16,9 @@
 #include <oneapi/tbb.h>
 
 #include <Eigen/Core>
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <sycl/sycl.hpp>
 
 #include "Mesh/ReadControl.cpp"
@@ -436,6 +438,67 @@ inline void Mesh<SimulationControl>::computeVolumeElementAdjacencyNormalVector()
     for (Isize i = 0; i < volume_mesh.rotate_number_; i++) {
       volume_mesh.adjacency_normal_vector_initial_(i) =
           volume_mesh.adjacency_normal_vector_(i + volume_mesh.static_number_);
+    }
+  });
+}
+
+template <typename SimulationControl>
+inline void Mesh<SimulationControl>::computeVolumeElementBR2FaceMultiplier() {
+  constexpr int kMaxAdjacencyNumber = getMaxVolumeElementAdjacencyNumber<SimulationControl>();
+  bool has_variable_multiplier_type = false;
+  forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+    if constexpr (VolumeElementTrait::kAdjacencyNumber < kMaxAdjacencyNumber) {
+      VolumeElementMesh<VolumeElementTrait>& volume_mesh = this->*getVolumeElement<VolumeElementTrait>();
+      volume_mesh.br2_face_multiplier_.resize(volume_mesh.number_);
+      for (Isize i = 0; i < volume_mesh.number_; i++) {
+        volume_mesh.br2_face_multiplier_(i).setConstant(
+            static_cast<std::uint8_t>(VolumeElementTrait::kAdjacencyNumber));
+      }
+      has_variable_multiplier_type = true;
+    }
+  });
+  if (!has_variable_multiplier_type) {
+    return;
+  }
+  forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+    const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_mesh =
+        this->*getAdjacencyElement<AdjacencyElementTrait>();
+    for (Isize i = 0; i < adjacency_mesh.interior_number_; i++) {
+      const AdjacencyParent& left_parent = adjacency_mesh.left_parent_(i);
+      const AdjacencyParent& right_parent = adjacency_mesh.right_parent_(i);
+      const int left_face_number = dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+          left_parent.gmsh_type_,
+          []<typename VolumeElementTrait>() -> int { return VolumeElementTrait::kAdjacencyNumber; });
+      const int right_face_number = dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+          right_parent.gmsh_type_,
+          []<typename VolumeElementTrait>() -> int { return VolumeElementTrait::kAdjacencyNumber; });
+      const std::uint8_t face_multiplier = static_cast<std::uint8_t>(std::max(left_face_number, right_face_number));
+      dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+          left_parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+            if constexpr (VolumeElementTrait::kAdjacencyNumber < kMaxAdjacencyNumber) {
+              VolumeElementMesh<VolumeElementTrait>& volume_mesh = this->*getVolumeElement<VolumeElementTrait>();
+              volume_mesh.br2_face_multiplier_(left_parent.index_)(left_parent.adjacency_sequence_) = face_multiplier;
+            }
+          });
+      dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+          right_parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+            if constexpr (VolumeElementTrait::kAdjacencyNumber < kMaxAdjacencyNumber) {
+              VolumeElementMesh<VolumeElementTrait>& volume_mesh = this->*getVolumeElement<VolumeElementTrait>();
+              volume_mesh.br2_face_multiplier_(right_parent.index_)(right_parent.adjacency_sequence_) = face_multiplier;
+            }
+          });
+    }
+    const Isize interface_start = adjacency_mesh.interior_number_ + adjacency_mesh.boundary_number_;
+    for (Isize i = interface_start; i < adjacency_mesh.number_; i++) {
+      const AdjacencyParent& left_parent = adjacency_mesh.left_parent_(i);
+      dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
+          left_parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
+            if constexpr (VolumeElementTrait::kAdjacencyNumber < kMaxAdjacencyNumber) {
+              VolumeElementMesh<VolumeElementTrait>& volume_mesh = this->*getVolumeElement<VolumeElementTrait>();
+              volume_mesh.br2_face_multiplier_(left_parent.index_)(left_parent.adjacency_sequence_) =
+                  static_cast<std::uint8_t>(kMaxAdjacencyNumber);
+            }
+          });
     }
   });
 }

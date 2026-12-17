@@ -936,7 +936,7 @@ struct AdjacencyElementVariableGradient {
   static void get(const Mesh<SimulationControl>& mesh, const Solver<SimulationControl>& solver,
                   Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                                 AdjacencyElementTrait::kQuadratureNumber>& conserved_variable_gradient,
-                  const AdjacencyParent& parent, [[maybe_unused]] const Real stabilization_factor) {
+                  const AdjacencyParent& parent) {
     dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
         parent.gmsh_type_, [&]<typename VolumeElementTrait>() -> void {
           const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
@@ -950,24 +950,16 @@ struct AdjacencyElementVariableGradient {
           } else if constexpr (ViscousFluxType == ViscousFluxEnum::BR2) {
             const Isize node_offset =
                 VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(parent.adjacency_sequence_)];
-            const Eigen::Map<const Eigen::Vector<Isize, AdjacencyElementTrait::kBasisFunctionNumber>> node_index(
-                VolumeElementTrait::kPerAdjacencyNodeIndex.data() + node_offset);
             const Eigen::Map<const Eigen::Matrix<Real, AdjacencyElementTrait::kQuadratureNumber,
                                                  AdjacencyElementTrait::kBasisFunctionNumber>>
                 nodal_adjacency_basis_function(
                     volume_element_mesh.nodal_adjacency_basis_function_.data() +
                     VolumeElementTrait::kAdjacencyBasisValueSequence[static_cast<Usize>(parent.adjacency_sequence_)]);
-            const Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                AdjacencyElementTrait::kBasisFunctionNumber>
-                variable_gradient_basis_function_coefficient =
-                    volume_element_solver.variable_volume_gradient_basis_function_coefficient_(parent.index_)(
-                        Eigen::placeholders::all, node_index) +
-                    stabilization_factor *
-                        volume_element_solver.variable_interface_gradient_basis_function_coefficient_(parent.index_)(
-                            Eigen::placeholders::all,
-                            Eigen::seqN(node_offset, Eigen::fix<AdjacencyElementTrait::kBasisFunctionNumber>));
             conserved_variable_gradient.noalias() =
-                variable_gradient_basis_function_coefficient * nodal_adjacency_basis_function.transpose();
+                volume_element_solver.variable_interface_gradient_basis_function_coefficient_(parent.index_)(
+                    Eigen::placeholders::all,
+                    Eigen::seqN(node_offset, Eigen::fix<AdjacencyElementTrait::kBasisFunctionNumber>)) *
+                nodal_adjacency_basis_function.transpose();
           }
         });
   }
@@ -982,8 +974,7 @@ struct AdjacencyElementVariableGradientDevice {
       const sycl::local_accessor<Real, 1>& shared_buffer,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
           quadrature_node_conserved_variable_gradient,
-      const AdjacencyParent& parent, const Isize quadrature_sequence, const bool valid_quadrature,
-      [[maybe_unused]] const Real stabilization_factor) {
+      const AdjacencyParent& parent, const Isize quadrature_sequence, const bool valid_quadrature) {
     Device::SharedMatrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                          AdjacencyElementTrait::kBasisFunctionNumber, ElementBlock>
         shared_gradient{shared_buffer, work_item.local_element_};
@@ -1006,12 +997,6 @@ struct AdjacencyElementVariableGradientDevice {
                   VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(parent.adjacency_sequence_)];
               const Device::MatrixView<const Real,
                                        SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
-                                       VolumeElementTrait::kBasisFunctionNumber>
-                  variable_volume_gradient_basis_function_coefficient =
-                      parent_view.variable_volume_gradient_basis_function_coefficient_.view(parent.index_,
-                                                                                            parent_view.number_);
-              const Device::MatrixView<const Real,
-                                       SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                                        VolumeElementTrait::kAllAdjacencyNodeNumber>
                   variable_interface_gradient_basis_function_coefficient =
                       parent_view.variable_interface_gradient_basis_function_coefficient_.view(parent.index_,
@@ -1021,12 +1006,8 @@ struct AdjacencyElementVariableGradientDevice {
               for (Isize index = work_item.local_thread_; index < kTotalCount; index += ThreadPerElement) {
                 const Isize component = index / AdjacencyElementTrait::kBasisFunctionNumber;
                 const Isize face_node = index % AdjacencyElementTrait::kBasisFunctionNumber;
-                const Isize volume_node =
-                    VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_offset + face_node)];
                 shared_gradient(component, face_node) =
-                    variable_volume_gradient_basis_function_coefficient(component, volume_node) +
-                    stabilization_factor *
-                        variable_interface_gradient_basis_function_coefficient(component, node_offset + face_node);
+                    variable_interface_gradient_basis_function_coefficient(component, node_offset + face_node);
               }
             }
           });

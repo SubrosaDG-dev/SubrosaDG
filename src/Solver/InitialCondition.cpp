@@ -119,11 +119,14 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::initiali
     this->variable_gradient_basis_function_coefficient_.resize(this->number_);
   }
   // VolumeElementGradientSolver
-  this->variable_volume_gradient_basis_function_coefficient_.resize(this->number_);
   this->variable_volume_gradient_residual_.resize(this->number_);
-  if constexpr (IsNS<SimulationControl::kEquationModel>) {
-    this->variable_interface_gradient_basis_function_coefficient_.resize(this->number_);
+  if constexpr (IsEuler<SimulationControl::kEquationModel>) {
+    this->variable_volume_gradient_basis_function_coefficient_.resize(this->number_);
+  } else if constexpr (IsNS<SimulationControl::kEquationModel>) {
     this->variable_gradient_adjacency_quadrature_.resize(this->number_);
+    if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
+      this->variable_interface_gradient_basis_function_coefficient_.resize(this->number_);
+    }
   }
   for (Isize i = 0; i < this->number_; i++) {
     this->variable_rotation_velocity_coefficient_(i).setZero();
@@ -147,10 +150,11 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::tr
   }
   // VolumeElementGradientSolver
   if constexpr (IsNS<SimulationControl::kEquationModel>) {
-    this->variable_volume_gradient_basis_function_coefficient_.resize(this->number_);
     this->variable_volume_gradient_residual_.resize(this->number_);
-    this->variable_interface_gradient_basis_function_coefficient_.resize(this->number_);
     this->variable_gradient_adjacency_quadrature_.resize(this->number_);
+    if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
+      this->variable_interface_gradient_basis_function_coefficient_.resize(this->number_);
+    }
   }
   Utils::transferToDevice(volume_element_solver.variable_basis_function_coefficient_,
                           this->variable_basis_function_coefficient_);

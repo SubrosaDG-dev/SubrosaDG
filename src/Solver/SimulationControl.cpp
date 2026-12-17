@@ -503,6 +503,13 @@ consteval int getVolumeElementAllAdjacencyQuadratureNumber() {
 }
 
 template <ElementEnum ElementType, int PolynomialOrder>
+consteval int getVolumeElementMaxAdjacencyQuadratureNumber() {
+  constexpr std::array<int, getVolumeElementAdjacencyNumber<ElementType>()> kElementPerAdjacencyQuadratureNumber{
+      getVolumeElementPerAdjacencyQuadratureNumber<ElementType, PolynomialOrder>()};
+  return *std::max_element(kElementPerAdjacencyQuadratureNumber.begin(), kElementPerAdjacencyQuadratureNumber.end());
+}
+
+template <ElementEnum ElementType, int PolynomialOrder>
 consteval std::array<int, getVolumeElementAdjacencyNumber<ElementType>() + 1>
 getVolumeElementAdjacencyQuadratureSequence() {
   std::array<int, getVolumeElementAdjacencyNumber<ElementType>() + 1> accumulate_adjacency_quadrature_number{};
@@ -1182,6 +1189,8 @@ struct VolumeElementTrait : ElementTrait<ElementType, PolynomialOrder> {
   static constexpr int kMaxAdjacencyNodeNumber{getVolumeElementMaxAdjacencyNodeNumber<ElementType, PolynomialOrder>()};
   static constexpr int kAllAdjacencyQuadratureNumber{
       getVolumeElementAllAdjacencyQuadratureNumber<ElementType, PolynomialOrder>()};
+  static constexpr int kMaxAdjacencyQuadratureNumber{
+      getVolumeElementMaxAdjacencyQuadratureNumber<ElementType, PolynomialOrder>()};
   static constexpr int kAllAdjacencyBasisValueNumber{
       getVolumeElementAllAdjacencyBasisValueNumber<ElementType, PolynomialOrder>()};
   static constexpr std::array<ElementEnum, kAdjacencyNumber> kPerAdjacencyType{
@@ -1382,6 +1391,19 @@ struct SimulationControl : SolveControl, NumericalControl, EquationVariable {
   static constexpr int kPrimitiveVariableNumber{
       getPrimitiveVariableNumber<SolveControl::kDimension, EquationVariable::kEquationModel>()};
 };
+
+template <typename SimulationControl>
+[[nodiscard]] consteval int getMaxVolumeElementAdjacencyNumber() {
+  constexpr MeshModelEnum kMeshModel = SimulationControl::kMeshModel;
+  return std::max({
+      kMeshModel == MeshModelEnum::Line ? getVolumeElementAdjacencyNumber<ElementEnum::Line>() : 0,
+      HasTriangle<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Triangle>() : 0,
+      HasQuadrangle<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Quadrangle>() : 0,
+      HasTetrahedron<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Tetrahedron>() : 0,
+      HasPyramid<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Pyramid>() : 0,
+      HasHexahedron<kMeshModel> ? getVolumeElementAdjacencyNumber<ElementEnum::Hexahedron>() : 0,
+  });
+}
 
 template <typename SimulationControl, typename Callback>
 inline void forEachVolumeElementType(Callback&& callback) {

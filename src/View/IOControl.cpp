@@ -49,13 +49,12 @@ struct AdjacencyElementViewSolver {
   Eigen::Matrix<Real, SimulationControl::kDimension, Eigen::Dynamic> force_;
 
   template <typename VolumeElementTrait>
-  inline void computeAdjacencyPerElementViewVariable(
-      const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh,
-      const Solver<SimulationControl>& solver, Isize element_local_index);
+  inline void computeAdjacencyPerElementViewVariable(const Mesh<SimulationControl>& mesh,
+                                                     const Solver<SimulationControl>& solver,
+                                                     Isize element_local_index);
 
-  inline void computeAdjacencyElementViewVariable(
-      const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh,
-      const Solver<SimulationControl>& solver);
+  inline void computeAdjacencyElementViewVariable(const Mesh<SimulationControl>& mesh,
+                                                  const Solver<SimulationControl>& solver);
 };
 
 template <typename SimulationControl, int Dimension>

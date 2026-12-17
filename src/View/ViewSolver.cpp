@@ -324,8 +324,9 @@ template <typename AdjacencyElementTrait, typename SimulationControl>
 template <typename VolumeElementTrait>
 inline void
 AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>::computeAdjacencyPerElementViewVariable(
-    const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh, const Solver<SimulationControl>& solver,
-    const Isize element_local_index) {
+    const Mesh<SimulationControl>& mesh, const Solver<SimulationControl>& solver, const Isize element_local_index) {
+  const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
+      mesh.*Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   const Isize element_index = adjacency_element_mesh.interior_number_ + element_local_index;
   const AdjacencyParent& parent = adjacency_element_mesh.left_parent_(element_index);
   const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
@@ -348,13 +349,32 @@ AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>::computeAdj
       if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR1) {
         all_conserved_variable_gradient.col(i) =
             volume_element_solver.variable_gradient_basis_function_coefficient_(parent.index_).col(volume_node);
-      } else if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
-        all_conserved_variable_gradient.col(i) =
-            volume_element_solver.variable_volume_gradient_basis_function_coefficient_(parent.index_).col(volume_node) +
-            volume_element_solver.variable_interface_gradient_basis_function_coefficient_(parent.index_)
-                .col(node_start + i);
       }
     }
+  }
+  // Reconstruct unstabilized BR2 boundary gradient G_base + r_f offline without retaining a separate vol_grad buffer.
+  if constexpr (IsNS<SimulationControl::kEquationModel> && SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
+    const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
+        mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+    const Eigen::Map<const Eigen::Vector<Isize, AdjacencyElementTrait::kAllNodeNumber>> node_index(
+        VolumeElementTrait::kPerAdjacencyNodeIndex.data() + node_start);
+    const Eigen::Matrix<Real, VolumeElementTrait::kBasisFunctionNumber, VolumeElementTrait::kBasisFunctionNumber>&
+        mass_inverse = volume_element_mesh.local_mass_matrix_inverse_(parent.index_);
+    Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
+                  AdjacencyElementTrait::kAllNodeNumber>
+        projection;
+    static_for<VolumeElementTrait::kAdjacencyNumber>([&]<Usize I> {
+      if constexpr (VolumeElementTrait::kPerAdjacencyNodeNumber[I] == AdjacencyElementTrait::kAllNodeNumber) {
+        if (static_cast<Isize>(I) == parent.adjacency_sequence_) {
+          volume_element_solver.template computeAdjacencyGradientFaceProjection<I>(volume_element_mesh, parent.index_,
+                                                                                   projection);
+        }
+      }
+    });
+    all_conserved_variable_gradient.noalias() =
+        volume_element_solver.variable_volume_gradient_residual_(parent.index_) *
+            mass_inverse(Eigen::placeholders::all, node_index) +
+        projection * mass_inverse(node_index, node_index);
   }
   this->view_variable_(element_local_index).convertComputationalFromConserved(all_conserved_variable);
   this->view_variable_(element_local_index)
@@ -369,8 +389,9 @@ AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>::computeAdj
 
 template <typename AdjacencyElementTrait, typename SimulationControl>
 inline void AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>::computeAdjacencyElementViewVariable(
-    const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh,
-    const Solver<SimulationControl>& solver) {
+    const Mesh<SimulationControl>& mesh, const Solver<SimulationControl>& solver) {
+  const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
+      mesh.*Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
   tbb::parallel_for(tbb::blocked_range<Isize>(0, adjacency_element_mesh.boundary_number_),
                     [&](const tbb::blocked_range<Isize>& range) -> void {
                       for (Isize i = range.begin(); i < range.end(); i++) {
@@ -378,8 +399,8 @@ inline void AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>
                         const Isize parent_gmsh_type = adjacency_element_mesh.left_parent_(element_index).gmsh_type_;
                         dispatchAdjacencyParentVolumeElement<AdjacencyElementTrait, SimulationControl>(
                             parent_gmsh_type, [&]<typename VolumeElementTrait>() -> void {
-                              this->template computeAdjacencyPerElementViewVariable<VolumeElementTrait>(
-                                  adjacency_element_mesh, solver, i);
+                              this->template computeAdjacencyPerElementViewVariable<VolumeElementTrait>(mesh, solver,
+                                                                                                        i);
                             });
                       }
                     });
@@ -390,7 +411,7 @@ inline void ViewSolver<SimulationControl>::computeViewVariable(const Mesh<Simula
                                                                const Solver<SimulationControl>& solver) {
   if constexpr (SimulationControl::kDimension == 1) {
     this->line_.computeVolumeElementViewVariable(solver.line_);
-    this->point_.computeAdjacencyElementViewVariable(mesh.point_, solver);
+    this->point_.computeAdjacencyElementViewVariable(mesh, solver);
   } else if constexpr (SimulationControl::kDimension == 2) {
     if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
       this->triangle_.computeVolumeElementViewVariable(solver.triangle_);
@@ -398,7 +419,7 @@ inline void ViewSolver<SimulationControl>::computeViewVariable(const Mesh<Simula
     if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
       this->quadrangle_.computeVolumeElementViewVariable(solver.quadrangle_);
     }
-    this->line_.computeAdjacencyElementViewVariable(mesh.line_, solver);
+    this->line_.computeAdjacencyElementViewVariable(mesh, solver);
   } else if constexpr (SimulationControl::kDimension == 3) {
     if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
       this->tetrahedron_.computeVolumeElementViewVariable(solver.tetrahedron_);
@@ -410,10 +431,10 @@ inline void ViewSolver<SimulationControl>::computeViewVariable(const Mesh<Simula
       this->hexahedron_.computeVolumeElementViewVariable(solver.hexahedron_);
     }
     if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.computeAdjacencyElementViewVariable(mesh.triangle_, solver);
+      this->triangle_.computeAdjacencyElementViewVariable(mesh, solver);
     }
     if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.computeAdjacencyElementViewVariable(mesh.quadrangle_, solver);
+      this->quadrangle_.computeAdjacencyElementViewVariable(mesh, solver);
     }
   }
 }

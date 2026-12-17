@@ -369,23 +369,19 @@ AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>::updateAdjacenc
                       solver.*Solver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
                   const Isize node_offset = VolumeElementTrait::kAdjacencyNodeSequence[static_cast<Usize>(
                       interface_parent.adjacency_sequence_)];
-                  const Eigen::Map<const Eigen::Vector<Isize, AdjacencyElementTrait::kBasisFunctionNumber>> node_index(
-                      VolumeElementTrait::kPerAdjacencyNodeIndex.data() + node_offset);
                   if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR1) {
+                    const Eigen::Map<const Eigen::Vector<Isize, AdjacencyElementTrait::kBasisFunctionNumber>>
+                        node_index(VolumeElementTrait::kPerAdjacencyNodeIndex.data() + node_offset);
                     this->interface_right_conserved_variable_gradient_(i).col(j) =
                         volume_element_solver.variable_gradient_basis_function_coefficient_(interface_parent.index_)(
                             Eigen::placeholders::all, node_index) *
                         adjacency_element_mesh.interface_basis_function_(i).col(j);
                   } else if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
-                    constexpr Real kStabilizationFactor = getInterfaceBR2StabilizationFactor<SimulationControl>();
                     this->interface_right_conserved_variable_gradient_(i).col(j) =
-                        (volume_element_solver.variable_volume_gradient_basis_function_coefficient_(
-                             interface_parent.index_)(Eigen::placeholders::all, node_index) +
-                         kStabilizationFactor *
-                             volume_element_solver.variable_interface_gradient_basis_function_coefficient_(
-                                 interface_parent.index_)(
-                                 Eigen::placeholders::all,
-                                 Eigen::seqN(node_offset, Eigen::fix<AdjacencyElementTrait::kBasisFunctionNumber>))) *
+                        volume_element_solver.variable_interface_gradient_basis_function_coefficient_(
+                            interface_parent.index_)(
+                            Eigen::placeholders::all,
+                            Eigen::seqN(node_offset, Eigen::fix<AdjacencyElementTrait::kBasisFunctionNumber>)) *
                         adjacency_element_mesh.interface_basis_function_(i).col(j);
                   }
                 });
@@ -582,11 +578,6 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
                 }
               }
             } else if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
-              constexpr Real kStabilizationFactor = getInterfaceBR2StabilizationFactor<SimulationControl>();
-              const Device::MatrixView<const Real, kGradientComponentNumber, VolumeElementTrait::kBasisFunctionNumber>
-                  variable_volume_gradient_basis_function_coefficient =
-                      parent_view.variable_volume_gradient_basis_function_coefficient_.view(interface_parent.index_,
-                                                                                            parent_view.number_);
               const Device::MatrixView<const Real, kGradientComponentNumber,
                                        VolumeElementTrait::kAllAdjacencyNodeNumber>
                   variable_interface_gradient_basis_function_coefficient =
@@ -594,13 +585,10 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
                                                                                                parent_view.number_);
               for (Isize a = 0; a < AdjacencyElementTrait::kBasisFunctionNumber; a++) {
                 const Real basis_value = interface_basis_function(a, j);
-                const Isize n = VolumeElementTrait::kPerAdjacencyNodeIndex[static_cast<Usize>(node_offset + a)];
 #pragma unroll
                 for (Isize m = 0; m < kGradientComponentNumber; m++) {
-                  gradient_sum(m) += (variable_volume_gradient_basis_function_coefficient(m, n) +
-                                      kStabilizationFactor *
-                                          variable_interface_gradient_basis_function_coefficient(m, node_offset + a)) *
-                                     basis_value;
+                  gradient_sum(m) +=
+                      variable_interface_gradient_basis_function_coefficient(m, node_offset + a) * basis_value;
                 }
               }
             }

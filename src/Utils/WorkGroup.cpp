@@ -65,12 +65,15 @@ inline constexpr Usize KiB{1024};
 // NOLINTEND(readability-identifier-naming)
 inline constexpr Usize kElementBlockSharedMemoryBudget{32 * KiB};
 
-// Keep P3 element blocking at 32 KiB while letting high-SMEM GPUs use wider gradient batches for P4/P5
-// (104 KiB covers P5 Hexahedron 3D NS batches: 15 * 216 * 4 * 8 = 103,680 bytes).
+// Keep P3 element blocking at 32 KiB while letting high-SMEM GPUs use wider gradient batches for fused BR2 and P4/P5
+// (136 KiB covers A100 P4 Hexahedron fused BR2: 15 * (2 * 125 + 25) * 4 * 8 = 132,000 bytes;
+//  96 KiB covers sm_89 P3/P5 Hexahedron fused BR2: 69,120 / 74,880 bytes).
 consteval Usize getGradientBatchSharedMemoryBudget() {
 #if defined(SUBROSA_DG_GPU) && !defined(SUBROSA_DG_DEVELOP)
-  if constexpr (kDeviceMaxSharedMemoryBytes >= 104 * KiB) {
-    return 104 * KiB;
+  if constexpr (kDeviceMaxSharedMemoryBytes >= 136 * KiB) {
+    return 136 * KiB;
+  } else if constexpr (kDeviceMaxSharedMemoryBytes >= 96 * KiB) {
+    return 96 * KiB;
   } else if constexpr (kDeviceMaxSharedMemoryBytes >= 64 * KiB) {
     return 64 * KiB;
   } else {
@@ -82,6 +85,7 @@ consteval Usize getGradientBatchSharedMemoryBudget() {
 }
 
 inline constexpr Usize kGradientBatchSharedMemoryBudget{getGradientBatchSharedMemoryBudget()};
+inline constexpr Usize kSharedMemoryAlignmentHeadroomBytes{1024};
 
 static_assert(kDeviceMaxSharedMemoryBytes >= kElementBlockSharedMemoryBudget,
               "kDeviceMaxSharedMemoryBytes must be at least kElementBlockSharedMemoryBudget.");
@@ -105,6 +109,24 @@ template <int BasisFunctionNumber, int SharedRows = 0, int SharedCols = BasisFun
 using VolumeWorkGroup = ElementWorkGroup<getVolumeElementBlock<BasisFunctionNumber, SharedRows, SharedCols>(),
                                          (BasisFunctionNumber > 64) ? 64 : 32>;
 
+// Scale threads/element with N_p so SMEM-limited gradient blocks sustain 256 threads/block for N_p > 32 (16 warps/SM at
+// 2 blocks/SM on A100) and 512 threads/block for N_p > 64 (16 warps/SM at 1 block/SM on A100 at 64 regs/thread) with
+// zero extra shared memory.
+template <int BasisFunctionNumber>
+consteval int getGradientThreadPerElement() {
+  if constexpr (BasisFunctionNumber > 64) {
+    return 128;
+  } else if constexpr (BasisFunctionNumber > 32) {
+    return 64;
+  } else {
+    return 32;
+  }
+}
+
+template <int BasisFunctionNumber, int SharedRows = 0, int SharedCols = BasisFunctionNumber>
+using GradientWorkGroup = ElementWorkGroup<getVolumeElementBlock<BasisFunctionNumber, SharedRows, SharedCols>(),
+                                           getGradientThreadPerElement<BasisFunctionNumber>()>;
+
 template <int ConservedNumber, int Dimension, int Cols, int ElementBlock>
 consteval int getGradientBatchSize() {
   if constexpr (SharedMatrix<Real, ConservedNumber * Dimension, Cols, ElementBlock>::kBufferBytes <=
@@ -119,6 +141,12 @@ consteval int getGradientBatchSize() {
   } else {
     return 1;
   }
+}
+
+template <Usize BaseBytes, Usize StagingBytes, int MaxFaceQuadrature>
+[[nodiscard]] consteval bool canStageFaceInShared() {
+  return (MaxFaceQuadrature > 1) &&
+         (BaseBytes + StagingBytes + kSharedMemoryAlignmentHeadroomBytes <= kDeviceMaxSharedMemoryBytes);
 }
 
 template <int QuadratureNumber>

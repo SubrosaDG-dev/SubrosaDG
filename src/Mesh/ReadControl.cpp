@@ -19,6 +19,7 @@
 #include <Eigen/Geometry>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <unordered_map>
@@ -280,6 +281,10 @@ struct VolumeElementMesh : ElementMesh<VolumeElementTrait>,
   Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
                Eigen::Dynamic, 1>
       adjacency_normal_vector_;
+  // Per-face integer BR2 stabilization multiplier m_{E,f} (eta_{E,f} = kBR2StabilizationMultiplier * m_{E,f});
+  // populated only for hybrid NS BR2 element types whose face count is below the mesh maximum.
+  Eigen::Array<Eigen::Vector<std::uint8_t, VolumeElementTrait::kAdjacencyNumber>, Eigen::Dynamic, 1>
+      br2_face_multiplier_;
 
   Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>, Eigen::Dynamic,
                1>
@@ -324,6 +329,7 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
                 VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>
       jacobian_transpose_inverse_multiply_determinate_and_weight_;
   Device::FaceContiguousArray<Real, VolumeElementTrait, VolumeElementTrait::kDimension> adjacency_normal_vector_;
+  Device::Array<std::uint8_t, VolumeElementTrait::kAdjacencyNumber> br2_face_multiplier_;
 
   Device::Array<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber> node_coordinate_initial_;
   // Sized by rotate_number_ (indexed by element_index - static_number_).
@@ -347,6 +353,7 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
     Utils::transferToDevice(volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_,
                             this->jacobian_transpose_inverse_multiply_determinate_and_weight_);
     Utils::transferToDevice(volume_element_mesh.adjacency_normal_vector_, this->adjacency_normal_vector_);
+    Utils::transferToDevice(volume_element_mesh.br2_face_multiplier_, this->br2_face_multiplier_);
     Utils::transferToDevice(volume_element_mesh.node_coordinate_initial_, this->node_coordinate_initial_);
     Utils::transferToDevice(volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_initial_,
                             this->jacobian_transpose_inverse_multiply_determinate_and_weight_initial_);
@@ -828,6 +835,8 @@ struct Mesh : MeshData<SimulationControl> {
 
   inline void computeVolumeElementAdjacencyNormalVector();
 
+  inline void computeVolumeElementBR2FaceMultiplier();
+
   void initializeMesh(const std::filesystem::path& mesh_file_path) {
     gmsh::clear();
     gmsh::open(mesh_file_path);
@@ -881,6 +890,9 @@ struct Mesh : MeshData<SimulationControl> {
     }
     if constexpr (IsNS<SimulationControl::kEquationModel>) {
       this->computeVolumeElementAdjacencyNormalVector();
+      if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
+        this->computeVolumeElementBR2FaceMultiplier();
+      }
     }
   }
 };
