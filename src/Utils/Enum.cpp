@@ -18,8 +18,9 @@
 namespace SubrosaDG {
 
 enum class LayoutEnum : std::uint8_t {
-  Dense,
+  BlockedSoA,
   Strided,
+  Dense,
 };
 
 enum class CommandLineEnum : std::uint8_t {

@@ -1541,7 +1541,6 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
   const Isize boundary_number = this->boundary_number_;
   const Isize interior_number = this->interior_number_;
-  const Isize element_number = this->number_;
   const Device::ArrayView<const Isize> gmsh_physical_index_array = adjacency_element_mesh.gmsh_physical_index_.view();
   const Device::ArrayView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kQuadratureNumber>
       quadrature_node_coordinate_array = adjacency_element_mesh.quadrature_node_coordinate_.view();
@@ -1560,11 +1559,10 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::updateAd
       const Isize gmsh_physical_index = gmsh_physical_index_array(element_index);
       const Device::MatrixView<const Real, AdjacencyElementTrait::kDimension + 1,
                                AdjacencyElementTrait::kQuadratureNumber>
-          quadrature_node_coordinate = quadrature_node_coordinate_array.view(element_index, element_number);
+          quadrature_node_coordinate = quadrature_node_coordinate_array.view(element_index);
       const Device::MatrixView<Real, SimulationControl::kComputationalVariableNumber,
                                AdjacencyElementTrait::kQuadratureNumber>
-          boundary_dummy_right_computational_variable =
-              boundary_dummy_right_computational_variable_array.view(i, boundary_number);
+          boundary_dummy_right_computational_variable = boundary_dummy_right_computational_variable_array.view(i);
       Device::StaticVector<Real, SimulationControl::kDimension> coordinate;
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
         coordinate(m) = quadrature_node_coordinate(m, j);

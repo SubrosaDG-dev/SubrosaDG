@@ -435,7 +435,6 @@ struct AdjacencyParentGradientViewDevice<VolumeElementTrait, SimulationControl, 
 
 template <typename VolumeElementTrait, typename SimulationControl>
 struct AdjacencyInterfaceParentViewDevice : AdjacencyParentGradientViewDevice<VolumeElementTrait, SimulationControl> {
-  Isize number_{0};
   Device::ArrayView<const Real, SimulationControl::kConservedVariableNumber, VolumeElementTrait::kBasisFunctionNumber>
       variable_basis_function_coefficient_;
 
@@ -443,7 +442,6 @@ struct AdjacencyInterfaceParentViewDevice : AdjacencyParentGradientViewDevice<Vo
     const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>& volume_element_solver =
         solver.*SolverDevice<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
     AdjacencyInterfaceParentViewDevice view;
-    view.number_ = volume_element_solver.number_;
     view.variable_basis_function_coefficient_ = volume_element_solver.variable_basis_function_coefficient_.view();
     if constexpr (IsNS<SimulationControl::kEquationModel>) {
       if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR1) {

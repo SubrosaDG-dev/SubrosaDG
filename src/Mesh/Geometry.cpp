@@ -119,7 +119,6 @@ inline void VolumeElementMeshDevice<VolumeElementTrait>::rotateVolumeElementGeom
   constexpr Isize kMetricColumnNumber = kSpaceDimension * VolumeElementTrait::kQuadratureNumber;
   const Isize rotate_number = this->rotate_number_;
   const Isize static_number = this->static_number_;
-  const Isize element_number = this->number_;
   const bool has_adjacency_normal = !this->adjacency_normal_vector_initial_.empty();
   const Device::DenseMatrixView<const Real, kSpaceDimension, kSpaceDimension> rotation_matrix_view =
       rotation_matrix.view();
@@ -146,9 +145,9 @@ inline void VolumeElementMeshDevice<VolumeElementTrait>::rotateVolumeElementGeom
         }
       }
       const Device::MatrixView<const Real, kSpaceDimension, kMetricColumnNumber> jacobian_initial =
-          jacobian_initial_array.view(rotate_index, rotate_number);
+          jacobian_initial_array.view(rotate_index);
       const Device::MatrixView<Real, kSpaceDimension, kMetricColumnNumber> jacobian_current =
-          jacobian_current_array.view(element_index, element_number);
+          jacobian_current_array.view(element_index);
       for (Isize col = work_item.local_thread_; col < kMetricColumnNumber; col += WorkGroup::kThreadPerElement) {
         Device::StaticVector<Real, kSpaceDimension> initial_column;
         for (Isize n = 0; n < kSpaceDimension; n++) {
@@ -329,7 +328,6 @@ inline void AdjacencyElementMeshDevice<AdjacencyElementTrait>::rotateAdjacencyEl
   using WorkGroup = Device::AdjacencyWorkGroup<AdjacencyElementTrait::kQuadratureNumber>;
   constexpr Isize kSpaceDimension = AdjacencyElementTrait::kDimension + 1;
   const Isize rotate_number = this->rotate_number_;
-  const Isize element_number = this->number_;
   const AdjacencyRotateIndexViewDevice rotate_index_view = this->rotateIndexView();
   const Device::DenseVectorView<const Real, kSpaceDimension> rotation_center_view = rotation_center.view();
   const Device::DenseMatrixView<const Real, kSpaceDimension, kSpaceDimension> rotation_matrix_view =
@@ -359,14 +357,13 @@ inline void AdjacencyElementMeshDevice<AdjacencyElementTrait>::rotateAdjacencyEl
         }
       }
       const Device::MatrixView<const Real, kSpaceDimension, AdjacencyElementTrait::kQuadratureNumber>
-          quadrature_node_coordinate_initial =
-              quadrature_node_coordinate_initial_array.view(rotate_index, rotate_number);
+          quadrature_node_coordinate_initial = quadrature_node_coordinate_initial_array.view(rotate_index);
       const Device::MatrixView<Real, kSpaceDimension, AdjacencyElementTrait::kQuadratureNumber>
-          quadrature_node_coordinate = quadrature_node_coordinate_array.view(element_index, element_number);
+          quadrature_node_coordinate = quadrature_node_coordinate_array.view(element_index);
       const Device::MatrixView<const Real, kSpaceDimension, AdjacencyElementTrait::kQuadratureNumber>
-          normal_vector_initial = normal_vector_initial_array.view(rotate_index, rotate_number);
+          normal_vector_initial = normal_vector_initial_array.view(rotate_index);
       const Device::MatrixView<Real, kSpaceDimension, AdjacencyElementTrait::kQuadratureNumber> normal_vector =
-          normal_vector_array.view(element_index, element_number);
+          normal_vector_array.view(element_index);
       for (Isize j = work_item.local_thread_; j < AdjacencyElementTrait::kQuadratureNumber;
            j += WorkGroup::kThreadPerElement) {
         Device::StaticVector<Real, kSpaceDimension> initial_offset;

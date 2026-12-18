@@ -133,17 +133,29 @@ inline void transferToDevice(const Eigen::Array<Eigen::Matrix<Scalar, Rows, Cols
   if (array_device.empty()) {
     return;
   }
-  const auto size = static_cast<std::size_t>(array_host.size());
-  Scalar* array_span_host = sycl::malloc_host<Scalar>(size * static_cast<std::size_t>(Rows * Cols), queue);
-  tbb::parallel_for(
-      tbb::blocked_range<Isize>(0, static_cast<Isize>(size)), [&](const tbb::blocked_range<Isize>& range) -> void {
-        for (Isize i = range.begin(); i != range.end(); i++) {
-          Eigen::Map<Eigen::Matrix<Scalar, Rows, Cols>, Eigen::Unaligned, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>>
-              array_span_map(array_span_host + i, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(
-                                                      static_cast<Isize>(size) * Rows, static_cast<Isize>(size)));
-          array_span_map = array_host(i);
+  const Isize size = array_device.size();
+  const Isize block_count = (size + Device::kAoSoABlockSize - 1) / Device::kAoSoABlockSize;
+  Scalar* array_span_host = sycl::malloc_host<Scalar>(array_device.allocatedCount(), queue);
+  const Device::ArrayView<Scalar, Rows, Cols> array_view{array_span_host};
+  tbb::parallel_for(tbb::blocked_range<Isize>(0, block_count), [&](const tbb::blocked_range<Isize>& range) -> void {
+    for (Isize block = range.begin(); block != range.end(); block++) {
+      const Isize base = block * Device::kAoSoABlockSize;
+      for (Isize lane = 0; lane < Device::kAoSoABlockSize; lane++) {
+        const Isize element = base + lane;
+        const Device::MatrixView<Scalar, Rows, Cols> dst = array_view.view(element);
+        if (element < size) {
+          const Eigen::Matrix<Scalar, Rows, Cols>& src = array_host(element);
+          for (Isize col = 0; col < Cols; col++) {
+            for (Isize row = 0; row < Rows; row++) {
+              dst(row, col) = src(row, col);
+            }
+          }
+        } else {
+          dst.setZero();
         }
-      });
+      }
+    }
+  });
   queue.memcpy(array_device.data(), array_span_host, array_device.byteSize()).wait();
   sycl::free(array_span_host, queue);
 }
@@ -206,18 +218,21 @@ inline void transferToHost(const Device::Array<Scalar, Rows, Cols>& array_device
   if (array_device.empty()) {
     return;
   }
-  const auto size = static_cast<std::size_t>(array_host.size());
-  Scalar* array_span_host = sycl::malloc_host<Scalar>(size * static_cast<std::size_t>(Rows * Cols), queue);
+  const Isize size = static_cast<Isize>(array_host.size());
+  Scalar* array_span_host = sycl::malloc_host<Scalar>(array_device.allocatedCount(), queue);
   queue.memcpy(array_span_host, array_device.data(), array_device.byteSize()).wait();
-  tbb::parallel_for(
-      tbb::blocked_range<Isize>(0, static_cast<Isize>(size)), [&](const tbb::blocked_range<Isize>& range) -> void {
-        for (Isize i = range.begin(); i != range.end(); i++) {
-          Eigen::Map<Eigen::Matrix<Scalar, Rows, Cols>, Eigen::Unaligned, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>>
-              array_span_map(array_span_host + i, Eigen::Stride<Eigen::Dynamic, Eigen::Dynamic>(
-                                                      static_cast<Isize>(size) * Rows, static_cast<Isize>(size)));
-          array_host(i) = array_span_map;
+  const Device::ArrayView<const Scalar, Rows, Cols> array_view{array_span_host};
+  tbb::parallel_for(tbb::blocked_range<Isize>(0, size), [&](const tbb::blocked_range<Isize>& range) -> void {
+    for (Isize i = range.begin(); i != range.end(); i++) {
+      const Device::MatrixView<const Scalar, Rows, Cols> src = array_view.view(i);
+      Eigen::Matrix<Scalar, Rows, Cols>& dst = array_host(i);
+      for (Isize col = 0; col < Cols; col++) {
+        for (Isize row = 0; row < Rows; row++) {
+          dst(row, col) = src(row, col);
         }
-      });
+      }
+    }
+  });
   sycl::free(array_span_host, queue);
 }
 

@@ -92,22 +92,19 @@ static_assert(kDeviceMaxSharedMemoryBytes >= kElementBlockSharedMemoryBudget,
 static_assert(kGradientBatchSharedMemoryBudget <= kDeviceMaxSharedMemoryBytes,
               "kGradientBatchSharedMemoryBudget exceeds kDeviceMaxSharedMemoryBytes.");
 
-template <int BasisFunctionNumber, int SharedRows = 0, int SharedCols = BasisFunctionNumber>
-consteval int getVolumeElementBlock() {
-  if constexpr (SharedRows > 0 && BasisFunctionNumber <= 64) {
-    if constexpr (SharedMatrix<Real, SharedRows, SharedCols, 8>::kBufferBytes <= kElementBlockSharedMemoryBudget) {
-      return 8;
-    } else {
-      return 4;
-    }
+// Align all volume work-groups to AoSoA kAoSoABlockSize = 4 so no warp splits across two AoSoA blocks; scale
+// threads/element to 64 for N_p > 32 shared-memory volume kernels to keep 256 threads/block at half the shared memory.
+template <int BasisFunctionNumber, int SharedRows = 0>
+consteval int getVolumeThreadPerElement() {
+  if constexpr (BasisFunctionNumber > 64 || (SharedRows > 0 && BasisFunctionNumber > 32)) {
+    return 64;
   } else {
-    return 4;
+    return 32;
   }
 }
 
 template <int BasisFunctionNumber, int SharedRows = 0, int SharedCols = BasisFunctionNumber>
-using VolumeWorkGroup = ElementWorkGroup<getVolumeElementBlock<BasisFunctionNumber, SharedRows, SharedCols>(),
-                                         (BasisFunctionNumber > 64) ? 64 : 32>;
+using VolumeWorkGroup = ElementWorkGroup<kAoSoABlockSize, getVolumeThreadPerElement<BasisFunctionNumber, SharedRows>()>;
 
 // Scale threads/element with N_p so SMEM-limited gradient blocks sustain 256 threads/block for N_p > 32 (16 warps/SM at
 // 2 blocks/SM on A100) and 512 threads/block for N_p > 64 (16 warps/SM at 1 block/SM on A100 at 64 regs/thread) with
@@ -124,8 +121,7 @@ consteval int getGradientThreadPerElement() {
 }
 
 template <int BasisFunctionNumber, int SharedRows = 0, int SharedCols = BasisFunctionNumber>
-using GradientWorkGroup = ElementWorkGroup<getVolumeElementBlock<BasisFunctionNumber, SharedRows, SharedCols>(),
-                                           getGradientThreadPerElement<BasisFunctionNumber>()>;
+using GradientWorkGroup = ElementWorkGroup<kAoSoABlockSize, getGradientThreadPerElement<BasisFunctionNumber>()>;
 
 template <int ConservedNumber, int Dimension, int Cols, int ElementBlock>
 consteval int getGradientBatchSize() {

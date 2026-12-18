@@ -521,7 +521,6 @@ struct AdjacencyRotateIndexViewDevice {
 
 template <typename AdjacencyElementTrait>
 struct AdjacencyInterfaceLookupViewDevice {
-  Isize number_{0};
   Isize interior_number_{0};
   Isize boundary_number_{0};
   Isize interface_number_{0};
@@ -636,7 +635,6 @@ struct AdjacencyElementMeshDevice : ElementMeshDevice<AdjacencyElementTrait>,
 
   [[nodiscard]] AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait> interfaceLookupView() const {
     return AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>{
-        .number_ = this->number_,
         .interior_number_ = this->interior_number_,
         .boundary_number_ = this->boundary_number_,
         .interface_number_ = this->interface_number_,

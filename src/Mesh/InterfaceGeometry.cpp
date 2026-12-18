@@ -1119,7 +1119,7 @@ AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::computeAdjacencyEleme
     const Device::StaticVector<Real, AdjacencyElementTrait::kDimension + 1>& global_coordinate,
     Device::StaticVector<Real, AdjacencyElementTrait::kDimension>& local_coordinate, const Isize element_index) const {
   const Device::MatrixView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
-      node_coordinate = this->node_coordinate_.view(element_index, this->number_);
+      node_coordinate = this->node_coordinate_.view(element_index);
   if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
     return InterfaceInverseMapDevice<AdjacencyElementTrait>::computeLocalCoordinate(
         node_coordinate, global_coordinate, this->lagrange_tensor_index_, local_coordinate);
@@ -1201,7 +1201,7 @@ inline void AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::resolveAd
     const Isize candidate_local_index = interface_element_index - interface_begin_index;
     if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
       const Device::VectorView<const Real, AdjacencyElementTrait::kDimension + 1> center_node_coordinate =
-          this->center_node_coordinate_.view(candidate_local_index, 2 * this->interface_number_);
+          this->center_node_coordinate_.view(candidate_local_index);
       for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
         distance_squared += (center_node_coordinate(m) - selection_coordinate(m)) *
                             (center_node_coordinate(m) - selection_coordinate(m));
@@ -1215,13 +1215,13 @@ inline void AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::resolveAd
       const Device::MatrixView<const Real, AdjacencyElementTrait::kDimension + 1,
                                AdjacencyElementTrait::kBasicNodeNumber>
           basic_node_coordinate = this->node_coordinate_initial_.slice(
-              interface_element_index, this->number_, Device::Slice<AdjacencyElementTrait::kDimension + 1>::all(),
+              interface_element_index, Device::Slice<AdjacencyElementTrait::kDimension + 1>::all(),
               Device::Slice<AdjacencyElementTrait::kBasicNodeNumber>::seqN(0));
       const Device::VectorView<const Real, AdjacencyElementTrait::kDimension + 1> vertical_vector =
-          this->vertical_vector_.view(candidate_local_index, 2 * this->interface_number_);
+          this->vertical_vector_.view(candidate_local_index);
       const Device::MatrixView<const Real, AdjacencyElementTrait::kDimension + 1,
                                AdjacencyElementTrait::kAdjacencyNumber>
-          edge_normal_vector = this->edge_normal_vector_.view(candidate_local_index, 2 * this->interface_number_);
+          edge_normal_vector = this->edge_normal_vector_.view(candidate_local_index);
       Real height = 0.0_r;
       for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
         height += vertical_vector(m) * (selection_coordinate(m) - basic_node_coordinate(m, 0));
@@ -1282,7 +1282,7 @@ inline void AdjacencyInterfaceLookupViewDevice<AdjacencyElementTrait>::resolveAd
       Lagrange<AdjacencyElementTrait::kPolynomialOrder>::value(candidate_local_coordinate(1), basis_eta);
     }
     const Device::MatrixView<const Real, AdjacencyElementTrait::kDimension + 1, AdjacencyElementTrait::kAllNodeNumber>
-        node_coordinate = this->node_coordinate_.view(candidate, this->number_);
+        node_coordinate = this->node_coordinate_.view(candidate);
     Real distance_squared = 0.0_r;
     for (Isize m = 0; m < AdjacencyElementTrait::kDimension + 1; m++) {
       Real projected_coordinate = 0.0_r;

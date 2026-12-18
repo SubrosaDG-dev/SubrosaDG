@@ -442,14 +442,14 @@ struct VolumeElementVariableDevice {
       const Device::ArrayView<const Real, SimulationControl::kConservedVariableNumber,
                               VolumeElementTrait::kBasisFunctionNumber>
           variable_basis_function_coefficient_array,
-      const Isize element_number,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& quadrature_node_conserved_variable,
       const Isize element_index, const Isize quadrature_sequence) {
     const Device::MatrixView<const Real, SimulationControl::kConservedVariableNumber,
                              VolumeElementTrait::kBasisFunctionNumber>
-        variable_basis_function_coefficient =
-            variable_basis_function_coefficient_array.view(element_index, element_number);
+        variable_basis_function_coefficient = variable_basis_function_coefficient_array.view(element_index);
     quadrature_node_conserved_variable.setZero();
+    // Prevent aggressive full unrolling on moderate N_p (e.g., P3 Tet N_p=20) under compile-time BlockedSoA strides.
+#pragma clang loop unroll(disable)
     for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
       const Real basis_value = nodal_basis_function(quadrature_sequence, n);
 #pragma unroll
@@ -465,13 +465,12 @@ struct VolumeElementVariableDevice {
           nodal_basis_function,
       const Device::ArrayView<const Real, SimulationControl::kDimension, VolumeElementTrait::kAllNodeNumber>
           variable_rotation_velocity_coefficient_array,
-      const Isize element_number,
       Device::StaticVector<Real, SimulationControl::kDimension>& quadrature_node_rotation_velocity,
       const Isize element_index, const Isize quadrature_sequence) {
     const Device::MatrixView<const Real, SimulationControl::kDimension, VolumeElementTrait::kAllNodeNumber>
-        variable_rotation_velocity_coefficient =
-            variable_rotation_velocity_coefficient_array.view(element_index, element_number);
+        variable_rotation_velocity_coefficient = variable_rotation_velocity_coefficient_array.view(element_index);
     quadrature_node_rotation_velocity.setZero();
+#pragma clang loop unroll(disable)
     for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
       const Real basis_value = nodal_basis_function(quadrature_sequence, n);
 #pragma unroll
@@ -599,7 +598,7 @@ struct AdjacencyElementVariableDevice {
             const Device::MatrixView<const Real, SimulationControl::kConservedVariableNumber,
                                      VolumeElementTrait::kBasisFunctionNumber>
                 variable_basis_function_coefficient =
-                    parent_view.variable_basis_function_coefficient_.view(parent.index_, parent_view.number_);
+                    parent_view.variable_basis_function_coefficient_.view(parent.index_);
             loadVolumeFaceNodesToShared<AdjacencyElementTrait, VolumeElementTrait>(
                 variable_basis_function_coefficient, work_item, parent.adjacency_sequence_, shared_conserved);
           });
@@ -634,7 +633,7 @@ struct AdjacencyElementVariableDevice {
               const AdjacencyFluxParentViewDevice<VolumeElementTrait, SimulationControl>& parent_view) -> void {
             const Device::MatrixView<const Real, SimulationControl::kDimension, VolumeElementTrait::kAllNodeNumber>
                 variable_rotation_velocity_coefficient =
-                    parent_view.variable_rotation_velocity_coefficient_.view(parent.index_, parent_view.number_);
+                    parent_view.variable_rotation_velocity_coefficient_.view(parent.index_);
             loadVolumeFaceNodesToShared<AdjacencyElementTrait, VolumeElementTrait>(
                 variable_rotation_velocity_coefficient, work_item, parent.adjacency_sequence_, shared_velocity);
           });
@@ -910,7 +909,6 @@ struct VolumeElementVariableGradientDevice {
       const Device::ArrayView<const Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                               VolumeElementTrait::kBasisFunctionNumber>
           variable_gradient_basis_function_coefficient_array,
-      const Isize element_number,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension>&
           quadrature_node_conserved_variable_gradient,
       const Isize element_index, const Isize quadrature_sequence) {
@@ -918,7 +916,7 @@ struct VolumeElementVariableGradientDevice {
     const Device::MatrixView<const Real, SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                              VolumeElementTrait::kBasisFunctionNumber>
         variable_gradient_basis_function_coefficient =
-            variable_gradient_basis_function_coefficient_array.view(element_index, element_number);
+            variable_gradient_basis_function_coefficient_array.view(element_index);
     for (Isize n = 0; n < VolumeElementTrait::kBasisFunctionNumber; n++) {
       const Real basis_value = nodal_basis_function(quadrature_sequence, n);
 #pragma unroll
@@ -988,8 +986,7 @@ struct AdjacencyElementVariableGradientDevice {
                                        SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                                        VolumeElementTrait::kBasisFunctionNumber>
                   variable_gradient_basis_function_coefficient =
-                      parent_view.variable_gradient_basis_function_coefficient_.view(parent.index_,
-                                                                                     parent_view.number_);
+                      parent_view.variable_gradient_basis_function_coefficient_.view(parent.index_);
               loadVolumeFaceNodesToShared<AdjacencyElementTrait, VolumeElementTrait>(
                   variable_gradient_basis_function_coefficient, work_item, parent.adjacency_sequence_, shared_gradient);
             } else if constexpr (ViscousFluxType == ViscousFluxEnum::BR2) {
@@ -999,8 +996,7 @@ struct AdjacencyElementVariableGradientDevice {
                                        SimulationControl::kConservedVariableNumber * SimulationControl::kDimension,
                                        VolumeElementTrait::kAllAdjacencyNodeNumber>
                   variable_interface_gradient_basis_function_coefficient =
-                      parent_view.variable_interface_gradient_basis_function_coefficient_.view(parent.index_,
-                                                                                               parent_view.number_);
+                      parent_view.variable_interface_gradient_basis_function_coefficient_.view(parent.index_);
               constexpr Isize kTotalCount = SimulationControl::kConservedVariableNumber *
                                             SimulationControl::kDimension * AdjacencyElementTrait::kBasisFunctionNumber;
               for (Isize index = work_item.local_thread_; index < kTotalCount; index += ThreadPerElement) {

@@ -37,7 +37,9 @@ struct Slice {
   [[nodiscard]] constexpr Isize index(const Isize offset) const { return this->start_ + offset; }
 };
 
-template <typename ScalarType, int RowCount, int ColCount = 1, LayoutEnum Layout = LayoutEnum::Strided>
+inline constexpr int kAoSoABlockSize{4};
+
+template <typename ScalarType, int RowCount, int ColCount = 1, LayoutEnum Layout = LayoutEnum::BlockedSoA>
 struct MatrixView;
 
 template <typename ScalarType, int RowCount, int ColCount>
@@ -114,6 +116,81 @@ struct MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Dense> {
 };
 
 template <typename ScalarType, int RowCount, int ColCount>
+struct MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::BlockedSoA> {
+  using Scalar = std::remove_const_t<ScalarType>;
+  static constexpr int kRows = RowCount;
+  static constexpr int kCols = ColCount;
+  static constexpr Isize kInnerStride = kAoSoABlockSize;
+  static constexpr Isize kOuterStride = kRows * kAoSoABlockSize;
+  static constexpr LayoutEnum kLayout = LayoutEnum::BlockedSoA;
+  static constexpr bool kIsConst = std::is_const_v<ScalarType>;
+
+  ScalarType* data_{nullptr};
+
+  constexpr MatrixView() = default;
+
+  constexpr explicit MatrixView(ScalarType* data) noexcept : data_(data) {}
+
+  // Allow mutable BlockedSoA -> const BlockedSoA implicit conversion.
+  template <typename OtherScalar>
+    requires(kIsConst && std::is_same_v<OtherScalar, Scalar>)
+  constexpr MatrixView(const MatrixView<OtherScalar, RowCount, ColCount, LayoutEnum::BlockedSoA>& other) noexcept
+      : data_(other.data_) {}
+
+  [[nodiscard]] constexpr ScalarType* data() const { return this->data_; }
+
+  [[nodiscard]] constexpr Isize rows() const { return kRows; }
+
+  [[nodiscard]] constexpr Isize cols() const { return kCols; }
+
+  [[nodiscard]] constexpr ScalarType& operator()(const Isize row, const Isize col = 0) const {
+    return this->data_[(row + col * kRows) * kAoSoABlockSize];
+  }
+
+  void setZero() const
+    requires(!kIsConst)
+  {
+    for (Isize col = 0; col < kCols; col++) {
+      for (Isize row = 0; row < kRows; row++) {
+        (*this)(row, col) = Scalar(0);
+      }
+    }
+  }
+
+  [[nodiscard]] Scalar squaredNorm() const {
+    Scalar result = Scalar(0);
+    for (Isize col = 0; col < kCols; col++) {
+      for (Isize row = 0; row < kRows; row++) {
+        const Scalar value = (*this)(row, col);
+        result += value * value;
+      }
+    }
+    return result;
+  }
+
+  template <int SliceRows, int SliceCols = 1>
+  [[nodiscard]] constexpr MatrixView<ScalarType, SliceRows, SliceCols,
+                                     (SliceCols == 1 || SliceRows == kRows) ? LayoutEnum::BlockedSoA
+                                                                            : LayoutEnum::Strided>
+  slice(const Slice<SliceRows> row_slice = Slice<SliceRows>::all(),
+        const Slice<SliceCols> col_slice = Slice<SliceCols>::all()) const {
+    static_assert(SliceRows <= kRows && SliceCols <= kCols, "Slice exceeds MatrixView dimensions.");
+    ScalarType* sliced_data = this->data_ + (row_slice.start_ + col_slice.start_ * kRows) * kAoSoABlockSize;
+    if constexpr (SliceCols == 1 || SliceRows == kRows) {
+      return MatrixView<ScalarType, SliceRows, SliceCols, LayoutEnum::BlockedSoA>{sliced_data};
+    } else {
+      return MatrixView<ScalarType, SliceRows, SliceCols, LayoutEnum::Strided>{sliced_data, kOuterStride, kInnerStride};
+    }
+  }
+
+  template <int NewRows, int NewCols = 1>
+  [[nodiscard]] constexpr MatrixView<ScalarType, NewRows, NewCols, LayoutEnum::BlockedSoA> reshaped() const {
+    static_assert(NewRows * NewCols == kRows * kCols, "Reshaped MatrixView must preserve element count.");
+    return MatrixView<ScalarType, NewRows, NewCols, LayoutEnum::BlockedSoA>{this->data_};
+  }
+};
+
+template <typename ScalarType, int RowCount, int ColCount>
 struct MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Strided> {
   using Scalar = std::remove_const_t<ScalarType>;
   static constexpr int kRows = RowCount;
@@ -134,6 +211,11 @@ struct MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Strided> {
     requires(std::is_same_v<std::remove_const_t<OtherScalar>, Scalar> && (kIsConst || !std::is_const_v<OtherScalar>))
   constexpr MatrixView(const MatrixView<OtherScalar, RowCount, ColCount, LayoutEnum::Dense>& other) noexcept
       : data_(other.data_) {}
+
+  template <typename OtherScalar>
+    requires(std::is_same_v<std::remove_const_t<OtherScalar>, Scalar> && (kIsConst || !std::is_const_v<OtherScalar>))
+  constexpr MatrixView(const MatrixView<OtherScalar, RowCount, ColCount, LayoutEnum::BlockedSoA>& other) noexcept
+      : data_(other.data_), outer_stride_(kRows * kAoSoABlockSize), inner_stride_(kAoSoABlockSize) {}
 
   template <typename OtherScalar>
     requires(kIsConst && std::is_same_v<OtherScalar, Scalar>)
@@ -190,7 +272,7 @@ struct MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Strided> {
   }
 };
 
-template <typename ScalarType, int RowCount, LayoutEnum Layout = LayoutEnum::Strided>
+template <typename ScalarType, int RowCount, LayoutEnum Layout = LayoutEnum::BlockedSoA>
 using VectorView = MatrixView<ScalarType, RowCount, 1, Layout>;
 
 template <typename ScalarType, int RowCount, int ColCount>
@@ -237,24 +319,33 @@ struct ArrayView {
     return this->data_[index];
   }
 
-  [[nodiscard]] constexpr MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Strided> view(
-      const Isize batch_index, const Isize batch_size) const
+  [[nodiscard]] constexpr ScalarType* elementData(const Isize batch_index) const
     requires(!kIsScalar)
   {
-    return MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::Strided>{this->data_ + batch_index,
-                                                                           batch_size * kRows, batch_size};
+    constexpr std::size_t kBlockStride =
+        static_cast<std::size_t>(kAoSoABlockSize) * static_cast<std::size_t>(kRows) * static_cast<std::size_t>(kCols);
+    const Usize unsigned_index = static_cast<Usize>(batch_index);
+    const Usize block = unsigned_index / static_cast<Usize>(kAoSoABlockSize);
+    const Usize lane = unsigned_index % static_cast<Usize>(kAoSoABlockSize);
+    return this->data_ + static_cast<std::size_t>(block) * kBlockStride + static_cast<std::size_t>(lane);
+  }
+
+  [[nodiscard]] constexpr MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::BlockedSoA> view(
+      const Isize batch_index) const
+    requires(!kIsScalar)
+  {
+    return MatrixView<ScalarType, RowCount, ColCount, LayoutEnum::BlockedSoA>{this->elementData(batch_index)};
   }
 
   template <int SliceRows, int SliceCols = 1>
-  [[nodiscard]] constexpr MatrixView<ScalarType, SliceRows, SliceCols, LayoutEnum::Strided> slice(
-      const Isize batch_index, const Isize batch_size, const Slice<SliceRows> row_slice = Slice<SliceRows>::all(),
-      const Slice<SliceCols> col_slice = Slice<SliceCols>::all()) const
+  [[nodiscard]] constexpr MatrixView<ScalarType, SliceRows, SliceCols,
+                                     (SliceCols == 1 || SliceRows == kRows) ? LayoutEnum::BlockedSoA
+                                                                            : LayoutEnum::Strided>
+  slice(const Isize batch_index, const Slice<SliceRows> row_slice = Slice<SliceRows>::all(),
+        const Slice<SliceCols> col_slice = Slice<SliceCols>::all()) const
     requires(!kIsScalar)
   {
-    static_assert(SliceRows <= kRows && SliceCols <= kCols, "Slice exceeds ArrayView matrix dimensions.");
-    return MatrixView<ScalarType, SliceRows, SliceCols, LayoutEnum::Strided>{
-        this->data_ + batch_index + (row_slice.start_ + col_slice.start_ * kRows) * batch_size, batch_size * kRows,
-        batch_size};
+    return this->view(batch_index).template slice<SliceRows, SliceCols>(row_slice, col_slice);
   }
 };
 
@@ -373,7 +464,7 @@ struct UsmBuffer {
   using Scalar = ScalarType;
 
   ScalarType* data_{nullptr};
-  Usize count_{0};
+  std::size_t count_{0};
 
   UsmBuffer() = default;
 
@@ -400,7 +491,7 @@ struct UsmBuffer {
     }
   }
 
-  void allocate(const Usize count) {
+  void allocate(const std::size_t count) {
     if (count == this->count_) {
       return;
     }
@@ -424,7 +515,7 @@ struct UsmBuffer {
 
   [[nodiscard]] const ScalarType* data() const { return this->data_; }
 
-  [[nodiscard]] Usize count() const { return this->count_; }
+  [[nodiscard]] std::size_t count() const { return this->count_; }
 
   [[nodiscard]] bool empty() const { return this->count_ == 0; }
 };
@@ -449,13 +540,15 @@ struct Matrix {
 
   ~Matrix() = default;
 
-  void allocate() { this->buffer_.allocate(static_cast<Usize>(kRows * kCols)); }
+  void allocate() { this->buffer_.allocate(static_cast<std::size_t>(kRows) * static_cast<std::size_t>(kCols)); }
 
   void reset() { this->buffer_.reset(); }
 
   [[nodiscard]] bool empty() const { return this->buffer_.empty(); }
 
-  [[nodiscard]] static constexpr Usize byteSize() { return static_cast<Usize>(kRows * kCols * sizeof(ScalarType)); }
+  [[nodiscard]] static constexpr std::size_t byteSize() {
+    return static_cast<std::size_t>(kRows) * static_cast<std::size_t>(kCols) * sizeof(ScalarType);
+  }
 
   [[nodiscard]] ScalarType* data() { return this->buffer_.data(); }
 
@@ -523,10 +616,16 @@ struct Array {
 
   void resize(const Isize size) {
     this->size_ = (size > 0) ? size : 0;
-    const Usize element_count =
-        kIsScalar ? static_cast<Usize>(this->size_)
-                  : static_cast<Usize>(this->size_) * static_cast<Usize>(kRows) * static_cast<Usize>(kCols);
-    this->buffer_.allocate(element_count);
+    if constexpr (kIsScalar) {
+      this->buffer_.allocate(static_cast<std::size_t>(this->size_));
+    } else {
+      const std::size_t padded_size =
+          ((static_cast<std::size_t>(this->size_) + static_cast<std::size_t>(kAoSoABlockSize - 1)) /
+           static_cast<std::size_t>(kAoSoABlockSize)) *
+          static_cast<std::size_t>(kAoSoABlockSize);
+      const std::size_t element_count = padded_size * static_cast<std::size_t>(kRows) * static_cast<std::size_t>(kCols);
+      this->buffer_.allocate(element_count);
+    }
   }
 
   void reset() {
@@ -538,7 +637,9 @@ struct Array {
 
   [[nodiscard]] bool empty() const { return this->size_ == 0; }
 
-  [[nodiscard]] Usize byteSize() const { return this->buffer_.count() * sizeof(ScalarType); }
+  [[nodiscard]] std::size_t allocatedCount() const { return this->buffer_.count(); }
+
+  [[nodiscard]] std::size_t byteSize() const { return this->buffer_.count() * sizeof(ScalarType); }
 
   [[nodiscard]] ScalarType* data() { return this->buffer_.data(); }
 
@@ -804,7 +905,8 @@ struct FaceContiguousArray {
 
   void resize(const Isize size) {
     this->size_ = (size > 0) ? size : 0;
-    const Usize element_count = static_cast<Usize>(this->size_) * static_cast<Usize>(Layout::kElementStride);
+    const std::size_t element_count =
+        static_cast<std::size_t>(this->size_) * static_cast<std::size_t>(Layout::kElementStride);
     this->buffer_.allocate(element_count);
   }
 
@@ -817,7 +919,7 @@ struct FaceContiguousArray {
 
   [[nodiscard]] bool empty() const { return this->size_ == 0; }
 
-  [[nodiscard]] Usize byteSize() const { return this->buffer_.count() * sizeof(ScalarType); }
+  [[nodiscard]] std::size_t byteSize() const { return this->buffer_.count() * sizeof(ScalarType); }
 
   [[nodiscard]] ScalarType* data() { return this->buffer_.data(); }
 
