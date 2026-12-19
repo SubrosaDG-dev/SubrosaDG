@@ -93,13 +93,13 @@ struct MeshPhysical {
       this->information_[static_cast<Usize>(i)].name_ = name;
       std::vector<int> entity_tags;
       gmsh::model::getEntitiesForPhysicalGroup(physical_dimension, physical_tag, entity_tags);
-      for (const auto entity_tag : entity_tags) {
+      for (const int entity_tag : entity_tags) {
         std::vector<int> element_types;
         std::vector<std::vector<std::size_t>> element_tags;
         std::vector<std::vector<std::size_t>> node_tags;
         gmsh::model::mesh::getElements(element_types, element_tags, node_tags, physical_dimension, entity_tag);
         for (Usize j = 0; j < element_types.size(); j++) {
-          for (const auto element_tag : element_tags[j]) {
+          for (const std::size_t element_tag : element_tags[j]) {
             this->gmsh_tag_to_element_physical_information_[static_cast<Isize>(element_tag)].gmsh_physical_index_ =
                 physical_tag;
           }
@@ -237,7 +237,6 @@ struct AdjacencyElementInterfaceCandidateCache {
 template <typename ElementTrait>
 struct ElementMesh {
   Isize number_{0};
-  Eigen::Array<Isize, Eigen::Dynamic, 1> gmsh_tag_;
   Eigen::Array<Eigen::Vector<Real, ElementTrait::kQuadratureNumber>, Eigen::Dynamic, 1>
       jacobian_determinant_multiply_weight_;
 };
@@ -276,7 +275,7 @@ struct VolumeElementMesh : ElementMesh<VolumeElementTrait>,
   Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension,
                              VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>,
                Eigen::Dynamic, 1>
-      jacobian_transpose_inverse_multiply_determinate_and_weight_;
+      jacobian_transpose_inverse_multiply_determinant_and_weight_;
   // Outward unit normals at all face quadrature points; populated only for NS meshes (empty for Euler).
   Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
                Eigen::Dynamic, 1>
@@ -286,14 +285,14 @@ struct VolumeElementMesh : ElementMesh<VolumeElementTrait>,
   Eigen::Array<Eigen::Vector<std::uint8_t, VolumeElementTrait::kAdjacencyNumber>, Eigen::Dynamic, 1>
       br2_face_multiplier_;
 
+  // Sized by rotate_number_ (indexed by element_index - static_number_).
   Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>, Eigen::Dynamic,
                1>
       node_coordinate_initial_;
-  // Sized by rotate_number_ (indexed by element_index - static_number_).
   Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension,
                              VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>,
                Eigen::Dynamic, 1>
-      jacobian_transpose_inverse_multiply_determinate_and_weight_initial_;
+      jacobian_transpose_inverse_multiply_determinant_and_weight_initial_;
   Eigen::Array<Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllAdjacencyQuadratureNumber>,
                Eigen::Dynamic, 1>
       adjacency_normal_vector_initial_;
@@ -311,6 +310,7 @@ struct VolumeElementMesh : ElementMesh<VolumeElementTrait>,
 
   inline void computeVolumeElementJacobian();
 
+  template <bool HasAdjacencyNormal>
   inline void rotateVolumeElementGeometry(
       const Eigen::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension>& rotation_matrix);
 
@@ -327,18 +327,19 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
       local_mass_matrix_inverse_;
   Device::Array<Real, VolumeElementTrait::kDimension,
                 VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>
-      jacobian_transpose_inverse_multiply_determinate_and_weight_;
+      jacobian_transpose_inverse_multiply_determinant_and_weight_;
   Device::FaceContiguousArray<Real, VolumeElementTrait, VolumeElementTrait::kDimension> adjacency_normal_vector_;
   Device::Array<std::uint8_t, VolumeElementTrait::kAdjacencyNumber> br2_face_multiplier_;
 
-  Device::Array<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber> node_coordinate_initial_;
   // Sized by rotate_number_ (indexed by element_index - static_number_).
+  Device::Array<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber> node_coordinate_initial_;
   Device::Array<Real, VolumeElementTrait::kDimension,
                 VolumeElementTrait::kDimension * VolumeElementTrait::kQuadratureNumber>
-      jacobian_transpose_inverse_multiply_determinate_and_weight_initial_;
+      jacobian_transpose_inverse_multiply_determinant_and_weight_initial_;
   Device::FaceContiguousArray<Real, VolumeElementTrait, VolumeElementTrait::kDimension>
       adjacency_normal_vector_initial_;
 
+  template <bool HasAdjacencyNormal>
   inline void rotateVolumeElementGeometry(
       const Device::Matrix<Real, VolumeElementTrait::kDimension, VolumeElementTrait::kDimension>& rotation_matrix);
 
@@ -350,13 +351,13 @@ struct VolumeElementMeshDevice : ElementMeshDevice<VolumeElementTrait>,
     this->VolumeElementBasisFunctionDevice<VolumeElementTrait>::transferVolumeElementBasisFunctionToDevice(
         static_cast<const VolumeElementBasisFunction<VolumeElementTrait>&>(volume_element_mesh));
     Utils::transferToDevice(volume_element_mesh.local_mass_matrix_inverse_, this->local_mass_matrix_inverse_);
-    Utils::transferToDevice(volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_,
-                            this->jacobian_transpose_inverse_multiply_determinate_and_weight_);
+    Utils::transferToDevice(volume_element_mesh.jacobian_transpose_inverse_multiply_determinant_and_weight_,
+                            this->jacobian_transpose_inverse_multiply_determinant_and_weight_);
     Utils::transferToDevice(volume_element_mesh.adjacency_normal_vector_, this->adjacency_normal_vector_);
     Utils::transferToDevice(volume_element_mesh.br2_face_multiplier_, this->br2_face_multiplier_);
     Utils::transferToDevice(volume_element_mesh.node_coordinate_initial_, this->node_coordinate_initial_);
-    Utils::transferToDevice(volume_element_mesh.jacobian_transpose_inverse_multiply_determinate_and_weight_initial_,
-                            this->jacobian_transpose_inverse_multiply_determinate_and_weight_initial_);
+    Utils::transferToDevice(volume_element_mesh.jacobian_transpose_inverse_multiply_determinant_and_weight_initial_,
+                            this->jacobian_transpose_inverse_multiply_determinant_and_weight_initial_);
     Utils::transferToDevice(volume_element_mesh.adjacency_normal_vector_initial_,
                             this->adjacency_normal_vector_initial_);
   }
@@ -774,46 +775,40 @@ template <typename SimulationControl>
 struct Mesh : MeshData<SimulationControl> {
   template <typename VolumeElementTrait>
   static VolumeElementMesh<VolumeElementTrait> Mesh::* getVolumeElement() {
-    if constexpr (SimulationControl::kDimension == 1) {
-      if constexpr (VolumeElementTrait::kElementType == ElementEnum::Line) {
-        return &Mesh::line_;
-      }
-    } else if constexpr (SimulationControl::kDimension == 2) {
-      if constexpr (VolumeElementTrait::kElementType == ElementEnum::Triangle) {
-        return &Mesh::triangle_;
-      } else if constexpr (VolumeElementTrait::kElementType == ElementEnum::Quadrangle) {
-        return &Mesh::quadrangle_;
-      }
-    } else if constexpr (SimulationControl::kDimension == 3) {
-      if constexpr (VolumeElementTrait::kElementType == ElementEnum::Tetrahedron) {
-        return &Mesh::tetrahedron_;
-      } else if constexpr (VolumeElementTrait::kElementType == ElementEnum::Pyramid) {
-        return &Mesh::pyramid_;
-      } else if constexpr (VolumeElementTrait::kElementType == ElementEnum::Hexahedron) {
-        return &Mesh::hexahedron_;
-      }
+    if constexpr (SimulationControl::kDimension == 1 && VolumeElementTrait::kElementType == ElementEnum::Line) {
+      return &Mesh::line_;
+    } else if constexpr (SimulationControl::kDimension == 2 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Triangle) {
+      return &Mesh::triangle_;
+    } else if constexpr (SimulationControl::kDimension == 2 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Quadrangle) {
+      return &Mesh::quadrangle_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Tetrahedron) {
+      return &Mesh::tetrahedron_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Pyramid) {
+      return &Mesh::pyramid_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Hexahedron) {
+      return &Mesh::hexahedron_;
     }
-    return nullptr;
   }
 
   template <typename AdjacencyElementTrait>
   static AdjacencyElementMesh<AdjacencyElementTrait> Mesh::* getAdjacencyElement() {
-    if constexpr (SimulationControl::kDimension == 1) {
-      if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
-        return &Mesh::point_;
-      }
-    } else if constexpr (SimulationControl::kDimension == 2) {
-      if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-        return &Mesh::line_;
-      }
-    } else if constexpr (SimulationControl::kDimension == 3) {
-      if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
-        return &Mesh::triangle_;
-      } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-        return &Mesh::quadrangle_;
-      }
+    if constexpr (SimulationControl::kDimension == 1 && AdjacencyElementTrait::kElementType == ElementEnum::Point) {
+      return &Mesh::point_;
+    } else if constexpr (SimulationControl::kDimension == 2 &&
+                         AdjacencyElementTrait::kElementType == ElementEnum::Line) {
+      return &Mesh::line_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
+      return &Mesh::triangle_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+      return &Mesh::quadrangle_;
     }
-    return nullptr;
   }
 
   void getNode() {
@@ -823,7 +818,7 @@ struct Mesh : MeshData<SimulationControl> {
     gmsh::model::mesh::getNodes(node_tags, coord, parametric_coord);
     this->node_number_ = static_cast<Isize>(node_tags.size());
     this->node_coordinate_.resize(Eigen::NoChange, this->node_number_);
-    for (const auto node_tag : node_tags) {
+    for (const std::size_t node_tag : node_tags) {
       for (Isize dim = 0; dim < SimulationControl::kDimension; dim++) {
         this->node_coordinate_(dim, static_cast<Isize>(node_tag) - 1) =
             static_cast<Real>(coord[3 * (node_tag - 1) + static_cast<Usize>(dim)]);
@@ -844,48 +839,26 @@ struct Mesh : MeshData<SimulationControl> {
 
   void readMeshElement([[maybe_unused]] const Eigen::Vector<Real, SimulationControl::kDimension>& rotation_center,
                        [[maybe_unused]] const Eigen::Vector<Real, 3>& rotation_axis) {
-    if constexpr (SimulationControl::kDimension == 1) {
-      this->line_.getVolumeElementMesh(this->node_coordinate_, this->physical_);
-      this->volume_element_number_ += this->line_.number_;
-      this->point_.template getAdjacencyElementMesh<SimulationControl::kMeshModel>(this->node_coordinate_,
-                                                                                   this->physical_);
-    } else if constexpr (SimulationControl::kDimension == 2) {
-      if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-        this->triangle_.getVolumeElementMesh(this->node_coordinate_, this->physical_);
-        this->volume_element_number_ += this->triangle_.number_;
-      }
-      if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-        this->quadrangle_.getVolumeElementMesh(this->node_coordinate_, this->physical_);
-        this->volume_element_number_ += this->quadrangle_.number_;
-      }
+    forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+      VolumeElementMesh<VolumeElementTrait>& volume_element_mesh = this->*getVolumeElement<VolumeElementTrait>();
+      volume_element_mesh.getVolumeElementMesh(this->node_coordinate_, this->physical_);
+      this->volume_element_number_ += volume_element_mesh.number_;
+    });
+    if constexpr (SimulationControl::kDimension == 2) {
       gmsh::model::mesh::createEdges();
-      this->line_.template getAdjacencyElementMesh<SimulationControl::kMeshModel>(this->node_coordinate_,
-                                                                                  this->physical_);
-      this->line_.computeAdjacencyElementInterfaceCandidateCache(rotation_center, rotation_axis);
     } else if constexpr (SimulationControl::kDimension == 3) {
-      if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-        this->tetrahedron_.getVolumeElementMesh(this->node_coordinate_, this->physical_);
-        this->volume_element_number_ += this->tetrahedron_.number_;
-      }
-      if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-        this->pyramid_.getVolumeElementMesh(this->node_coordinate_, this->physical_);
-        this->volume_element_number_ += this->pyramid_.number_;
-      }
-      if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-        this->hexahedron_.getVolumeElementMesh(this->node_coordinate_, this->physical_);
-        this->volume_element_number_ += this->hexahedron_.number_;
-      }
       gmsh::model::mesh::createFaces();
-      if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-        this->triangle_.template getAdjacencyElementMesh<SimulationControl::kMeshModel>(this->node_coordinate_,
-                                                                                        this->physical_);
-      }
-      if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-        this->quadrangle_.template getAdjacencyElementMesh<SimulationControl::kMeshModel>(this->node_coordinate_,
-                                                                                          this->physical_);
-        this->quadrangle_.computeAdjacencyElementInterfaceCandidateCache(rotation_center, rotation_axis);
-      }
     }
+    forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+      AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
+          this->*getAdjacencyElement<AdjacencyElementTrait>();
+      adjacency_element_mesh.template getAdjacencyElementMesh<SimulationControl::kMeshModel>(this->node_coordinate_,
+                                                                                             this->physical_);
+      if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line ||
+                    AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+        adjacency_element_mesh.computeAdjacencyElementInterfaceCandidateCache(rotation_center, rotation_axis);
+      }
+    });
     if constexpr (IsNS<SimulationControl::kEquationModel>) {
       this->computeVolumeElementAdjacencyNormalVector();
       if constexpr (SimulationControl::kViscousFlux == ViscousFluxEnum::BR2) {
@@ -899,78 +872,58 @@ template <typename SimulationControl>
 struct MeshDevice : MeshDataDevice<SimulationControl> {
   template <typename VolumeElementTrait>
   static VolumeElementMeshDevice<VolumeElementTrait> MeshDevice::* getVolumeElement() {
-    if constexpr (SimulationControl::kDimension == 1) {
-      if constexpr (VolumeElementTrait::kElementType == ElementEnum::Line) {
-        return &MeshDevice::line_;
-      }
-    } else if constexpr (SimulationControl::kDimension == 2) {
-      if constexpr (VolumeElementTrait::kElementType == ElementEnum::Triangle) {
-        return &MeshDevice::triangle_;
-      } else if constexpr (VolumeElementTrait::kElementType == ElementEnum::Quadrangle) {
-        return &MeshDevice::quadrangle_;
-      }
-    } else if constexpr (SimulationControl::kDimension == 3) {
-      if constexpr (VolumeElementTrait::kElementType == ElementEnum::Tetrahedron) {
-        return &MeshDevice::tetrahedron_;
-      } else if constexpr (VolumeElementTrait::kElementType == ElementEnum::Pyramid) {
-        return &MeshDevice::pyramid_;
-      } else if constexpr (VolumeElementTrait::kElementType == ElementEnum::Hexahedron) {
-        return &MeshDevice::hexahedron_;
-      }
+    if constexpr (SimulationControl::kDimension == 1 && VolumeElementTrait::kElementType == ElementEnum::Line) {
+      return &MeshDevice::line_;
+    } else if constexpr (SimulationControl::kDimension == 2 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Triangle) {
+      return &MeshDevice::triangle_;
+    } else if constexpr (SimulationControl::kDimension == 2 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Quadrangle) {
+      return &MeshDevice::quadrangle_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Tetrahedron) {
+      return &MeshDevice::tetrahedron_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Pyramid) {
+      return &MeshDevice::pyramid_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Hexahedron) {
+      return &MeshDevice::hexahedron_;
     }
-    return nullptr;
   }
 
   template <typename AdjacencyElementTrait>
   static AdjacencyElementMeshDevice<AdjacencyElementTrait> MeshDevice::* getAdjacencyElement() {
-    if constexpr (SimulationControl::kDimension == 1) {
-      if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
-        return &MeshDevice::point_;
-      }
-    } else if constexpr (SimulationControl::kDimension == 2) {
-      if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-        return &MeshDevice::line_;
-      }
-    } else if constexpr (SimulationControl::kDimension == 3) {
-      if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
-        return &MeshDevice::triangle_;
-      } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-        return &MeshDevice::quadrangle_;
-      }
+    if constexpr (SimulationControl::kDimension == 1 && AdjacencyElementTrait::kElementType == ElementEnum::Point) {
+      return &MeshDevice::point_;
+    } else if constexpr (SimulationControl::kDimension == 2 &&
+                         AdjacencyElementTrait::kElementType == ElementEnum::Line) {
+      return &MeshDevice::line_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
+      return &MeshDevice::triangle_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+      return &MeshDevice::quadrangle_;
     }
-    return nullptr;
   }
 
   void transferMeshToDevice(const Mesh<SimulationControl>& mesh) {
     this->volume_element_number_ = mesh.volume_element_number_;
-    if constexpr (SimulationControl::kDimension == 1) {
-      this->line_.transferVolumeElementMeshToDevice(mesh.line_);
-      this->point_.transferAdjacencyElementMeshToDevice(mesh.point_);
-    } else if constexpr (SimulationControl::kDimension == 2) {
-      if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-        this->triangle_.transferVolumeElementMeshToDevice(mesh.triangle_);
-      }
-      if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-        this->quadrangle_.transferVolumeElementMeshToDevice(mesh.quadrangle_);
-      }
-      this->line_.transferAdjacencyElementMeshToDevice(mesh.line_);
-    } else if constexpr (SimulationControl::kDimension == 3) {
-      if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-        this->tetrahedron_.transferVolumeElementMeshToDevice(mesh.tetrahedron_);
-      }
-      if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-        this->pyramid_.transferVolumeElementMeshToDevice(mesh.pyramid_);
-      }
-      if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-        this->hexahedron_.transferVolumeElementMeshToDevice(mesh.hexahedron_);
-      }
-      if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-        this->triangle_.transferAdjacencyElementMeshToDevice(mesh.triangle_);
-      }
-      if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-        this->quadrangle_.transferAdjacencyElementMeshToDevice(mesh.quadrangle_);
-      }
-    }
+    forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+      VolumeElementMeshDevice<VolumeElementTrait>& volume_element_mesh_device =
+          this->*getVolumeElement<VolumeElementTrait>();
+      const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
+          mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+      volume_element_mesh_device.transferVolumeElementMeshToDevice(volume_element_mesh);
+    });
+    forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+      AdjacencyElementMeshDevice<AdjacencyElementTrait>& adjacency_element_mesh_device =
+          this->*getAdjacencyElement<AdjacencyElementTrait>();
+      const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
+          mesh.*Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+      adjacency_element_mesh_device.transferAdjacencyElementMeshToDevice(adjacency_element_mesh);
+    });
   }
 };
 

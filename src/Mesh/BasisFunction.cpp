@@ -18,6 +18,7 @@
 #include <Eigen/Core>
 #include <cmath>
 #include <format>
+#include <string>
 #include <vector>
 
 #include "Mesh/Polynomial.cpp"
@@ -243,19 +244,11 @@ struct AdjacencyElementBasisFunction : ElementBasisFunction<AdjacencyElementTrai
 
 template <typename AdjacencyElementTrait>
 struct AdjacencyElementBasisFunctionDevice {
-  Device::Matrix<Real, AdjacencyElementTrait::kQuadratureNumber, AdjacencyElementTrait::kBasisFunctionNumber>
-      nodal_basis_function_;
-  Device::Matrix<Real, AdjacencyElementTrait::kDimension * AdjacencyElementTrait::kQuadratureNumber,
-                 AdjacencyElementTrait::kBasisFunctionNumber>
-      nodal_gradient_basis_function_;
   Device::Matrix<Isize, AdjacencyElementTrait::kDimension, AdjacencyElementTrait::kBasisFunctionNumber>
       lagrange_tensor_index_;
 
   void transferAdjacencyElementBasisFunctionToDevice(
-      const AdjacencyElementBasisFunction<AdjacencyElementTrait>& adjacency_element_basis_function) {
-    Utils::transferToDevice(adjacency_element_basis_function.nodal_basis_function_, this->nodal_basis_function_);
-    Utils::transferToDevice(adjacency_element_basis_function.nodal_gradient_basis_function_,
-                            this->nodal_gradient_basis_function_);
+      [[maybe_unused]] const AdjacencyElementBasisFunction<AdjacencyElementTrait>& adjacency_element_basis_function) {
     if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line ||
                   AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
       Utils::transferToDevice(adjacency_element_basis_function.lagrange_tensor_index_, this->lagrange_tensor_index_);

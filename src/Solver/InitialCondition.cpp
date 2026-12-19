@@ -212,12 +212,16 @@ AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>::transfer
 
 template <typename SimulationControl>
 inline void Solver<SimulationControl>::initializeSolver(const Mesh<SimulationControl>& mesh) {
+  this->has_rotate_ = false;
   forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
     VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
         this->*getVolumeElement<VolumeElementTrait>();
     const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
         mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
     volume_element_solver.initializeVolumeElementSolver(volume_element_mesh);
+    if (volume_element_solver.rotate_number_ > 0) {
+      this->has_rotate_ = true;
+    }
   });
   forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
     AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =
@@ -225,6 +229,9 @@ inline void Solver<SimulationControl>::initializeSolver(const Mesh<SimulationCon
     const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
         mesh.*Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
     adjacency_element_solver.initializeAdjacencyElementSolver(adjacency_element_mesh);
+    if (adjacency_element_solver.rotate_number_ > 0) {
+      this->has_rotate_ = true;
+    }
   });
 }
 
@@ -257,6 +264,7 @@ inline void SolverDevice<SimulationControl>::transferSolverToDevice(const Solver
         solver.*Solver<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
     adjacency_element_solver_device.transferAdjacencyElementSolverToDevice(adjacency_element_solver);
   });
+  this->has_rotate_ = solver.has_rotate_;
   Utils::transferToDevice(solver.rotation_center_, this->rotation_center_);
   Utils::transferToDevice(solver.rotation_axis_, this->rotation_axis_);
   this->rotation_angular_velocity_ = solver.rotation_angular_velocity_;

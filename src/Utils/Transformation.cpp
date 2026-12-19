@@ -203,15 +203,6 @@ inline void transferToHost(const Device::Matrix<Scalar, Rows, Cols>& matrix_devi
   queue.memcpy(matrix_host.data(), matrix_device.data(), matrix_device.byteSize()).wait();
 }
 
-template <typename Scalar>
-inline void transferToHost(const Device::Array<Scalar>& array_device,
-                           Eigen::Array<Scalar, Eigen::Dynamic, 1>& array_host) {
-  if (array_device.empty()) {
-    return;
-  }
-  queue.memcpy(array_host.data(), array_device.data(), array_device.byteSize()).wait();
-}
-
 template <typename Scalar, int Rows, int Cols = 1>
 inline void transferToHost(const Device::Array<Scalar, Rows, Cols>& array_device,
                            Eigen::Array<Eigen::Matrix<Scalar, Rows, Cols>, Eigen::Dynamic, 1>& array_host) {

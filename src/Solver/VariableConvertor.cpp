@@ -32,69 +32,38 @@ template <typename SimulationControl>
 struct VariableIndex {
   template <ConservedVariableEnum ConservedVariableType>
   static consteval int get() {
-    if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
-      if constexpr (ConservedVariableType == ConservedVariableEnum::Density) {
-        return 0;
-      } else if constexpr (ConservedVariableType == ConservedVariableEnum::Momentum ||
-                           ConservedVariableType == ConservedVariableEnum::MomentumX) {
-        return 1;
-      } else if constexpr (ConservedVariableType == ConservedVariableEnum::MomentumY) {
-        return 2;
-      } else if constexpr (ConservedVariableType == ConservedVariableEnum::MomentumZ) {
-        return 3;
-      } else if constexpr (ConservedVariableType == ConservedVariableEnum::DensityTotalEnergy) {
-        return SimulationControl::kDimension + 1;
-      }
-    }
-    if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
-      if constexpr (ConservedVariableType == ConservedVariableEnum::Density) {
-        return 0;
-      } else if constexpr (ConservedVariableType == ConservedVariableEnum::Momentum ||
-                           ConservedVariableType == ConservedVariableEnum::MomentumX) {
-        return 1;
-      } else if constexpr (ConservedVariableType == ConservedVariableEnum::MomentumY) {
-        return 2;
-      } else if constexpr (ConservedVariableType == ConservedVariableEnum::MomentumZ) {
-        return 3;
-      } else if constexpr (ConservedVariableType == ConservedVariableEnum::DensityInternalEnergy) {
-        return SimulationControl::kDimension + 1;
-      }
+    if constexpr (ConservedVariableType == ConservedVariableEnum::Density) {
+      return 0;
+    } else if constexpr (ConservedVariableType == ConservedVariableEnum::Momentum ||
+                         ConservedVariableType == ConservedVariableEnum::MomentumX) {
+      return 1;
+    } else if constexpr (ConservedVariableType == ConservedVariableEnum::MomentumY) {
+      return 2;
+    } else if constexpr (ConservedVariableType == ConservedVariableEnum::MomentumZ) {
+      return 3;
+    } else if constexpr ((IsCompressible<SimulationControl::kEquationModel> &&
+                          ConservedVariableType == ConservedVariableEnum::DensityTotalEnergy) ||
+                         (IsIncompressible<SimulationControl::kEquationModel> &&
+                          ConservedVariableType == ConservedVariableEnum::DensityInternalEnergy)) {
+      return SimulationControl::kDimension + 1;
     }
   }
 
   template <ComputationalVariableEnum ComputationalVariableType>
   static consteval int get() {
-    if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
-      if constexpr (ComputationalVariableType == ComputationalVariableEnum::Density) {
-        return 0;
-      } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::Velocity ||
-                           ComputationalVariableType == ComputationalVariableEnum::VelocityX) {
-        return 1;
-      } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::VelocityY) {
-        return 2;
-      } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::VelocityZ) {
-        return 3;
-      } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::InternalEnergy) {
-        return SimulationControl::kDimension + 1;
-      } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::Pressure) {
-        return SimulationControl::kDimension + 2;
-      }
-    }
-    if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
-      if constexpr (ComputationalVariableType == ComputationalVariableEnum::Density) {
-        return 0;
-      } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::Velocity ||
-                           ComputationalVariableType == ComputationalVariableEnum::VelocityX) {
-        return 1;
-      } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::VelocityY) {
-        return 2;
-      } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::VelocityZ) {
-        return 3;
-      } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::InternalEnergy) {
-        return SimulationControl::kDimension + 1;
-      } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::Pressure) {
-        return SimulationControl::kDimension + 2;
-      }
+    if constexpr (ComputationalVariableType == ComputationalVariableEnum::Density) {
+      return 0;
+    } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::Velocity ||
+                         ComputationalVariableType == ComputationalVariableEnum::VelocityX) {
+      return 1;
+    } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::VelocityY) {
+      return 2;
+    } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::VelocityZ) {
+      return 3;
+    } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::InternalEnergy) {
+      return SimulationControl::kDimension + 1;
+    } else if constexpr (ComputationalVariableType == ComputationalVariableEnum::Pressure) {
+      return SimulationControl::kDimension + 2;
     }
   }
 
@@ -145,108 +114,71 @@ struct Variable {
   static void convertConservedFromComputational(
       const Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>& computational_variable,
       Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& conserved_variable) {
+    const Real density =
+        Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable);
+    Variable<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(conserved_variable) = density;
+    const Eigen::Ref<const Eigen::Vector<Real, SimulationControl::kDimension>> velocity =
+        Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(computational_variable);
+    Variable<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(conserved_variable) =
+        density * velocity;
+    const Real internal_energy =
+        Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+            computational_variable);
     if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
-      const Real density = getScalar<ComputationalVariableEnum::Density>(computational_variable);
-      Variable<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(conserved_variable) = density;
-      const Eigen::Ref<const Eigen::Vector<Real, SimulationControl::kDimension>> velocity =
-          Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(computational_variable);
-      Variable<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(conserved_variable) =
-          density * velocity;
       Variable<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(conserved_variable) =
-          density * (Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                         computational_variable) +
-                     velocity.squaredNorm() / 2.0_r);
+          density * (internal_energy + velocity.squaredNorm() / 2.0_r);
     } else if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
-      const Real density =
-          Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable);
-      Variable<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(conserved_variable) = density;
-      Variable<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(conserved_variable) =
-          density *
-          Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(computational_variable);
       Variable<SimulationControl>::template getScalar<ConservedVariableEnum::DensityInternalEnergy>(
-          conserved_variable) =
-          density * Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                        computational_variable);
+          conserved_variable) = density * internal_energy;
     }
   }
 
   static void convertComputationalFromConserved(
       const Eigen::Vector<Real, SimulationControl::kConservedVariableNumber>& conserved_variable,
       Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>& computational_variable) {
+    const Real density =
+        Variable<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(conserved_variable);
+    Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable) =
+        density;
+    const Eigen::Vector<Real, SimulationControl::kDimension> velocity =
+        Variable<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(conserved_variable) / density;
+    Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(computational_variable) =
+        velocity;
+    Real internal_energy = 0.0_r;
     if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
-      const Real density =
-          Variable<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(conserved_variable);
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable) =
-          density;
-      const Eigen::Vector<Real, SimulationControl::kDimension> velocity =
-          Variable<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(conserved_variable) /
-          density;
-      Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(computational_variable) =
-          velocity;
-      const Real internal_energy =
-          Variable<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(
-              conserved_variable) /
-              density -
-          velocity.squaredNorm() / 2.0_r;
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-          computational_variable) = internal_energy;
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(computational_variable) =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(
-              density, internal_energy);
+      internal_energy = Variable<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(
+                            conserved_variable) /
+                            density -
+                        velocity.squaredNorm() / 2.0_r;
     } else if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
-      const Real density =
-          Variable<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(conserved_variable);
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable) =
-          density;
-      Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(computational_variable) =
-          Variable<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(conserved_variable) /
-          density;
-      const Real internal_energy =
-          Variable<SimulationControl>::template getScalar<ConservedVariableEnum::DensityInternalEnergy>(
-              conserved_variable) /
-          density;
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-          computational_variable) = internal_energy;
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(computational_variable) =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(
-              density, internal_energy);
+      internal_energy = Variable<SimulationControl>::template getScalar<ConservedVariableEnum::DensityInternalEnergy>(
+                            conserved_variable) /
+                        density;
     }
+    Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(computational_variable) =
+        internal_energy;
+    Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(computational_variable) =
+        PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(density,
+                                                                                                      internal_energy);
   }
 
   static void convertComputationalFromPrimitive(
       const Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber>& primitive_variable,
       Eigen::Vector<Real, SimulationControl::kComputationalVariableNumber>& computational_variable) {
-    if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
-      const Real density =
-          Variable<SimulationControl>::template getScalar<PrimitiveVariableEnum::Density>(primitive_variable);
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable) =
-          density;
-      Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(computational_variable) =
-          Variable<SimulationControl>::template getVector<PrimitiveVariableEnum::Velocity>(primitive_variable);
-      const Real internal_energy =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeInternalEnergyFromTemperature(
-              Variable<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature>(primitive_variable));
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-          computational_variable) = internal_energy;
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(computational_variable) =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(
-              density, internal_energy);
-    } else if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
-      const Real density =
-          Variable<SimulationControl>::template getScalar<PrimitiveVariableEnum::Density>(primitive_variable);
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable) =
-          density;
-      Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(computational_variable) =
-          Variable<SimulationControl>::template getVector<PrimitiveVariableEnum::Velocity>(primitive_variable);
-      const Real internal_energy =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeInternalEnergyFromTemperature(
-              Variable<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature>(primitive_variable));
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-          computational_variable) = internal_energy;
-      Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(computational_variable) =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(
-              density, internal_energy);
-    }
+    const Real density =
+        Variable<SimulationControl>::template getScalar<PrimitiveVariableEnum::Density>(primitive_variable);
+    Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable) =
+        density;
+    Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(computational_variable) =
+        Variable<SimulationControl>::template getVector<PrimitiveVariableEnum::Velocity>(primitive_variable);
+    const Real internal_energy =
+        PhysicalModel<SimulationControl, PhysicalModelData>::computeInternalEnergyFromTemperature(
+            Variable<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature>(primitive_variable));
+    Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(computational_variable) =
+        internal_energy;
+    Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(computational_variable) =
+        PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(density,
+                                                                                                      internal_energy);
   }
 };
 
@@ -267,147 +199,88 @@ struct VariableDevice {
   static void convertConservedFromComputational(
       const Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>& computational_variable,
       Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& conserved_variable) {
+    const Real density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+        computational_variable);
+    VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(conserved_variable) = density;
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
+        VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
+            computational_variable);
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> momentum =
+        VariableDevice<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(conserved_variable);
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      momentum(m) = density * velocity(m);
+    }
+    const Real internal_energy =
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+            computational_variable);
     if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
-      const Real density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-          computational_variable);
-      VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(conserved_variable) =
-          density;
-      const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
-          VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-              computational_variable);
-      const Device::DenseVectorView<Real, SimulationControl::kDimension> momentum =
-          VariableDevice<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(conserved_variable);
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        momentum(m) = density * velocity(m);
-      }
       VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(
-          conserved_variable) =
-          density * (VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                         computational_variable) +
-                     velocity.squaredNorm() / 2.0_r);
+          conserved_variable) = density * (internal_energy + velocity.squaredNorm() / 2.0_r);
     } else if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
-      const Real density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-          computational_variable);
-      VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(conserved_variable) =
-          density;
-      const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
-          VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-              computational_variable);
-      const Device::DenseVectorView<Real, SimulationControl::kDimension> momentum =
-          VariableDevice<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(conserved_variable);
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        momentum(m) = density * velocity(m);
-      }
       VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::DensityInternalEnergy>(
-          conserved_variable) =
-          density * VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                        computational_variable);
+          conserved_variable) = density * internal_energy;
     }
   }
 
   static void convertComputationalFromConserved(
       const Device::StaticVector<Real, SimulationControl::kConservedVariableNumber>& conserved_variable,
       Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>& computational_variable) {
+    const Real density =
+        VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(conserved_variable);
+    VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable) =
+        density;
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> momentum =
+        VariableDevice<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(conserved_variable);
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> velocity =
+        VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
+            computational_variable);
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      velocity(m) = momentum(m) / density;
+    }
+    Real internal_energy = 0.0_r;
     if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
-      const Real density =
-          VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(conserved_variable);
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-          computational_variable) = density;
-      const Device::DenseVectorView<const Real, SimulationControl::kDimension> momentum =
-          VariableDevice<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(conserved_variable);
-      const Device::DenseVectorView<Real, SimulationControl::kDimension> velocity =
-          VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-              computational_variable);
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        velocity(m) = momentum(m) / density;
-      }
-      const Real internal_energy =
+      internal_energy =
           VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::DensityTotalEnergy>(
               conserved_variable) /
               density -
           velocity.squaredNorm() / 2.0_r;
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-          computational_variable) = internal_energy;
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-          computational_variable) =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(
-              density, internal_energy);
     } else if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
-      const Real density =
-          VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::Density>(conserved_variable);
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-          computational_variable) = density;
-      const Device::DenseVectorView<const Real, SimulationControl::kDimension> momentum =
-          VariableDevice<SimulationControl>::template getVector<ConservedVariableEnum::Momentum>(conserved_variable);
-      const Device::DenseVectorView<Real, SimulationControl::kDimension> velocity =
-          VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-              computational_variable);
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        velocity(m) = momentum(m) / density;
-      }
-      const Real internal_energy =
+      internal_energy =
           VariableDevice<SimulationControl>::template getScalar<ConservedVariableEnum::DensityInternalEnergy>(
               conserved_variable) /
           density;
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-          computational_variable) = internal_energy;
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-          computational_variable) =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(
-              density, internal_energy);
     }
+    VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+        computational_variable) = internal_energy;
+    VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(computational_variable) =
+        PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(density,
+                                                                                                      internal_energy);
   }
 
   static void convertComputationalFromPrimitive(
       const Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber>& primitive_variable,
       Device::StaticVector<Real, SimulationControl::kComputationalVariableNumber>& computational_variable) {
-    if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
-      const Real density =
-          VariableDevice<SimulationControl>::template getScalar<PrimitiveVariableEnum::Density>(primitive_variable);
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-          computational_variable) = density;
-      const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
-          VariableDevice<SimulationControl>::template getVector<PrimitiveVariableEnum::Velocity>(primitive_variable);
-      const Device::DenseVectorView<Real, SimulationControl::kDimension> computational_velocity =
-          VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-              computational_variable);
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        computational_velocity(m) = velocity(m);
-      }
-      const Real internal_energy =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeInternalEnergyFromTemperature(
-              VariableDevice<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature>(
-                  primitive_variable));
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-          computational_variable) = internal_energy;
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-          computational_variable) =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(
-              density, internal_energy);
-    } else if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
-      const Real density =
-          VariableDevice<SimulationControl>::template getScalar<PrimitiveVariableEnum::Density>(primitive_variable);
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-          computational_variable) = density;
-      const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
-          VariableDevice<SimulationControl>::template getVector<PrimitiveVariableEnum::Velocity>(primitive_variable);
-      const Device::DenseVectorView<Real, SimulationControl::kDimension> computational_velocity =
-          VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-              computational_variable);
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        computational_velocity(m) = velocity(m);
-      }
-      const Real internal_energy =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeInternalEnergyFromTemperature(
-              VariableDevice<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature>(
-                  primitive_variable));
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-          computational_variable) = internal_energy;
-      VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(
-          computational_variable) =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(
-              density, internal_energy);
+    const Real density =
+        VariableDevice<SimulationControl>::template getScalar<PrimitiveVariableEnum::Density>(primitive_variable);
+    VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable) =
+        density;
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
+        VariableDevice<SimulationControl>::template getVector<PrimitiveVariableEnum::Velocity>(primitive_variable);
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> computational_velocity =
+        VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
+            computational_variable);
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      computational_velocity(m) = velocity(m);
     }
+    const Real internal_energy =
+        PhysicalModel<SimulationControl, PhysicalModelData>::computeInternalEnergyFromTemperature(
+            VariableDevice<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature>(
+                primitive_variable));
+    VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+        computational_variable) = internal_energy;
+    VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Pressure>(computational_variable) =
+        PhysicalModel<SimulationControl, PhysicalModelData>::computePressureFromDensityInternalEnergy(density,
+                                                                                                      internal_energy);
   }
 };
 
@@ -683,73 +556,48 @@ struct VariableGradient {
           conserved_variable_gradient,
       Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           primitive_variable_gradient) {
+    const Real density =
+        Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable);
+    const Eigen::Ref<const Eigen::Vector<Real, SimulationControl::kDimension>> density_gradient =
+        VariableGradient<SimulationControl>::template getScalarGradient<ConservedVariableEnum::Density>(
+            conserved_variable_gradient);
+    VariableGradient<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Density>(
+        primitive_variable_gradient) = density_gradient;
+    const Eigen::Ref<const Eigen::Vector<Real, SimulationControl::kDimension>> velocity =
+        Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(computational_variable);
+    const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> velocity_gradient =
+        (VariableGradient<SimulationControl>::template getVectorGradient<ConservedVariableEnum::Momentum>(
+             conserved_variable_gradient) -
+         density_gradient * velocity.transpose()) /
+        density;
+    VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
+        primitive_variable_gradient) = velocity_gradient;
+    const Real internal_energy =
+        Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+            computational_variable);
+    Eigen::Vector<Real, SimulationControl::kDimension> internal_energy_gradient;
     if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
-      const Real density =
-          Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable);
-      const Eigen::Ref<const Eigen::Vector<Real, SimulationControl::kDimension>> density_gradient =
-          VariableGradient<SimulationControl>::template getScalarGradient<ConservedVariableEnum::Density>(
-              conserved_variable_gradient);
-      VariableGradient<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Density>(
-          primitive_variable_gradient) = density_gradient;
-      const Eigen::Ref<const Eigen::Vector<Real, SimulationControl::kDimension>> velocity =
-          Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(computational_variable);
-      const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension> velocity_gradient =
-          (VariableGradient<SimulationControl>::template getVectorGradient<ConservedVariableEnum::Momentum>(
-               conserved_variable_gradient) -
-           density_gradient * velocity.transpose()) /
-          density;
-      VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
-          primitive_variable_gradient) = velocity_gradient;
-      const Real total_energy =
-          Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-              computational_variable) +
-          velocity.squaredNorm() / 2.0_r;
-      const Eigen::Vector<Real, SimulationControl::kDimension> internal_energy_gradient =
+      const Real total_energy = internal_energy + velocity.squaredNorm() / 2.0_r;
+      internal_energy_gradient =
           (VariableGradient<SimulationControl>::template getScalarGradient<ConservedVariableEnum::DensityTotalEnergy>(
                conserved_variable_gradient) -
            density_gradient * total_energy) /
               density -
           velocity_gradient * velocity;
-      Eigen::Vector<Real, SimulationControl::kDimension> temperature_gradient;
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        temperature_gradient(m) =
-            PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
-                internal_energy_gradient(m));
-      }
-      VariableGradient<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
-          primitive_variable_gradient) = temperature_gradient;
     } else if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
-      const Real density =
-          Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(computational_variable);
-      const Eigen::Ref<const Eigen::Vector<Real, SimulationControl::kDimension>> density_gradient =
-          VariableGradient<SimulationControl>::template getScalarGradient<ConservedVariableEnum::Density>(
-              conserved_variable_gradient);
-      VariableGradient<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Density>(
-          primitive_variable_gradient) = density_gradient;
-      VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
-          primitive_variable_gradient) =
-          (VariableGradient<SimulationControl>::template getVectorGradient<ConservedVariableEnum::Momentum>(
-               conserved_variable_gradient) -
-           density_gradient * Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-                                  computational_variable)
-                                  .transpose()) /
-          density;
-      const Eigen::Vector<Real, SimulationControl::kDimension> internal_energy_gradient =
-          (VariableGradient<SimulationControl>::template getScalarGradient<
-               ConservedVariableEnum::DensityInternalEnergy>(conserved_variable_gradient) -
-           density_gradient *
-               Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                   computational_variable)) /
-          density;
-      Eigen::Vector<Real, SimulationControl::kDimension> temperature_gradient;
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        temperature_gradient(m) =
-            PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
-                internal_energy_gradient(m));
-      }
-      VariableGradient<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
-          primitive_variable_gradient) = temperature_gradient;
+      internal_energy_gradient = (VariableGradient<SimulationControl>::template getScalarGradient<
+                                      ConservedVariableEnum::DensityInternalEnergy>(conserved_variable_gradient) -
+                                  density_gradient * internal_energy) /
+                                 density;
     }
+    Eigen::Vector<Real, SimulationControl::kDimension> temperature_gradient;
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      temperature_gradient(m) =
+          PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
+              internal_energy_gradient(m));
+    }
+    VariableGradient<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
+        primitive_variable_gradient) = temperature_gradient;
   }
 };
 
@@ -784,44 +632,44 @@ struct VariableGradientDevice {
           conserved_variable_gradient,
       Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           primitive_variable_gradient) {
+    const Real density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
+        computational_variable);
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> density_gradient =
+        VariableGradientDevice<SimulationControl>::template getScalarGradient<ConservedVariableEnum::Density>(
+            conserved_variable_gradient);
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> primitive_density_gradient =
+        VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Density>(
+            primitive_variable_gradient);
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      primitive_density_gradient(m) = density_gradient(m);
+    }
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
+        VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
+            computational_variable);
+    const Device::DenseMatrixView<const Real, SimulationControl::kDimension, SimulationControl::kDimension>
+        momentum_gradient =
+            VariableGradientDevice<SimulationControl>::template getVectorGradient<ConservedVariableEnum::Momentum>(
+                conserved_variable_gradient);
+    const Device::DenseMatrixView<Real, SimulationControl::kDimension, SimulationControl::kDimension>
+        velocity_gradient =
+            VariableGradientDevice<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
+                primitive_variable_gradient);
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      for (Isize n = 0; n < SimulationControl::kDimension; n++) {
+        velocity_gradient(m, n) = (momentum_gradient(m, n) - density_gradient(m) * velocity(n)) / density;
+      }
+    }
+    const Real internal_energy =
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+            computational_variable);
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> temperature_gradient =
+        VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
+            primitive_variable_gradient);
     if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
-      const Real density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-          computational_variable);
-      const Device::DenseVectorView<const Real, SimulationControl::kDimension> density_gradient =
-          VariableGradientDevice<SimulationControl>::template getScalarGradient<ConservedVariableEnum::Density>(
-              conserved_variable_gradient);
-      const Device::DenseVectorView<Real, SimulationControl::kDimension> primitive_density_gradient =
-          VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Density>(
-              primitive_variable_gradient);
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        primitive_density_gradient(m) = density_gradient(m);
-      }
-      const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
-          VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-              computational_variable);
-      const Device::DenseMatrixView<const Real, SimulationControl::kDimension, SimulationControl::kDimension>
-          momentum_gradient =
-              VariableGradientDevice<SimulationControl>::template getVectorGradient<ConservedVariableEnum::Momentum>(
-                  conserved_variable_gradient);
-      const Device::DenseMatrixView<Real, SimulationControl::kDimension, SimulationControl::kDimension>
-          velocity_gradient =
-              VariableGradientDevice<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
-                  primitive_variable_gradient);
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        for (Isize n = 0; n < SimulationControl::kDimension; n++) {
-          velocity_gradient(m, n) = (momentum_gradient(m, n) - density_gradient(m) * velocity(n)) / density;
-        }
-      }
-      const Real total_energy =
-          VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-              computational_variable) +
-          velocity.squaredNorm() / 2.0_r;
+      const Real total_energy = internal_energy + velocity.squaredNorm() / 2.0_r;
       const Device::DenseVectorView<const Real, SimulationControl::kDimension> density_total_energy_gradient =
           VariableGradientDevice<SimulationControl>::template getScalarGradient<
               ConservedVariableEnum::DensityTotalEnergy>(conserved_variable_gradient);
-      const Device::DenseVectorView<Real, SimulationControl::kDimension> temperature_gradient =
-          VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
-              primitive_variable_gradient);
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
         Real velocity_gradient_dot_velocity = 0.0_r;
         for (Isize n = 0; n < SimulationControl::kDimension; n++) {
@@ -833,42 +681,9 @@ struct VariableGradientDevice {
                 velocity_gradient_dot_velocity);
       }
     } else if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
-      const Real density = VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::Density>(
-          computational_variable);
-      const Device::DenseVectorView<const Real, SimulationControl::kDimension> density_gradient =
-          VariableGradientDevice<SimulationControl>::template getScalarGradient<ConservedVariableEnum::Density>(
-              conserved_variable_gradient);
-      const Device::DenseVectorView<Real, SimulationControl::kDimension> primitive_density_gradient =
-          VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Density>(
-              primitive_variable_gradient);
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        primitive_density_gradient(m) = density_gradient(m);
-      }
-      const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
-          VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
-              computational_variable);
-      const Device::DenseMatrixView<const Real, SimulationControl::kDimension, SimulationControl::kDimension>
-          momentum_gradient =
-              VariableGradientDevice<SimulationControl>::template getVectorGradient<ConservedVariableEnum::Momentum>(
-                  conserved_variable_gradient);
-      const Device::DenseMatrixView<Real, SimulationControl::kDimension, SimulationControl::kDimension>
-          velocity_gradient =
-              VariableGradientDevice<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
-                  primitive_variable_gradient);
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        for (Isize n = 0; n < SimulationControl::kDimension; n++) {
-          velocity_gradient(m, n) = (momentum_gradient(m, n) - density_gradient(m) * velocity(n)) / density;
-        }
-      }
       const Device::DenseVectorView<const Real, SimulationControl::kDimension> density_internal_energy_gradient =
           VariableGradientDevice<SimulationControl>::template getScalarGradient<
               ConservedVariableEnum::DensityInternalEnergy>(conserved_variable_gradient);
-      const Device::DenseVectorView<Real, SimulationControl::kDimension> temperature_gradient =
-          VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
-              primitive_variable_gradient);
-      const Real internal_energy =
-          VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-              computational_variable);
       for (Isize m = 0; m < SimulationControl::kDimension; m++) {
         const Real internal_energy_gradient =
             (density_internal_energy_gradient(m) - density_gradient(m) * internal_energy) / density;

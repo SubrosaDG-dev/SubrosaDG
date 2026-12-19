@@ -237,10 +237,6 @@ endif()
 find_package(Eigen3 CONFIG REQUIRED)
 list(APPEND SUBROSA_DG_LINK_LIBRARIES Eigen3::Eigen)
 
-# find fmt
-find_package(fmt CONFIG REQUIRED)
-list(APPEND SUBROSA_DG_LINK_LIBRARIES fmt::fmt)
-
 # find gmsh
 find_package(gmsh CONFIG REQUIRED)
 list(APPEND SUBROSA_DG_LINK_LIBRARIES gmsh::lib)

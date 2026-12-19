@@ -57,7 +57,7 @@ struct std::hash<unordered_array<T, N>> {
     unordered_array<T, N> sorted_arr = arr;
     std::ranges::sort(sorted_arr);
     std::size_t hash_value = 0;
-    for (const auto& element : sorted_arr) {
+    for (const T& element : sorted_arr) {
       hash_value ^= std::hash<T>()(element) + 0x9e3779b9 + (hash_value << 6) + (hash_value >> 2);
     }
     return hash_value;

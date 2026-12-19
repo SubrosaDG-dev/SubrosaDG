@@ -369,31 +369,13 @@ inline void View<SimulationControl>::writeVolumeView(const Mesh<SimulationContro
                                                      const std::string& base_name, const int step) const {
   VtuLz4Writer writer;
   writer.writeFieldData(static_cast<std::int32_t>(step), view_solver.time_, Eigen::Vector<Real, 3>::Zero());
-  if constexpr (SimulationControl::kDimension == 1) {
-    this->writeVolumePiece<VolumeLineTrait<SimulationControl::kPolynomialOrder>>(mesh.line_, view_solver.line_, writer);
-  } else if constexpr (SimulationControl::kDimension == 2) {
-    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-      this->writeVolumePiece<VolumeTriangleTrait<SimulationControl::kPolynomialOrder>>(mesh.triangle_,
-                                                                                       view_solver.triangle_, writer);
-    }
-    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-      this->writeVolumePiece<VolumeQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
-          mesh.quadrangle_, view_solver.quadrangle_, writer);
-    }
-  } else if constexpr (SimulationControl::kDimension == 3) {
-    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-      this->writeVolumePiece<VolumeTetrahedronTrait<SimulationControl::kPolynomialOrder>>(
-          mesh.tetrahedron_, view_solver.tetrahedron_, writer);
-    }
-    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-      this->writeVolumePiece<VolumePyramidTrait<SimulationControl::kPolynomialOrder>>(mesh.pyramid_,
-                                                                                      view_solver.pyramid_, writer);
-    }
-    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-      this->writeVolumePiece<VolumeHexahedronTrait<SimulationControl::kPolynomialOrder>>(
-          mesh.hexahedron_, view_solver.hexahedron_, writer);
-    }
-  }
+  forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+    const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
+        mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+    const VolumeElementViewSolver<VolumeElementTrait, SimulationControl>& volume_element_view_solver =
+        view_solver.*ViewSolver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+    this->template writeVolumePiece<VolumeElementTrait>(volume_element_mesh, volume_element_view_solver, writer);
+  });
   writer.save(this->output_directory_ / "vtu" / base_name);
 }
 
@@ -404,37 +386,29 @@ inline void View<SimulationControl>::writeAdjacencyView(const Mesh<SimulationCon
                                                         const std::string& base_name, const int step) const {
   Eigen::Vector<Real, SimulationControl::kDimension> local_force{
       Eigen::Vector<Real, SimulationControl::kDimension>::Zero()};
-  if constexpr (SimulationControl::kDimension == 2) {
-    local_force += this->computeBoundaryForce<AdjacencyLineTrait<SimulationControl::kPolynomialOrder>>(
-        view_solver.line_, physical_information.template getBoundaryIndex<ElementEnum::Line>());
-  } else if constexpr (SimulationControl::kDimension == 3) {
-    if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-      local_force += this->computeBoundaryForce<AdjacencyTriangleTrait<SimulationControl::kPolynomialOrder>>(
-          view_solver.triangle_, physical_information.template getBoundaryIndex<ElementEnum::Triangle>());
-    }
-    if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-      local_force += this->computeBoundaryForce<AdjacencyQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
-          view_solver.quadrangle_, physical_information.template getBoundaryIndex<ElementEnum::Quadrangle>());
-    }
+  if constexpr (SimulationControl::kDimension >= 2) {
+    forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+      const AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_view_solver =
+          view_solver.*ViewSolver<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+      local_force += this->template computeBoundaryForce<AdjacencyElementTrait>(
+          adjacency_element_view_solver,
+          physical_information.template getBoundaryIndex<AdjacencyElementTrait::kElementType>());
+    });
   }
   Eigen::Vector<Real, 3> force{Eigen::Vector<Real, 3>::Zero()};
   force(Eigen::seqN(Eigen::fix<0>, Eigen::fix<SimulationControl::kDimension>)) = local_force;
   VtuLz4Writer writer;
   writer.writeFieldData(static_cast<std::int32_t>(step), view_solver.time_, force);
-  if constexpr (SimulationControl::kDimension == 2) {
-    this->writeAdjacencyPiece<AdjacencyLineTrait<SimulationControl::kPolynomialOrder>>(
-        mesh.line_, view_solver.line_, physical_information.template getBoundaryIndex<ElementEnum::Line>(), writer);
-  } else if constexpr (SimulationControl::kDimension == 3) {
-    if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-      this->writeAdjacencyPiece<AdjacencyTriangleTrait<SimulationControl::kPolynomialOrder>>(
-          mesh.triangle_, view_solver.triangle_,
-          physical_information.template getBoundaryIndex<ElementEnum::Triangle>(), writer);
-    }
-    if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-      this->writeAdjacencyPiece<AdjacencyQuadrangleTrait<SimulationControl::kPolynomialOrder>>(
-          mesh.quadrangle_, view_solver.quadrangle_,
-          physical_information.template getBoundaryIndex<ElementEnum::Quadrangle>(), writer);
-    }
+  if constexpr (SimulationControl::kDimension >= 2) {
+    forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+      const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
+          mesh.*Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+      const AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_view_solver =
+          view_solver.*ViewSolver<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+      this->template writeAdjacencyPiece<AdjacencyElementTrait>(
+          adjacency_element_mesh, adjacency_element_view_solver,
+          physical_information.template getBoundaryIndex<AdjacencyElementTrait::kElementType>(), writer);
+    });
   }
   writer.save(this->output_directory_ / "vtu" / base_name);
 }

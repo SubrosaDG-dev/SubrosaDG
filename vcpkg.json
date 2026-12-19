@@ -9,7 +9,6 @@
     "license": "MIT",
     "dependencies": [
         "eigen3",
-        "fmt",
         "gmsh",
         "lz4",
         "magic-enum",

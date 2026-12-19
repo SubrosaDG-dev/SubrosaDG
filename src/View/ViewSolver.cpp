@@ -144,6 +144,8 @@ struct ViewVariable {
                              partial_velocity_x_over_partial_z_minus_partial_velocity_z_over_partial_x +
                          partial_velocity_y_over_partial_x_minus_partial_velocity_x_over_partial_y *
                              partial_velocity_y_over_partial_x_minus_partial_velocity_x_over_partial_y);
+      } else {
+        return 0.0_r;
       }
     case ViewVariableEnum::VelocityX:
       return Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::VelocityX>(
@@ -209,6 +211,8 @@ struct ViewVariable {
                VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
                                                                        VariableGradientEnum::X>(
                    primitive_variable_gradient);
+      } else {
+        return 0.0_r;
       }
     case ViewVariableEnum::HeatFluxY:
       if constexpr (SimulationControl::kTransportModel != TransportModelEnum::None) {
@@ -220,6 +224,8 @@ struct ViewVariable {
                VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
                                                                        VariableGradientEnum::Y>(
                    primitive_variable_gradient);
+      } else {
+        return 0.0_r;
       }
     case ViewVariableEnum::HeatFluxZ:
       if constexpr (SimulationControl::kTransportModel != TransportModelEnum::None) {
@@ -231,6 +237,8 @@ struct ViewVariable {
                VariableGradient<SimulationControl>::template getScalar<PrimitiveVariableEnum::Temperature,
                                                                        VariableGradientEnum::Z>(
                    primitive_variable_gradient);
+      } else {
+        return 0.0_r;
       }
     case ViewVariableEnum::QCriterion: {
       const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>& velocity_gradient =
@@ -253,6 +261,8 @@ struct ViewVariable {
         Eigen::SelfAdjointEigenSolver<Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>>
             eigen_solver(eigenvalue_matrix, Eigen::EigenvaluesOnly);
         return eigen_solver.eigenvalues()(1);
+      } else {
+        return 0.0_r;
       }
     default:
       return 0.0_r;
@@ -409,34 +419,18 @@ inline void AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>
 template <typename SimulationControl>
 inline void ViewSolver<SimulationControl>::computeViewVariable(const Mesh<SimulationControl>& mesh,
                                                                const Solver<SimulationControl>& solver) {
-  if constexpr (SimulationControl::kDimension == 1) {
-    this->line_.computeVolumeElementViewVariable(solver.line_);
-    this->point_.computeAdjacencyElementViewVariable(mesh, solver);
-  } else if constexpr (SimulationControl::kDimension == 2) {
-    if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.computeVolumeElementViewVariable(solver.triangle_);
-    }
-    if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.computeVolumeElementViewVariable(solver.quadrangle_);
-    }
-    this->line_.computeAdjacencyElementViewVariable(mesh, solver);
-  } else if constexpr (SimulationControl::kDimension == 3) {
-    if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-      this->tetrahedron_.computeVolumeElementViewVariable(solver.tetrahedron_);
-    }
-    if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-      this->pyramid_.computeVolumeElementViewVariable(solver.pyramid_);
-    }
-    if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-      this->hexahedron_.computeVolumeElementViewVariable(solver.hexahedron_);
-    }
-    if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-      this->triangle_.computeAdjacencyElementViewVariable(mesh, solver);
-    }
-    if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-      this->quadrangle_.computeAdjacencyElementViewVariable(mesh, solver);
-    }
-  }
+  forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+    VolumeElementViewSolver<VolumeElementTrait, SimulationControl>& volume_element_view_solver =
+        this->*getVolumeElement<VolumeElementTrait>();
+    const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
+        solver.*Solver<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+    volume_element_view_solver.computeVolumeElementViewVariable(volume_element_solver);
+  });
+  forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+    AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_view_solver =
+        this->*getAdjacencyElement<AdjacencyElementTrait>();
+    adjacency_element_view_solver.computeAdjacencyElementViewVariable(mesh, solver);
+  });
 }
 
 template <typename SimulationControl>

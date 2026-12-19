@@ -10,8 +10,8 @@
  * SubrosaDG is free software and is distributed under the MIT license.
  */
 
-#ifndef SUBROSA_DG_VISCOUS_FLUX_HPP
-#define SUBROSA_DG_VISCOUS_FLUX_HPP
+#ifndef SUBROSA_DG_VISCOUS_FLUX_CPP_
+#define SUBROSA_DG_VISCOUS_FLUX_CPP_
 
 #include <Eigen/Core>
 
@@ -33,54 +33,35 @@ struct ViscousFlux {
           quadrature_node_primitive_variable_gradient,
       Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber>&
           viscous_raw_flux) {
+    RawFlux<SimulationControl>::template getScalarDimension<ConservedVariableEnum::Density>(viscous_raw_flux) =
+        Eigen::Vector<Real, SimulationControl::kDimension>::Zero();
+    const Eigen::Ref<const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>>
+        velocity_gradient =
+            VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
+                quadrature_node_primitive_variable_gradient);
+    const Real temperature = PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
+        Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+            quadrature_node_computational_variable));
+    const Real dynamic_viscosity =
+        PhysicalModel<SimulationControl, PhysicalModelData>::computeDynamicViscosity(temperature);
+    Eigen::Ref<Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>> viscous_stress =
+        RawFlux<SimulationControl>::template getVectorDimension<ConservedVariableEnum::Momentum>(viscous_raw_flux);
+    viscous_stress = dynamic_viscosity * (velocity_gradient + velocity_gradient.transpose()) -
+                     2.0_r / 3.0_r * dynamic_viscosity * velocity_gradient.trace() *
+                         Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>::Identity();
+    const Eigen::Vector<Real, SimulationControl::kDimension> heat_conduction =
+        PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) *
+        VariableGradient<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
+            quadrature_node_primitive_variable_gradient);
     if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
-      RawFlux<SimulationControl>::template getScalarDimension<ConservedVariableEnum::Density>(viscous_raw_flux) =
-          Eigen::Vector<Real, SimulationControl::kDimension>::Zero();
-      const Eigen::Ref<const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>>
-          velocity_gradient =
-              VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
-                  quadrature_node_primitive_variable_gradient);
-      const Real temperature =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
-              Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                  quadrature_node_computational_variable));
-      const Real dynamic_viscosity =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeDynamicViscosity(temperature);
-      Eigen::Ref<Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>> viscous_stress =
-          RawFlux<SimulationControl>::template getVectorDimension<ConservedVariableEnum::Momentum>(viscous_raw_flux);
-      viscous_stress =
-          dynamic_viscosity * (velocity_gradient + velocity_gradient.transpose()) -
-          2.0_r / 3.0_r * dynamic_viscosity * velocity_gradient.trace() *
-              Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>::Identity();
       RawFlux<SimulationControl>::template getScalarDimension<ConservedVariableEnum::DensityTotalEnergy>(
           viscous_raw_flux) =
           viscous_stress * Variable<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
                                quadrature_node_computational_variable) +
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) *
-              VariableGradient<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
-                  quadrature_node_primitive_variable_gradient);
+          heat_conduction;
     } else if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
-      RawFlux<SimulationControl>::template getScalarDimension<ConservedVariableEnum::Density>(viscous_raw_flux) =
-          Eigen::Vector<Real, SimulationControl::kDimension>::Zero();
-      const Eigen::Ref<const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>>
-          velocity_gradient =
-              VariableGradient<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
-                  quadrature_node_primitive_variable_gradient);
-      const Real temperature =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
-              Variable<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                  quadrature_node_computational_variable));
-      const Real dynamic_viscosity =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeDynamicViscosity(temperature);
-      RawFlux<SimulationControl>::template getVectorDimension<ConservedVariableEnum::Momentum>(viscous_raw_flux) =
-          dynamic_viscosity * (velocity_gradient + velocity_gradient.transpose()) -
-          2.0_r / 3.0_r * dynamic_viscosity * velocity_gradient.trace() *
-              Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>::Identity();
       RawFlux<SimulationControl>::template getScalarDimension<ConservedVariableEnum::DensityInternalEnergy>(
-          viscous_raw_flux) =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature) *
-          VariableGradient<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
-              quadrature_node_primitive_variable_gradient);
+          viscous_raw_flux) = heat_conduction;
     }
   }
 
@@ -103,14 +84,14 @@ struct ViscousFlux {
       const Eigen::Vector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           quadrature_node_primitive_variable_gradient,
       const Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kDimension>&
-          jacobian_transpose_inverse_multiply_determinate_and_weight,
+          jacobian_transpose_inverse_multiply_determinant_and_weight,
       Eigen::Ref<Eigen::Matrix<Real, SimulationControl::kConservedVariableNumber, SimulationControl::kDimension>>
           quadrature_node_variable_quadrature) {
     Eigen::Matrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber> viscous_raw_flux;
     ViscousFlux<SimulationControl>::computeRawFlux(quadrature_node_computational_variable,
                                                    quadrature_node_primitive_variable_gradient, viscous_raw_flux);
     quadrature_node_variable_quadrature.noalias() -=
-        viscous_raw_flux.transpose() * jacobian_transpose_inverse_multiply_determinate_and_weight;
+        viscous_raw_flux.transpose() * jacobian_transpose_inverse_multiply_determinant_and_weight;
   }
 
   static void minusVariableInteriorAdjacencyQuadratureNormalFlux(
@@ -176,42 +157,40 @@ struct ViscousFluxDevice {
           quadrature_node_primitive_variable_gradient,
       Device::StaticMatrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber>&
           viscous_raw_flux) {
+    const Device::DenseVectorView<Real, SimulationControl::kDimension> density_flux =
+        RawFluxDevice<SimulationControl>::template getScalarDimension<ConservedVariableEnum::Density>(viscous_raw_flux);
+    density_flux.setZero();
+    const Device::DenseMatrixView<const Real, SimulationControl::kDimension, SimulationControl::kDimension>
+        velocity_gradient =
+            VariableGradientDevice<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
+                quadrature_node_primitive_variable_gradient);
+    const Real temperature = PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
+        VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
+            quadrature_node_computational_variable));
+    const Real dynamic_viscosity =
+        PhysicalModel<SimulationControl, PhysicalModelData>::computeDynamicViscosity(temperature);
+    const Device::DenseMatrixView<Real, SimulationControl::kDimension, SimulationControl::kDimension> viscous_stress =
+        RawFluxDevice<SimulationControl>::template getVectorDimension<ConservedVariableEnum::Momentum>(
+            viscous_raw_flux);
+    Real velocity_gradient_trace = 0.0_r;
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      velocity_gradient_trace += velocity_gradient(m, m);
+    }
+    for (Isize m = 0; m < SimulationControl::kDimension; m++) {
+      for (Isize n = 0; n < SimulationControl::kDimension; n++) {
+        viscous_stress(m, n) = dynamic_viscosity * (velocity_gradient(m, n) + velocity_gradient(n, m)) -
+                               2.0_r / 3.0_r * dynamic_viscosity * velocity_gradient_trace * (m == n ? 1.0_r : 0.0_r);
+      }
+    }
+    const Device::DenseVectorView<const Real, SimulationControl::kDimension> temperature_gradient =
+        VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
+            quadrature_node_primitive_variable_gradient);
+    const Real thermal_conductivity =
+        PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature);
     if constexpr (IsCompressible<SimulationControl::kEquationModel>) {
-      const Device::DenseVectorView<Real, SimulationControl::kDimension> density_flux =
-          RawFluxDevice<SimulationControl>::template getScalarDimension<ConservedVariableEnum::Density>(
-              viscous_raw_flux);
-      density_flux.setZero();
-      const Device::DenseMatrixView<const Real, SimulationControl::kDimension, SimulationControl::kDimension>
-          velocity_gradient =
-              VariableGradientDevice<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
-                  quadrature_node_primitive_variable_gradient);
-      const Real temperature =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
-              VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                  quadrature_node_computational_variable));
-      const Real dynamic_viscosity =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeDynamicViscosity(temperature);
-      const Device::DenseMatrixView<Real, SimulationControl::kDimension, SimulationControl::kDimension> viscous_stress =
-          RawFluxDevice<SimulationControl>::template getVectorDimension<ConservedVariableEnum::Momentum>(
-              viscous_raw_flux);
-      Real velocity_gradient_trace = 0.0_r;
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        velocity_gradient_trace += velocity_gradient(m, m);
-      }
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        for (Isize n = 0; n < SimulationControl::kDimension; n++) {
-          viscous_stress(m, n) = dynamic_viscosity * (velocity_gradient(m, n) + velocity_gradient(n, m)) -
-                                 2.0_r / 3.0_r * dynamic_viscosity * velocity_gradient_trace * (m == n ? 1.0_r : 0.0_r);
-        }
-      }
       const Device::DenseVectorView<const Real, SimulationControl::kDimension> velocity =
           VariableDevice<SimulationControl>::template getVector<ComputationalVariableEnum::Velocity>(
               quadrature_node_computational_variable);
-      const Device::DenseVectorView<const Real, SimulationControl::kDimension> temperature_gradient =
-          VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
-              quadrature_node_primitive_variable_gradient);
-      const Real thermal_conductivity =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature);
       const Device::DenseVectorView<Real, SimulationControl::kDimension> energy_flux =
           RawFluxDevice<SimulationControl>::template getScalarDimension<ConservedVariableEnum::DensityTotalEnergy>(
               viscous_raw_flux);
@@ -223,38 +202,6 @@ struct ViscousFluxDevice {
         energy_flux(m) += thermal_conductivity * temperature_gradient(m);
       }
     } else if constexpr (IsIncompressible<SimulationControl::kEquationModel>) {
-      const Device::DenseVectorView<Real, SimulationControl::kDimension> density_flux =
-          RawFluxDevice<SimulationControl>::template getScalarDimension<ConservedVariableEnum::Density>(
-              viscous_raw_flux);
-      density_flux.setZero();
-      const Device::DenseMatrixView<const Real, SimulationControl::kDimension, SimulationControl::kDimension>
-          velocity_gradient =
-              VariableGradientDevice<SimulationControl>::template getVectorGradient<PrimitiveVariableEnum::Velocity>(
-                  quadrature_node_primitive_variable_gradient);
-      const Real temperature =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeTemperatureFromInternalEnergy(
-              VariableDevice<SimulationControl>::template getScalar<ComputationalVariableEnum::InternalEnergy>(
-                  quadrature_node_computational_variable));
-      const Real dynamic_viscosity =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeDynamicViscosity(temperature);
-      const Device::DenseMatrixView<Real, SimulationControl::kDimension, SimulationControl::kDimension> viscous_stress =
-          RawFluxDevice<SimulationControl>::template getVectorDimension<ConservedVariableEnum::Momentum>(
-              viscous_raw_flux);
-      Real velocity_gradient_trace = 0.0_r;
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        velocity_gradient_trace += velocity_gradient(m, m);
-      }
-      for (Isize m = 0; m < SimulationControl::kDimension; m++) {
-        for (Isize n = 0; n < SimulationControl::kDimension; n++) {
-          viscous_stress(m, n) = dynamic_viscosity * (velocity_gradient(m, n) + velocity_gradient(n, m)) -
-                                 2.0_r / 3.0_r * dynamic_viscosity * velocity_gradient_trace * (m == n ? 1.0_r : 0.0_r);
-        }
-      }
-      const Device::DenseVectorView<const Real, SimulationControl::kDimension> temperature_gradient =
-          VariableGradientDevice<SimulationControl>::template getScalarGradient<PrimitiveVariableEnum::Temperature>(
-              quadrature_node_primitive_variable_gradient);
-      const Real thermal_conductivity =
-          PhysicalModel<SimulationControl, PhysicalModelData>::computeThermalConductivity(temperature);
       const Device::DenseVectorView<Real, SimulationControl::kDimension> energy_flux =
           RawFluxDevice<SimulationControl>::template getScalarDimension<ConservedVariableEnum::DensityInternalEnergy>(
               viscous_raw_flux);
@@ -288,7 +235,7 @@ struct ViscousFluxDevice {
       const Device::StaticVector<Real, SimulationControl::kPrimitiveVariableNumber * SimulationControl::kDimension>&
           quadrature_node_primitive_variable_gradient,
       const Device::MatrixView<const Real, SimulationControl::kDimension, SimulationControl::kDimension>
-          jacobian_transpose_inverse_multiply_determinate_and_weight,
+          jacobian_transpose_inverse_multiply_determinant_and_weight,
       const Device::DenseMatrixView<Real, SimulationControl::kConservedVariableNumber, SimulationControl::kDimension>
           quadrature_node_variable_quadrature) {
     Device::StaticMatrix<Real, SimulationControl::kDimension, SimulationControl::kConservedVariableNumber>
@@ -299,7 +246,7 @@ struct ViscousFluxDevice {
       for (Isize n = 0; n < SimulationControl::kDimension; n++) {
         Real sum = 0.0_r;
         for (Isize k = 0; k < SimulationControl::kDimension; k++) {
-          sum += viscous_raw_flux(k, m) * jacobian_transpose_inverse_multiply_determinate_and_weight(k, n);
+          sum += viscous_raw_flux(k, m) * jacobian_transpose_inverse_multiply_determinant_and_weight(k, n);
         }
         quadrature_node_variable_quadrature(m, n) -= sum;
       }
@@ -440,4 +387,4 @@ struct GradientFluxDevice {
 
 }  // namespace SubrosaDG
 
-#endif  // SUBROSA_DG_VISCOUS_FLUX_HPP
+#endif  // SUBROSA_DG_VISCOUS_FLUX_CPP_

@@ -27,7 +27,7 @@ struct SourceTerm<SimulationControl, SourceTermEnum::None> {};
 
 template <typename SimulationControl>
 struct SourceTerm<SimulationControl, SourceTermEnum::Boussinesq> {
-  static constexpr Real kGravity = static_cast<Real>(1.0);
+  static constexpr Real kGravity = 1.0_r;
   Real thermal_expansion_coefficient_;
   Real reference_temperature_;
 
@@ -65,7 +65,7 @@ struct SourceTermDevice<SimulationControl, SourceTermEnum::None> {
 
 template <typename SimulationControl>
 struct SourceTermDevice<SimulationControl, SourceTermEnum::Boussinesq> {
-  static constexpr Real kGravity = static_cast<Real>(1.0);
+  static constexpr Real kGravity = 1.0_r;
   Real thermal_expansion_coefficient_;
   Real reference_temperature_;
 

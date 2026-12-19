@@ -40,7 +40,6 @@
 #include "Solver/SourceTerm.cpp"
 #include "Solver/SpatialDiscrete.cpp"
 #include "Solver/TimeIntegration.cpp"
-#include "Solver/TurbulenceModel.cpp"
 #include "Solver/VariableConvertor.cpp"
 #include "Solver/ViscousFlux.cpp"
 #include "Utils/BasicDataType.cpp"

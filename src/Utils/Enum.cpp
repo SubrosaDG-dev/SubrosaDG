@@ -19,7 +19,6 @@ namespace SubrosaDG {
 
 enum class LayoutEnum : std::uint8_t {
   BlockedSoA,
-  Strided,
   Dense,
 };
 
@@ -69,12 +68,9 @@ enum class EquationModelEnum : std::uint8_t {
   IncompressibleEuler,
   IncompressibleNS,
   CompressibleRANS,
-  IdealMHD,
-  ViscousMHD,
 
   Euler,
   NS,
-  MHD
 };
 
 enum class SourceTermEnum : std::uint8_t {
@@ -91,7 +87,6 @@ enum class InitialConditionEnum : std::uint8_t {
 enum class InteriorConditionEnum : std::uint8_t {
   Static,
   Rotate,
-  Interface,
 };
 
 enum class BoundaryConditionEnum : std::uint8_t {

@@ -37,27 +37,26 @@ inline void VolumeElementSolver<VolumeElementTrait, SimulationControl>::rotateVo
   if (this->rotate_number_ == 0) {
     return;
   }
-  tbb::parallel_for(tbb::blocked_range<Isize>(0, this->rotate_number_),
-                    [&](const tbb::blocked_range<Isize>& range) -> void {
-                      for (Isize i = range.begin(); i != range.end(); i++) {
-                        const Isize element_index = i + this->static_number_;
-                        for (Isize j = 0; j < VolumeElementTrait::kAllNodeNumber; j++) {
-                          const Eigen::Vector<Real, SimulationControl::kDimension> rotated_offset =
-                              rotation_matrix *
-                              (volume_element_mesh.node_coordinate_initial_(element_index).col(j) - rotation_center);
-                          volume_element_mesh.node_coordinate_(element_index).col(j) = rotation_center + rotated_offset;
-                          if constexpr (SimulationControl::kDimension == 2) {
-                            this->variable_rotation_velocity_coefficient_(element_index)(0, j) =
-                                -rotation_angular_velocity * rotated_offset(1);
-                            this->variable_rotation_velocity_coefficient_(element_index)(1, j) =
-                                rotation_angular_velocity * rotated_offset(0);
-                          } else if constexpr (SimulationControl::kDimension == 3) {
-                            this->variable_rotation_velocity_coefficient_(element_index).col(j) =
-                                rotation_angular_velocity * rotation_axis.cross(rotated_offset);
-                          }
-                        }
-                      }
-                    });
+  tbb::parallel_for(
+      tbb::blocked_range<Isize>(0, this->rotate_number_), [&](const tbb::blocked_range<Isize>& range) -> void {
+        for (Isize i = range.begin(); i != range.end(); i++) {
+          const Isize element_index = i + this->static_number_;
+          for (Isize j = 0; j < VolumeElementTrait::kAllNodeNumber; j++) {
+            const Eigen::Vector<Real, SimulationControl::kDimension> rotated_offset =
+                rotation_matrix * (volume_element_mesh.node_coordinate_initial_(i).col(j) - rotation_center);
+            volume_element_mesh.node_coordinate_(element_index).col(j) = rotation_center + rotated_offset;
+            if constexpr (SimulationControl::kDimension == 2) {
+              this->variable_rotation_velocity_coefficient_(element_index)(0, j) =
+                  -rotation_angular_velocity * rotated_offset(1);
+              this->variable_rotation_velocity_coefficient_(element_index)(1, j) =
+                  rotation_angular_velocity * rotated_offset(0);
+            } else if constexpr (SimulationControl::kDimension == 3) {
+              this->variable_rotation_velocity_coefficient_(element_index).col(j) =
+                  rotation_angular_velocity * rotation_axis.cross(rotated_offset);
+            }
+          }
+        }
+      });
 }
 
 template <typename VolumeElementTrait, typename SimulationControl>
@@ -87,9 +86,10 @@ inline void VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>::ro
       if (!work_item.isValid()) {
         return;
       }
-      const Isize element_index = work_item.element_index_ + static_number;
+      const Isize rotate_index = work_item.element_index_;
+      const Isize element_index = rotate_index + static_number;
       const Device::MatrixView<const Real, VolumeElementTrait::kDimension, VolumeElementTrait::kAllNodeNumber>
-          node_coordinate_initial = node_coordinate_initial_array.view(element_index);
+          node_coordinate_initial = node_coordinate_initial_array.view(rotate_index);
       const Device::MatrixView<Real, SimulationControl::kDimension, VolumeElementTrait::kAllNodeNumber>
           variable_rotation_velocity_coefficient = variable_rotation_velocity_coefficient_array.view(element_index);
       for (Isize j = work_item.local_thread_; j < VolumeElementTrait::kAllNodeNumber;
@@ -196,22 +196,7 @@ inline void AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationContro
 template <typename SimulationControl>
 inline void Solver<SimulationControl>::rotateMesh(Mesh<SimulationControl>& mesh, const Real time) {
   if constexpr (SimulationControl::kDimension >= 2) {
-    bool has_rotate = false;
-    forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
-      const VolumeElementSolver<VolumeElementTrait, SimulationControl>& volume_element_solver =
-          this->*getVolumeElement<VolumeElementTrait>();
-      if (volume_element_solver.rotate_number_ > 0) {
-        has_rotate = true;
-      }
-    });
-    forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
-      const AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =
-          this->*getAdjacencyElement<AdjacencyElementTrait>();
-      if (adjacency_element_solver.rotate_number_ > 0) {
-        has_rotate = true;
-      }
-    });
-    if (!has_rotate) {
+    if (!this->has_rotate_) {
       return;
     }
     const Real angle = time * this->rotation_angular_velocity_;
@@ -227,7 +212,8 @@ inline void Solver<SimulationControl>::rotateMesh(Mesh<SimulationControl>& mesh,
           mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
       volume_element_solver.rotateVolumeElementMesh(volume_element_mesh, this->rotation_center_, this->rotation_axis_,
                                                     this->rotation_angular_velocity_, this->rotation_matrix_);
-      volume_element_mesh.rotateVolumeElementGeometry(this->rotation_matrix_);
+      volume_element_mesh.template rotateVolumeElementGeometry<IsNS<SimulationControl::kEquationModel>>(
+          this->rotation_matrix_);
     });
     forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
       AdjacencyElementSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =
@@ -244,22 +230,7 @@ inline void Solver<SimulationControl>::rotateMesh(Mesh<SimulationControl>& mesh,
 template <typename SimulationControl>
 inline void SolverDevice<SimulationControl>::rotateMesh(MeshDevice<SimulationControl>& mesh, const Real time) {
   if constexpr (SimulationControl::kDimension >= 2) {
-    bool has_rotate = false;
-    forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
-      const VolumeElementSolverDevice<VolumeElementTrait, SimulationControl>& volume_element_solver =
-          this->*getVolumeElement<VolumeElementTrait>();
-      if (volume_element_solver.rotate_number_ > 0) {
-        has_rotate = true;
-      }
-    });
-    forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
-      const AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =
-          this->*getAdjacencyElement<AdjacencyElementTrait>();
-      if (adjacency_element_solver.rotate_number_ > 0) {
-        has_rotate = true;
-      }
-    });
-    if (!has_rotate) {
+    if (!this->has_rotate_) {
       return;
     }
     const Real rotation_angular_velocity = this->rotation_angular_velocity_;
@@ -283,7 +254,8 @@ inline void SolverDevice<SimulationControl>::rotateMesh(MeshDevice<SimulationCon
           mesh.*MeshDevice<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
       volume_element_solver.rotateVolumeElementMesh(volume_element_mesh, this->rotation_center_, this->rotation_axis_,
                                                     this->rotation_angular_velocity_, this->rotation_matrix_);
-      volume_element_mesh.rotateVolumeElementGeometry(this->rotation_matrix_);
+      volume_element_mesh.template rotateVolumeElementGeometry<IsNS<SimulationControl::kEquationModel>>(
+          this->rotation_matrix_);
     });
     forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
       AdjacencyElementSolverDevice<AdjacencyElementTrait, SimulationControl>& adjacency_element_solver =

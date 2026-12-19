@@ -547,7 +547,7 @@ getVolumeElementAdjacencyBasisValueSequence() {
 }
 
 template <ElementEnum ElementType, int PolynomialOrder>
-constexpr std::array<int, getAdjacencyElementQuadratureNumber<ElementType, PolynomialOrder>()>
+consteval std::array<int, getAdjacencyElementQuadratureNumber<ElementType, PolynomialOrder>()>
 getAdjacencyElementQuadratureSequence([[maybe_unused]] const int rotation) {
   constexpr int kAdjacencyElementQuadratureNumber{getAdjacencyElementQuadratureNumber<ElementType, PolynomialOrder>()};
   if constexpr (ElementType == ElementEnum::Point) {

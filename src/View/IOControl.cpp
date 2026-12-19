@@ -89,84 +89,63 @@ struct ViewSolver : ViewSolverData<SimulationControl, SimulationControl::kDimens
 
   template <typename VolumeElementTrait>
   static VolumeElementViewSolver<VolumeElementTrait, SimulationControl> ViewSolver::* getVolumeElement() {
-    if constexpr (SimulationControl::kDimension == 1) {
-      if constexpr (VolumeElementTrait::kElementType == ElementEnum::Line) {
-        return &ViewSolver::line_;
-      }
-    } else if constexpr (SimulationControl::kDimension == 2) {
-      if constexpr (VolumeElementTrait::kElementType == ElementEnum::Triangle) {
-        return &ViewSolver::triangle_;
-      } else if constexpr (VolumeElementTrait::kElementType == ElementEnum::Quadrangle) {
-        return &ViewSolver::quadrangle_;
-      }
-    } else if constexpr (SimulationControl::kDimension == 3) {
-      if constexpr (VolumeElementTrait::kElementType == ElementEnum::Tetrahedron) {
-        return &ViewSolver::tetrahedron_;
-      } else if constexpr (VolumeElementTrait::kElementType == ElementEnum::Pyramid) {
-        return &ViewSolver::pyramid_;
-      } else if constexpr (VolumeElementTrait::kElementType == ElementEnum::Hexahedron) {
-        return &ViewSolver::hexahedron_;
-      }
+    if constexpr (SimulationControl::kDimension == 1 && VolumeElementTrait::kElementType == ElementEnum::Line) {
+      return &ViewSolver::line_;
+    } else if constexpr (SimulationControl::kDimension == 2 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Triangle) {
+      return &ViewSolver::triangle_;
+    } else if constexpr (SimulationControl::kDimension == 2 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Quadrangle) {
+      return &ViewSolver::quadrangle_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Tetrahedron) {
+      return &ViewSolver::tetrahedron_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Pyramid) {
+      return &ViewSolver::pyramid_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         VolumeElementTrait::kElementType == ElementEnum::Hexahedron) {
+      return &ViewSolver::hexahedron_;
     }
-    return nullptr;
   }
 
   template <typename AdjacencyElementTrait>
   static AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl> ViewSolver::* getAdjacencyElement() {
-    if constexpr (SimulationControl::kDimension == 1) {
-      if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Point) {
-        return &ViewSolver::point_;
-      }
-    } else if constexpr (SimulationControl::kDimension == 2) {
-      if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Line) {
-        return &ViewSolver::line_;
-      }
-    } else if constexpr (SimulationControl::kDimension == 3) {
-      if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
-        return &ViewSolver::triangle_;
-      } else if constexpr (AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
-        return &ViewSolver::quadrangle_;
-      }
+    if constexpr (SimulationControl::kDimension == 1 && AdjacencyElementTrait::kElementType == ElementEnum::Point) {
+      return &ViewSolver::point_;
+    } else if constexpr (SimulationControl::kDimension == 2 &&
+                         AdjacencyElementTrait::kElementType == ElementEnum::Line) {
+      return &ViewSolver::line_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         AdjacencyElementTrait::kElementType == ElementEnum::Triangle) {
+      return &ViewSolver::triangle_;
+    } else if constexpr (SimulationControl::kDimension == 3 &&
+                         AdjacencyElementTrait::kElementType == ElementEnum::Quadrangle) {
+      return &ViewSolver::quadrangle_;
     }
   }
 
   inline void computeViewVariable(const Mesh<SimulationControl>& mesh, const Solver<SimulationControl>& solver);
 
   ViewSolver(const Mesh<SimulationControl>& mesh) {
-    if constexpr (SimulationControl::kDimension == 1) {
-      this->line_.view_variable_.resize(mesh.line_.number_);
-      this->point_.view_variable_.resize(mesh.point_.boundary_number_);
-    } else if constexpr (SimulationControl::kDimension == 2) {
-      if constexpr (HasTriangle<SimulationControl::kMeshModel>) {
-        this->triangle_.view_variable_.resize(mesh.triangle_.number_);
+    forEachVolumeElementType<SimulationControl>([&]<typename VolumeElementTrait>() -> void {
+      VolumeElementViewSolver<VolumeElementTrait, SimulationControl>& volume_element_view_solver =
+          this->*getVolumeElement<VolumeElementTrait>();
+      const VolumeElementMesh<VolumeElementTrait>& volume_element_mesh =
+          mesh.*Mesh<SimulationControl>::template getVolumeElement<VolumeElementTrait>();
+      volume_element_view_solver.view_variable_.resize(volume_element_mesh.number_);
+    });
+    forEachAdjacencyElementType<SimulationControl>([&]<typename AdjacencyElementTrait>() -> void {
+      AdjacencyElementViewSolver<AdjacencyElementTrait, SimulationControl>& adjacency_element_view_solver =
+          this->*getAdjacencyElement<AdjacencyElementTrait>();
+      const AdjacencyElementMesh<AdjacencyElementTrait>& adjacency_element_mesh =
+          mesh.*Mesh<SimulationControl>::template getAdjacencyElement<AdjacencyElementTrait>();
+      adjacency_element_view_solver.view_variable_.resize(adjacency_element_mesh.boundary_number_);
+      if constexpr (SimulationControl::kDimension >= 2) {
+        adjacency_element_view_solver.force_.resize(Eigen::NoChange, adjacency_element_mesh.boundary_number_);
+        adjacency_element_view_solver.force_.setZero();
       }
-      if constexpr (HasQuadrangle<SimulationControl::kMeshModel>) {
-        this->quadrangle_.view_variable_.resize(mesh.quadrangle_.number_);
-      }
-      this->line_.view_variable_.resize(mesh.line_.boundary_number_);
-      this->line_.force_.resize(Eigen::NoChange, mesh.line_.boundary_number_);
-      this->line_.force_.setZero();
-    } else if constexpr (SimulationControl::kDimension == 3) {
-      if constexpr (HasTetrahedron<SimulationControl::kMeshModel>) {
-        this->tetrahedron_.view_variable_.resize(mesh.tetrahedron_.number_);
-      }
-      if constexpr (HasPyramid<SimulationControl::kMeshModel>) {
-        this->pyramid_.view_variable_.resize(mesh.pyramid_.number_);
-      }
-      if constexpr (HasHexahedron<SimulationControl::kMeshModel>) {
-        this->hexahedron_.view_variable_.resize(mesh.hexahedron_.number_);
-      }
-      if constexpr (HasAdjacencyTriangle<SimulationControl::kMeshModel>) {
-        this->triangle_.view_variable_.resize(mesh.triangle_.boundary_number_);
-        this->triangle_.force_.resize(Eigen::NoChange, mesh.triangle_.boundary_number_);
-        this->triangle_.force_.setZero();
-      }
-      if constexpr (HasAdjacencyQuadrangle<SimulationControl::kMeshModel>) {
-        this->quadrangle_.view_variable_.resize(mesh.quadrangle_.boundary_number_);
-        this->quadrangle_.force_.resize(Eigen::NoChange, mesh.quadrangle_.boundary_number_);
-        this->quadrangle_.force_.setZero();
-      }
-    }
+    });
   }
 };
 
